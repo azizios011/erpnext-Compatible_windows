@@ -108,6 +108,7 @@ setup_wizard_stages = "erpnext.setup.setup_wizard.setup_wizard.get_setup_stages"
 
 before_install = "erpnext.setup.utils.validate_payments_compatibility"
 after_install = "erpnext.setup.install.after_install"
+after_migrate = "erpnext.custom_modules.setup.after_migrate"
 
 after_app_install = "erpnext.setup.install.after_app_install"
 after_app_uninstall = "erpnext.setup.install.after_app_uninstall"
