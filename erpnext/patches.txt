@@ -611,3 +611,5 @@ erpnext.patches.v16_0.recalculate_purchase_receipt_billing_without_receipt_neutr
 erpnext.patches.v17_0.unflag_unpacked_product_bundle_rows
 
 erpnext.custom_modules.facturation.patches.migrate_facturation_settings_to_ai_settings
+erpnext.custom_modules.organization.patches.delete_empty_societe
+erpnext.custom_modules.facturation.patches.delete_empty_extrait_doctypes
