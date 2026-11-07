@@ -613,3 +613,4 @@ erpnext.patches.v17_0.unflag_unpacked_product_bundle_rows
 erpnext.custom_modules.facturation.patches.migrate_facturation_settings_to_ai_settings
 erpnext.custom_modules.organization.patches.delete_empty_societe
 erpnext.custom_modules.facturation.patches.delete_empty_extrait_doctypes
+erpnext.custom_modules.entries.patches.seed_journals
