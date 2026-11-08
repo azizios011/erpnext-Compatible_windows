@@ -48,7 +48,7 @@ code_only_modules = {
 
 develop_version = "17.x.x-develop"
 
-app_include_js = ["erpnext.bundle.js", "facturation_entry.bundle.js", "entry_form.bundle.js"]
+app_include_js = ["erpnext.bundle.js", "facturation_entry.bundle.js", "entry_form.bundle.js", "lettrage.bundle.js", "axeane_context.bundle.js"]
 app_include_css = "erpnext.bundle.css"
 web_include_css = "erpnext-web.bundle.css"
 email_css = "email_erpnext.bundle.css"
@@ -99,6 +99,7 @@ enforce_website_user_check = True
 override_whitelisted_methods = {
 	"frappe.www.contact.send_message": "erpnext.templates.utils.send_message",
 	"erpnext.accounts.doctype.accounting_dimension.accounting_dimension.get_dimensions": "erpnext.accounts.doctype.accounting_dimension.accounting_dimension.get_dimensions_for_user",
+	"frappe.utils.global_search.search": "erpnext.custom_modules.organization.search_scope.global_search_search",
 }
 
 welcome_email = "erpnext.setup.utils.welcome_email"
@@ -653,6 +654,8 @@ additional_timeline_content = {"*": ["erpnext.telephony.doctype.call_log.call_lo
 extend_bootinfo = [
 	"erpnext.support.doctype.service_level_agreement.service_level_agreement.add_sla_doctypes",
 	"erpnext.startup.boot.bootinfo",
+	"erpnext.custom_modules.organization.context.boot_context",
+	"erpnext.custom_modules.organization.search_scope.boot_scope",
 ]
 
 
