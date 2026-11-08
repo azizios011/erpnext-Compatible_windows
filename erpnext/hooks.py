@@ -100,6 +100,7 @@ override_whitelisted_methods = {
 	"frappe.www.contact.send_message": "erpnext.templates.utils.send_message",
 	"erpnext.accounts.doctype.accounting_dimension.accounting_dimension.get_dimensions": "erpnext.accounts.doctype.accounting_dimension.accounting_dimension.get_dimensions_for_user",
 	"frappe.utils.global_search.search": "erpnext.custom_modules.organization.search_scope.global_search_search",
+	"frappe.desk.query_report.run": "erpnext.custom_modules.reports.report_path.run",
 }
 
 welcome_email = "erpnext.setup.utils.welcome_email"
