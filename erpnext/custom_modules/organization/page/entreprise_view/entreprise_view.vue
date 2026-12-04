@@ -19,6 +19,7 @@ import { buildLayoutFromMeta, evaluateDependsOn, FormLayout, LinkTitlesKey } fro
 import { useDoctypeMeta } from "@framework/ui";
 import { FileUploadDialog } from "@framework/ui/FileUpload";
 import PlanComptableImportDialog from "./PlanComptableImportDialog.vue";
+import EntrepriseImportDialog from "./EntrepriseImportDialog.vue";
 
 const frappe = window.frappe;
 const __ = window.__;
@@ -40,6 +41,7 @@ const record_name = computed(() => props.route?.[0] || "");
 // ── list mode ────────────────────────────────────────────────────────────────
 const entreprises = ref([]);
 const list_loading = ref(false);
+const entreprise_import_open = ref(false);
 const search_query = ref("");
 const status_filter = ref("all");
 
@@ -1028,8 +1030,11 @@ const FIELD_LABELS = {
 					</span>
 				</div>
 
-				<!-- New record button -->
-				<Button variant="solid" :label="__('Nouvelle Entreprise')" @click="new_record" />
+				<!-- Action buttons -->
+				<div class="flex items-center gap-2">
+					<Button variant="subtle" :label="__('Importer')" @click="entreprise_import_open = true" />
+					<Button variant="solid" :label="__('Nouvelle Entreprise')" @click="new_record" />
+				</div>
 			</div>
 
 			<!-- Full-width table card -->
@@ -1147,7 +1152,8 @@ const FIELD_LABELS = {
 								: __("Créez votre première entreprise pour configurer vos données comptables.")
 						}}
 					</p>
-					<div class="mt-6">
+					<div class="mt-6 flex items-center justify-center gap-2">
+						<Button variant="subtle" :label="__('Importer')" @click="entreprise_import_open = true" />
 						<Button variant="solid" :label="__('Nouvelle Entreprise')" @click="new_record" />
 					</div>
 				</div>
@@ -1523,6 +1529,10 @@ const FIELD_LABELS = {
 			v-model:open="plan_import_open"
 			:entreprise="doc?.name || ''"
 			@imported="on_plan_imported"
+		/>
+		<EntrepriseImportDialog
+			v-model:open="entreprise_import_open"
+			@imported="load_list"
 		/>
 	</div>
 </template>
