@@ -43,6 +43,7 @@ skip_namespaces = [
 
 [tool.bench.frappe-dependencies]
 frappe = ">=17.0.0-dev,<18.0.0"
+print_designer = ">=1.6.0,<18.0.0"
 
 [tool.bench.assets]
 build_dir = "./banking"
