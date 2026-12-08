@@ -206,6 +206,19 @@ function on_list_filter_change() {
 	load_entries();
 }
 
+const has_active_filters = computed(() =>
+	Boolean(list_search.value.trim() || list_journal.value !== "all" || date_from.value || date_to.value)
+);
+
+function clear_list_filters() {
+	list_search.value = "";
+	list_journal.value = "all";
+	date_from.value = "";
+	date_to.value = "";
+	page.value = 1;
+	load_entries();
+}
+
 // ── form mode ────────────────────────────────────────────────────────────────
 const empty_row = () => ({ account: "", libelle: "", fact: "", tresorerie: "", debit: "", credit: "" });
 
@@ -547,80 +560,130 @@ watch(
 </script>
 
 <template>
-	<div class="h-full overflow-y-auto">
+	<div class="entries-island h-full overflow-y-auto bg-[#f4f5f7] text-[#1f272e]">
 		<!-- Render error captured within the island -->
-		<div v-if="render_error" class="mx-auto w-full max-w-[1400px] px-6 pt-4">
-			<pre class="whitespace-pre-wrap rounded border border-surface-red-3 bg-surface-red-1 p-3 text-p-sm text-ink-red-6">{{ render_error }}</pre>
+		<div v-if="render_error" class="mx-auto w-full max-w-[1280px] px-6 pt-4">
+			<pre class="whitespace-pre-wrap rounded border border-red-300 bg-red-50 p-3 text-[13px] text-red-700">{{ render_error }}</pre>
 		</div>
 
 		<!-- ══ List mode ══ -->
 		<div v-if="mode === 'list'" class="min-h-full">
-			<!-- Sticky top bar -->
-			<div class="sticky top-0 z-20 border-b border-surface-gray-2 bg-surface-white">
-				<div class="flex w-full items-center justify-between gap-4 px-6 py-3.5">
-					<h1 class="truncate text-p-base font-semibold text-ink-gray-9">{{ __(TITLE) }}</h1>
+			<!-- Sticky Frappe-style control bar -->
+			<div class="sticky top-0 z-20 border-b border-[#d1d8dd] bg-white">
+				<div class="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-4 px-6 py-2.5">
+					<div class="flex min-w-0 items-center gap-3">
+						<div class="flex size-8 shrink-0 items-center justify-center rounded border border-[#d1d8dd] bg-[#f4f5f7] text-[#36414c]">
+							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+								<path d="M12 5v14" />
+								<path d="m19 12-7 7-7-7" />
+							</svg>
+						</div>
+						<div class="min-w-0">
+							<div class="flex items-center gap-2">
+								<h1 class="truncate text-[16px] font-bold tracking-tight text-[#1f272e]">{{ __(TITLE) }}</h1>
+								<span
+									v-if="!entries_loading && total_rows > 0"
+									class="rounded-full border border-[#e2e6ea] bg-[#f4f5f7] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#525c68]"
+								>
+									{{ total_rows }}
+								</span>
+							</div>
+							<p v-if="context_headline()" class="truncate text-[11px] text-[#68717a]">
+								{{ context_headline() }}
+							</p>
+						</div>
+					</div>
 					<Button variant="solid" :label="__('Nouvelle écriture')" @click="new_entry" />
 				</div>
 			</div>
 
 			<!-- Content area -->
-			<div class="space-y-4 px-6 py-4 pb-16">
-				<!-- No context entreprise/exercice: nothing to show -->
-				<div v-if="!context_entreprise() || !context_exercice()" class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
+			<div class="mx-auto max-w-[1360px] space-y-3 px-6 py-4 pb-16">
+				<!-- No context entreprise/exercice -->
+				<div v-if="!context_entreprise() || !context_exercice()" class="rounded-md border border-[#d1d8dd] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
 					<div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-						<h3 class="text-p-base font-semibold text-ink-gray-9">
+						<h3 class="text-[15px] font-semibold text-[#1f272e]">
 							{{ __("Choisissez une entreprise et un exercice dans le contexte comptable") }}
 						</h3>
-						<p class="mt-1 max-w-sm text-p-sm text-ink-gray-5">
+						<p class="mt-1 max-w-sm text-[13px] text-[#68717a]">
 							{{ __("Les ecritures suivent l'entreprise et l'exercice du contexte comptable.") }}
 						</p>
 					</div>
 				</div>
 
 				<template v-else>
-					<!-- Filter row -->
-					<div class="flex flex-wrap items-center gap-3 rounded-lg border border-surface-gray-2 bg-surface-white px-3 py-2.5 shadow-xs">
-						<input
-							v-model="list_search"
-							type="search"
-							:placeholder="__('MVT, réf ou libellé...')"
-							class="h-8 w-56 rounded border border-surface-gray-3 bg-surface-white px-2.5 text-p-sm text-ink-gray-9 placeholder:text-ink-gray-4 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5"
-							@input="on_search_input"
-						/>
-						<div class="w-44">
-							<FormControl
-								v-model="list_journal"
-								type="select"
-								:options="[{ label: __('Journal: tous'), value: 'all' }, ...journal_options]"
-								@update:model-value="on_list_filter_change"
-							/>
+					<!-- Frappe standard filter bar -->
+					<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#d1d8dd] bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+						<div class="flex flex-wrap items-center gap-2.5">
+							<div class="relative">
+								<svg class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#8d99a6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<circle cx="11" cy="11" r="8" />
+									<path d="m21 21-4.3-4.3" />
+								</svg>
+								<input
+									v-model="list_search"
+									type="search"
+									:placeholder="__('MVT, réf ou libellé...')"
+									class="h-8 w-60 rounded border border-[#d1d8dd] bg-[#f8f9fa] pl-8 pr-2.5 text-[13px] text-[#1f272e] placeholder:text-[#8d99a6] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									@input="on_search_input"
+								/>
+							</div>
+							<div class="w-44">
+								<FormControl
+									v-model="list_journal"
+									type="select"
+									:options="[{ label: __('Journal: tous'), value: 'all' }, ...journal_options]"
+									@update:model-value="on_list_filter_change"
+								/>
+							</div>
+							<div class="flex items-center gap-1.5">
+								<input
+									v-model="date_from"
+									type="date"
+									class="h-8 rounded border border-[#d1d8dd] bg-[#f8f9fa] px-2 text-[13px] text-[#1f272e] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									@change="on_list_filter_change"
+								/>
+								<span class="text-xs text-[#8d99a6]">→</span>
+								<input
+									v-model="date_to"
+									type="date"
+									class="h-8 rounded border border-[#d1d8dd] bg-[#f8f9fa] px-2 text-[13px] text-[#1f272e] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									@change="on_list_filter_change"
+								/>
+							</div>
 						</div>
-						<input v-model="date_from" type="date" class="h-8 rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5" @change="on_list_filter_change" />
-						<span class="text-xs text-ink-gray-4">→</span>
-						<input v-model="date_to" type="date" class="h-8 rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5" @change="on_list_filter_change" />
+
+						<button
+							v-if="has_active_filters"
+							type="button"
+							class="text-[12px] font-medium text-[#2490ef] hover:underline"
+							@click="clear_list_filters"
+						>
+							{{ __("Réinitialiser") }}
+						</button>
 					</div>
 
-					<!-- Table card -->
-					<div class="overflow-hidden rounded-lg border border-surface-gray-2 bg-surface-white shadow-xs">
+					<!-- List sheet table -->
+					<div class="overflow-hidden rounded-md border border-[#d1d8dd] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
 						<div class="overflow-x-auto">
 							<table class="w-full border-collapse text-left">
 								<thead>
-									<tr class="border-b border-surface-gray-2 bg-surface-gray-1">
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">{{ __("MVT") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">{{ __("Date Operation") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">{{ __("Journal") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">{{ __("Ref/N°doc") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">{{ __("Libelle") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-end">{{ __("Tot Debit") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-end">{{ __("Tot Credit") }}</th>
-										<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-center">{{ __("Status") }}</th>
+									<tr class="border-b border-[#d1d8dd] bg-[#f4f5f7]">
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("MVT") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Date Operation") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Journal") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Ref/N°doc") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Libelle") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Tot Debit") }}</th>
+										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Tot Credit") }}</th>
+										<th class="px-3.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Status") }}</th>
 									</tr>
 								</thead>
-								<tbody class="divide-y divide-surface-gray-2">
+								<tbody class="divide-y divide-[#eef0f2]">
 									<template v-if="entries_loading">
-										<tr v-for="i in 5" :key="i">
-											<td v-for="j in 8" :key="j" class="px-3 py-3">
-												<div class="h-4 w-3/4 animate-pulse rounded bg-surface-gray-2" />
+										<tr v-for="i in 6" :key="i">
+											<td v-for="j in 8" :key="j" class="px-3.5 py-2.5">
+												<div class="h-4 w-3/4 animate-pulse rounded bg-[#eef0f2]" />
 											</td>
 										</tr>
 									</template>
@@ -628,17 +691,34 @@ watch(
 										<tr
 											v-for="row in entries"
 											:key="row.name"
-											class="cursor-pointer transition-colors hover:bg-surface-gray-1"
+											class="cursor-pointer transition-colors hover:bg-[#f5f9ff]"
 											@click="open_entry(row)"
 										>
-											<td class="whitespace-nowrap px-3 py-2.5 font-mono text-p-sm font-semibold text-ink-gray-9">{{ row.name }}</td>
-											<td class="whitespace-nowrap px-3 py-2.5 text-p-sm text-ink-gray-7">{{ row.date_operation || "—" }}</td>
-											<td class="px-3 py-2.5 text-p-sm text-ink-gray-7">{{ row.journal || "—" }}</td>
-											<td class="px-3 py-2.5 text-p-sm text-ink-gray-7">{{ row.ref_doc || "—" }}</td>
-											<td class="px-3 py-2.5 text-p-sm text-ink-gray-7">{{ row.libelle || "—" }}</td>
-											<td class="px-3 py-2.5 text-end text-p-sm tabular-nums text-ink-gray-7">{{ flt(row.total_debit).toFixed(3) }}</td>
-											<td class="px-3 py-2.5 text-end text-p-sm tabular-nums text-ink-gray-7">{{ flt(row.total_credit).toFixed(3) }}</td>
-											<td class="px-3 py-2.5 text-center">
+											<td class="whitespace-nowrap border-r border-[#f3f5f7] px-3.5 py-2 font-mono text-[13px] font-semibold text-[#2490ef]">
+												{{ row.name }}
+											</td>
+											<td class="whitespace-nowrap border-r border-[#f3f5f7] px-3.5 py-2 font-mono text-[12px] text-[#36414c]">
+												{{ row.date_operation || "—" }}
+											</td>
+											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-[12px]">
+												<span v-if="row.journal" class="inline-block rounded border border-[#e2e6ea] bg-[#f4f5f7] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#36414c]">
+													{{ row.journal }}
+												</span>
+												<span v-else class="text-[#98a1ab]">—</span>
+											</td>
+											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-[13px] font-medium text-[#1f272e]">
+												{{ row.ref_doc || "—" }}
+											</td>
+											<td class="max-w-[320px] truncate border-r border-[#f3f5f7] px-3.5 py-2 text-[13px] text-[#525c68]">
+												{{ row.libelle || "—" }}
+											</td>
+											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e]">
+												{{ flt(row.total_debit).toFixed(3) }}
+											</td>
+											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e]">
+												{{ flt(row.total_credit).toFixed(3) }}
+											</td>
+											<td class="px-3.5 py-2 text-center">
 												<Badge variant="subtle" size="sm" :theme="status_theme_for(row.status)" :label="status_label_for(row.status)" />
 											</td>
 										</tr>
@@ -647,8 +727,8 @@ watch(
 										<tr>
 											<td colspan="8">
 												<div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-													<p class="text-p-sm font-medium text-ink-gray-7">{{ __("Aucun résultat") }}</p>
-													<p class="mt-1 text-xs text-ink-gray-5">{{ __("Aucune ecriture ne correspond aux filtres actifs.") }}</p>
+													<p class="text-[14px] font-semibold text-[#36414c]">{{ __("Aucun résultat") }}</p>
+													<p class="mt-1 text-[12px] text-[#68717a]">{{ __("Aucune ecriture ne correspond aux filtres actifs.") }}</p>
 												</div>
 											</td>
 										</tr>
@@ -656,11 +736,11 @@ watch(
 								</tbody>
 							</table>
 						</div>
-						<div v-if="!entries_loading && total_rows > 0" class="flex items-center justify-between border-t border-surface-gray-2 px-3 py-2">
-							<span class="text-p-sm text-ink-gray-5">{{ range_label }}</span>
-							<div class="flex items-center gap-2">
-								<Button variant="ghost" :label="__('Précédent')" :disabled="page <= 1" @click="go_to_page(page - 1)" />
-								<Button variant="ghost" :label="__('Suivant')" :disabled="page >= total_pages" @click="go_to_page(page + 1)" />
+						<div v-if="!entries_loading && total_rows > 0" class="flex items-center justify-between border-t border-[#d1d8dd] bg-[#f8f9fa] px-4 py-2">
+							<span class="text-[12px] text-[#525c68]">{{ range_label }}</span>
+							<div class="flex items-center gap-1.5">
+								<Button variant="outline" size="sm" :label="__('Précédent')" :disabled="page <= 1" @click="go_to_page(page - 1)" />
+								<Button variant="outline" size="sm" :label="__('Suivant')" :disabled="page >= total_pages" @click="go_to_page(page + 1)" />
 							</div>
 						</div>
 					</div>
@@ -669,23 +749,36 @@ watch(
 		</div>
 
 		<!-- ══ Form modes (creation / modify / inspect) ══ -->
-		<div v-else class="min-h-full">
-			<!-- Sticky top bar -->
-			<div class="sticky top-0 z-20 border-b border-surface-gray-2 bg-surface-white">
-				<div class="flex w-full items-center justify-between gap-4 px-6 py-3.5">
-					<div class="flex min-w-0 items-center gap-3">
-						<Button variant="ghost" :label="`← ${__(TITLE)}`" @click="go_back" />
-						<div class="h-4 w-px bg-surface-gray-2" />
-						<h1 class="truncate font-mono text-p-base font-semibold text-ink-gray-9">{{ panel_title }}</h1>
+		<div v-else class="flex min-h-full flex-col">
+			<!-- Sticky Frappe/Odoo Control Panel -->
+			<div class="sticky top-0 z-20 border-b border-[#d1d8dd] bg-white">
+				<div class="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-3 px-6 py-2.5">
+					<!-- Breadcrumb -->
+					<div class="flex min-w-0 items-center gap-2 text-[14px]">
+						<button
+							type="button"
+							class="inline-flex items-center gap-1 font-medium text-[#2490ef] transition-colors hover:text-[#1474cc] hover:underline"
+							@click="go_back"
+						>
+							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+								<path d="m15 18-6-6 6-6" />
+							</svg>
+							<span>{{ __(TITLE) }}</span>
+						</button>
+						<span class="text-[#b0b8c1]">/</span>
+						<h1 class="truncate font-mono text-[14px] font-bold text-[#1f272e]">{{ panel_title }}</h1>
 						<Badge v-if="mode !== 'creation'" variant="subtle" size="sm" :theme="status_theme" :label="status_label" />
 					</div>
-					<div class="flex items-center gap-2">
+
+					<!-- Action Buttons -->
+					<div class="flex flex-wrap items-center gap-2">
 						<template v-if="mode !== 'inspect'">
 							<Button variant="outline" :label="__('Appel Modele')" @click="model_dialogs_ref?.open_appel()" />
 							<Button variant="outline" :label="__('Enreg. Modele')" @click="model_dialogs_ref?.open_enreg()" />
 							<Button v-if="has_source" variant="ghost" :label="__('Modifier la ligne source')" @click="open_source" />
 						</template>
 						<template v-if="mode === 'modify'">
+							<div class="mx-0.5 h-4 w-px bg-[#d1d8dd]" />
 							<Button variant="subtle" :label="__('Consulter')" @click="frappe.set_route(PAGE, 'inspect', doc.name)" />
 							<Button variant="outline" theme="red" :label="__('Supprimer')" :loading="deleting" @click="delete_entry" />
 						</template>
@@ -701,20 +794,11 @@ watch(
 				</div>
 			</div>
 
-			<!-- Content -->
-			<div class="space-y-4 px-6 pb-4 pt-4">
-				<!-- Headline: accounting context + source link -->
-				<div class="flex items-center gap-2 text-p-sm text-ink-gray-6">
-					<span>{{ context_headline() }}</span>
-					<template v-if="has_source">
-						<span class="text-ink-gray-4">—</span>
-						<Button variant="ghost" :label="mode === 'inspect' ? __('Voir la source') : `${__(doc.source_doctype)} ${doc.source_name}`" @click="open_source" />
-					</template>
-				</div>
-
-				<!-- Page-level error: unknown route, missing entry, wrong doctype... -->
-				<div v-if="page_error?.length" class="rounded-lg border border-surface-red-3 bg-surface-red-1 p-4">
-					<div class="flex items-center gap-2 text-p-sm font-semibold text-ink-red-8">
+			<!-- Paper Sheet Canvas -->
+			<div class="mx-auto w-full max-w-[1280px] flex-1 px-6 py-5 pb-10">
+				<!-- Page-level error -->
+				<div v-if="page_error?.length" class="rounded-md border border-red-300 bg-red-50 p-4 shadow-xs">
+					<div class="flex items-center gap-2 text-[13px] font-semibold text-red-800">
 						<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 							<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
 							<line x1="12" y1="9" x2="12" y2="13" />
@@ -722,83 +806,226 @@ watch(
 						</svg>
 						<span>{{ __("Vérifiez les points suivants") }}</span>
 					</div>
-					<ul class="mt-2 list-disc space-y-1 pl-5 text-p-sm text-ink-red-7">
+					<ul class="mt-2 list-disc space-y-1 pl-5 text-[13px] text-red-700">
 						<li v-for="(message, index) in page_error" :key="index">{{ message }}</li>
 					</ul>
 				</div>
 
 				<template v-else>
 					<!-- Loading skeleton -->
-					<div v-if="loading_doc" class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<div class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-							<div v-for="i in 6" :key="i" class="h-10 animate-pulse rounded bg-surface-gray-2" />
+					<div v-if="loading_doc" class="rounded-md border border-[#d1d8dd] bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+						<div class="h-10 w-64 animate-pulse rounded bg-[#eef0f2]" />
+						<div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+							<div v-for="i in 6" :key="i" class="h-9 animate-pulse rounded bg-[#eef0f2]" />
 						</div>
-						<div class="mt-4 h-24 animate-pulse rounded bg-surface-gray-2" />
+						<div class="mt-6 h-36 animate-pulse rounded bg-[#eef0f2]" />
 					</div>
 
-					<!-- Header card -->
-					<div v-else-if="doc" class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<div class="grid grid-cols-1 gap-x-6 gap-y-3.5 md:grid-cols-3">
-							<FormControl v-model="doc.date_operation" type="date" :label="__('Date Operation')" :required="true" :disabled="is_inspect" />
-							<FormControl
-								v-model="doc.journal"
-								type="select"
-								:label="__('Journal')"
-								:required="true"
-								:options="journal_options"
-								:disabled="is_inspect"
-							/>
-							<FormControl
-								v-model="doc.devise"
-								type="select"
-								:label="__('Devise')"
-								:options="currency_options"
-								:disabled="is_inspect"
-							/>
-							<FormControl v-model="doc.mvt" :label="__('MVT')" :disabled="true" />
-							<FormControl v-model="doc.ref_doc" :label="__('Ref/N°doc')" :required="true" :disabled="is_inspect" />
-							<FormControl v-model="doc.libelle" :label="__('Libelle')" :disabled="is_inspect" />
-							<FormControl
-								v-model="doc.apply_libelle_to_lines"
-								type="checkbox"
-								:label="__('Apply libelle to all lines')"
-								:disabled="is_inspect"
-							/>
+					<!-- Odoo Form Sheet + Classic Frappe Sections -->
+					<div v-else-if="doc" class="overflow-hidden rounded-md border border-[#d1d8dd] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+						<!-- Odoo-style Statusbar -->
+						<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e6ea] bg-[#f8f9fa] px-6 py-2">
+							<div class="flex flex-wrap items-center gap-2 text-[12px]">
+								<span
+									v-if="context_headline()"
+									class="inline-flex items-center gap-1.5 rounded border border-[#d1d8dd] bg-white px-2.5 py-0.5 font-medium text-[#36414c]"
+								>
+									<span class="size-1.5 rounded-full bg-[#2490ef]" />
+									{{ context_headline() }}
+								</span>
+								<button
+									v-if="has_source"
+									type="button"
+									class="inline-flex items-center gap-1 rounded border border-[#c7dff7] bg-[#eef6fe] px-2.5 py-0.5 font-medium text-[#1474cc] transition-colors hover:bg-[#dcecfc]"
+									@click="open_source"
+								>
+									<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+										<polyline points="15 3 21 3 21 9" />
+										<line x1="10" y1="14" x2="21" y2="3" />
+									</svg>
+									<span>{{ mode === 'inspect' ? __('Voir la source') : `${__(doc.source_doctype)} ${doc.source_name}` }}</span>
+								</button>
+							</div>
+
+							<!-- Status Chevron Pipeline -->
+							<div class="odoo-statusbar" role="status" :aria-label="status_label">
+								<span
+									class="odoo-stage"
+									:class="status !== 'Comptabilise' ? 'is-active is-draft' : 'is-done'"
+								>
+									{{ __("Brouillon") }}
+								</span>
+								<span
+									class="odoo-stage"
+									:class="status === 'Comptabilise' ? 'is-active is-posted' : ''"
+								>
+									{{ __("Comptabilisé") }}
+								</span>
+							</div>
 						</div>
-					</div>
 
-					<!-- Lines card -->
-					<div v-if="doc && !loading_doc" class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<EntryLinesGrid
-							:lines="doc.lines"
-							:party-rule="party_rule"
-							:show-tresorerie="show_tresorerie"
-							:read-only="is_inspect"
-							@add-row="doc.lines.push(empty_row())"
-							@remove-row="(index) => doc.lines.splice(index, 1)"
-						/>
-					</div>
+						<!-- Inline save / delete error banner -->
+						<div v-if="form_error?.length" class="mx-6 mt-4 rounded border border-red-300 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+							<div class="font-semibold">{{ __("Impossible d'enregistrer l'écriture") }}</div>
+							<ul class="mt-1 list-disc space-y-0.5 pl-5 text-red-700">
+								<li v-for="(message, index) in form_error" :key="index">{{ message }}</li>
+							</ul>
+						</div>
 
-					<!-- Source attachment preview -->
-					<div v-if="has_source && !loading_doc" class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<div class="text-base font-bold text-ink-gray-9">{{ __("Pièce source") }}</div>
-						<div class="my-3 border-b border-surface-gray-2" />
-						<iframe
-							v-if="source_attachment && is_pdf(source_attachment)"
-							:src="`${source_attachment}#toolbar=0&navpanes=0&scrollbar=0`"
-							class="h-[480px] w-full rounded border border-surface-gray-2"
-						></iframe>
-						<img
-							v-else-if="source_attachment"
-							:src="source_attachment"
-							class="block max-h-[480px] max-w-full rounded border border-surface-gray-2"
-						/>
-						<div v-else class="text-p-sm text-ink-gray-5">{{ __("The source document carries no attachment.") }}</div>
+						<!-- Sheet Body -->
+						<div class="px-6 py-5">
+							<!-- Odoo oe_title block -->
+							<div class="mb-5 border-b border-[#eef0f2] pb-4">
+								<div class="text-[11px] font-semibold uppercase tracking-wider text-[#68717a]">
+									{{ __("Écriture Fournisseur") }} · {{ __("Journal") }} {{ doc.journal || DEFAULT_JOURNAL }}
+								</div>
+								<div class="mt-1 flex flex-wrap items-baseline gap-3">
+									<h2 class="font-mono text-[22px] font-bold tracking-tight text-[#1f272e]">
+										{{ doc.mvt || __("Nouvelle écriture") }}
+									</h2>
+									<span
+										v-if="!doc.mvt"
+										class="rounded border border-dashed border-[#d1d8dd] bg-[#f8f9fa] px-2 py-0.5 text-[11px] text-[#68717a]"
+									>
+										{{ __("N° MVT attribué à l'enregistrement") }}
+									</span>
+								</div>
+							</div>
+
+							<!-- Classic 2-Column Metadata Section -->
+							<div class="frappe-form-grid grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2">
+								<!-- Left Group -->
+								<div class="space-y-3.5">
+									<FormControl
+										v-model="doc.date_operation"
+										type="date"
+										:label="__('Date Operation')"
+										:required="true"
+										:disabled="is_inspect"
+									/>
+									<FormControl
+										v-model="doc.journal"
+										type="select"
+										:label="__('Journal')"
+										:required="true"
+										:options="journal_options"
+										:disabled="is_inspect"
+									/>
+									<FormControl
+										v-model="doc.ref_doc"
+										:label="__('Ref/N°doc')"
+										:required="true"
+										:disabled="is_inspect"
+									/>
+								</div>
+
+								<!-- Right Group -->
+								<div class="space-y-3.5">
+									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+										<FormControl
+											v-model="doc.devise"
+											type="select"
+											:label="__('Devise')"
+											:options="currency_options"
+											:disabled="is_inspect"
+										/>
+										<FormControl
+											v-model="doc.mvt"
+											:label="__('MVT')"
+											:placeholder="__('Auto')"
+											:disabled="true"
+										/>
+									</div>
+
+									<div class="space-y-2">
+										<FormControl
+											v-model="doc.libelle"
+											:label="__('Libelle')"
+											:disabled="is_inspect"
+										/>
+										<div class="pt-0.5">
+											<FormControl
+												v-model="doc.apply_libelle_to_lines"
+												type="checkbox"
+												:label="__('Apply libelle to all lines')"
+												:disabled="is_inspect"
+											/>
+										</div>
+									</div>
+								</div>
+							</div>
+
+							<!-- Odoo Notebook Tab Header + Lines Section -->
+							<div class="mt-6">
+								<div class="flex flex-wrap items-end justify-between gap-2 border-b border-[#d1d8dd]">
+									<div class="-mb-px inline-flex items-center gap-2 rounded-t border border-b-white border-[#d1d8dd] bg-white px-4 py-2 text-[13px] font-semibold text-[#1f272e]">
+										<span>{{ __("Lignes d'écriture") }}</span>
+										<span class="rounded-full bg-[#f4f5f7] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#525c68]">
+											{{ doc.lines.length }}
+										</span>
+									</div>
+
+									<div
+										v-if="party_rule?.prefix"
+										class="mb-1.5 inline-flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
+									>
+										<span class="size-1.5 rounded-full bg-amber-500" />
+										<span>
+											{{ __("Compte") }} {{ party_rule.prefix }}* ({{ party_rule.label }}) →
+											{{ party_rule.side === 'Credit' ? __('Crédit') : __('Débit') }}
+										</span>
+									</div>
+								</div>
+
+								<div class="pt-3">
+									<EntryLinesGrid
+										:lines="doc.lines"
+										:party-rule="party_rule"
+										:show-tresorerie="show_tresorerie"
+										:devise="doc.devise || 'TND'"
+										:read-only="is_inspect"
+										@add-row="doc.lines.push(empty_row())"
+										@remove-row="(index) => doc.lines.splice(index, 1)"
+									/>
+								</div>
+							</div>
+
+							<!-- Source attachment preview inside sheet -->
+							<div v-if="has_source" class="mt-6 border-t border-[#e2e6ea] pt-5">
+								<div class="mb-3 flex items-center justify-between">
+									<h3 class="text-[13px] font-bold uppercase tracking-wider text-[#525c68]">
+										{{ __("Pièce source") }}
+									</h3>
+									<button
+										v-if="source_attachment"
+										type="button"
+										class="text-[12px] font-medium text-[#2490ef] hover:underline"
+										@click="open_source"
+									>
+										{{ __(doc.source_doctype) }} {{ doc.source_name }}
+									</button>
+								</div>
+								<iframe
+									v-if="source_attachment && is_pdf(source_attachment)"
+									:src="`${source_attachment}#toolbar=0&navpanes=0&scrollbar=0`"
+									class="h-[480px] w-full rounded border border-[#d1d8dd]"
+								></iframe>
+								<img
+									v-else-if="source_attachment"
+									:src="source_attachment"
+									class="block max-h-[480px] max-w-full rounded border border-[#d1d8dd]"
+								/>
+								<div v-else class="rounded border border-dashed border-[#d1d8dd] bg-[#f8f9fa] px-4 py-6 text-center text-[13px] text-[#68717a]">
+									{{ __("The source document carries no attachment.") }}
+								</div>
+							</div>
+						</div>
 					</div>
 				</template>
 			</div>
 
-			<!-- Totals footer -->
+			<!-- Sticky Totals Bar -->
 			<TotalsFooter v-if="doc && !loading_doc && !page_error?.length" :lines="doc.lines" :devise="doc.devise || ''" />
 		</div>
 
@@ -812,3 +1039,87 @@ watch(
 		/>
 	</div>
 </template>
+
+<style scoped>
+/* Classic Frappe FormControl polish inside the sheet */
+.frappe-form-grid :deep(label),
+.frappe-form-grid :deep([data-slot="label"]) {
+	font-size: 12px !important;
+	font-weight: 500 !important;
+	color: #525c68 !important;
+	margin-bottom: 4px !important;
+}
+
+.frappe-form-grid :deep(input:not([type="checkbox"])),
+.frappe-form-grid :deep(select),
+.frappe-form-grid :deep(button[role="combobox"]) {
+	height: 32px !important;
+	min-height: 32px !important;
+	border-radius: 4px !important;
+	border-color: #d1d8dd !important;
+	background-color: #f8f9fa !important;
+	font-size: 13px !important;
+	color: #1f272e !important;
+	transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.frappe-form-grid :deep(input:not([type="checkbox"]):focus),
+.frappe-form-grid :deep(select:focus),
+.frappe-form-grid :deep(button[role="combobox"]:focus) {
+	background-color: #ffffff !important;
+	border-color: #2490ef !important;
+	box-shadow: 0 0 0 2px rgba(36, 144, 239, 0.15) !important;
+	outline: none !important;
+}
+
+.frappe-form-grid :deep(input:disabled),
+.frappe-form-grid :deep(select:disabled) {
+	background-color: #f4f5f7 !important;
+	color: #525c68 !important;
+	opacity: 1 !important;
+}
+
+/* Odoo-style chevron status pipeline */
+.odoo-statusbar {
+	display: inline-flex;
+	align-items: stretch;
+	border: 1px solid #d1d8dd;
+	border-radius: 4px;
+	overflow: hidden;
+	background: #ffffff;
+}
+
+.odoo-stage {
+	position: relative;
+	padding: 4px 14px 4px 18px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #8d99a6;
+	background: #ffffff;
+	line-height: 1.4;
+	user-select: none;
+}
+
+.odoo-stage:first-child {
+	padding-left: 12px;
+}
+
+.odoo-stage + .odoo-stage {
+	border-left: 1px solid #d1d8dd;
+}
+
+.odoo-stage.is-done {
+	color: #36414c;
+	background: #f4f5f7;
+}
+
+.odoo-stage.is-active.is-draft {
+	color: #92400e;
+	background: #fef3c7;
+}
+
+.odoo-stage.is-active.is-posted {
+	color: #065f46;
+	background: #d1fae5;
+}
+</style>
