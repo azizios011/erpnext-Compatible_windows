@@ -10,7 +10,7 @@
      expected side and warns on the opposite one without ever blocking. -->
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { Badge, Button } from "frappe-ui";
+import { Badge } from "frappe-ui";
 import AccountAutocomplete from "./account_autocomplete.vue";
 
 const frappe = window.frappe;
@@ -24,20 +24,14 @@ const props = defineProps({
 	lines: { type: Array, default: () => [] },
 	partyRule: { type: Object, default: () => ({ prefix: "", side: "", label: "" }) },
 	showTresorerie: { type: Boolean, default: false },
+	devise: { type: String, default: "TND" },
 	readOnly: { type: Boolean, default: false },
 });
 const emit = defineEmits(["add-row", "remove-row"]);
 
-const EXPECTED_CLASSES = "border-surface-amber-3 bg-surface-amber-1";
+const EXPECTED_CLASSES = "border-amber-300 bg-amber-50/70";
 
 // ── Compte picker: server search over the context Entreprise's accounts ──────
-// frappe-ui 1.0.2 Combobox, input mode: the input IS the selected-value
-// display, so `update:query` fires with the committed option's LABEL (on
-// select) and again with that label when the dropdown closes (display sync),
-// and `focus` re-emits the raw FocusEvent. None of those is a search term —
-// only real typing searches; the full list is loaded on mount and reloaded
-// on every open (see on_account_open).
-
 const account_options = ref([]);
 const known_accounts = ref({});
 let account_timer = null;
@@ -56,8 +50,6 @@ function load_account_options(txt = "") {
 				label: `${r.account_number} · ${r.account_name}`,
 				value: r.name,
 			}));
-			// an unfiltered load (txt "") that comes back empty (server
-			// hiccup) must not wipe the list already on screen
 			if (txt === "" && !options.length && account_options.value.length) return;
 			account_options.value = options;
 			(rows || []).forEach((r) => remember_account(r.name, r.account_number, r.account_name));
@@ -73,42 +65,6 @@ function remember_account(name, account_number, account_name) {
 	};
 }
 
-function options_for(row) {
-	const list = [...account_options.value];
-	if (row.account && !list.some((o) => o.value === row.account)) {
-		const meta = known_accounts.value[row.account];
-		list.unshift({
-			label: meta ? `${meta.account_number} · ${meta.account_name}` : row.account,
-			value: row.account,
-		});
-	}
-	return list;
-}
-
-/** The query handler. The component echoes the display into the query:
- * ignore anything that is not a string, ignore the empty display reset, and
- * ignore a text equal to the selected option's label or to any option
- * already listed — only then debounce-search. Never replaces
- * account_options with an empty result on txt "". */
-function on_account_query(row, txt) {
-	if (typeof txt !== "string") return;
-	if (txt === "") return;
-	const selected = options_for(row).find((o) => o.value === row.account);
-	if (selected && txt === selected.label) return;
-	if (account_options.value.some((o) => o.label === txt)) return;
-	load_account_options(txt);
-}
-
-/** The dropdown opened: nothing is typed at that point (input mode resets
- * the query to the display value on close), so reload the full list. */
-function on_account_open(is_open) {
-	if (is_open) load_account_options("");
-}
-
-/** The one explicit model update: assign, then the existing account_number /
- * expected-side / focus follow-ups. (v-model plus a second update handler
- * raced with the component's own label echo, which emptied the options the
- * click depended on.) */
 function set_account(row, index, value) {
 	if (!value) {
 		row.account = "";
@@ -155,7 +111,7 @@ function badge_text(row) {
 }
 
 function row_note(row, side) {
-	if (props.readOnly) return ""; // inspect: badges stay, warnings do not
+	if (props.readOnly) return "";
 	const expected = expected_side(row);
 	if (!expected || expected === side) return "";
 	const amount_on_side = side === "Debit" ? flt(row.debit) : flt(row.credit);
@@ -164,14 +120,7 @@ function row_note(row, side) {
 	return __("Compte {0}: {1} attendu (avoir ?)", [props.partyRule.label, word]);
 }
 
-// ── Trésorerie picker: visible operations of the context's plan type ─────────
-// Loaded from the server (get_tresorerie_options): the same list the classic
-// forms show through setup_tresorerie_query's link query — visible = 1,
-// type_plan from the accounting context, ordered by ordre. The list is
-// read-only configuration shared by the Entreprise, so the server reads it
-// with the user's permissions bypassed. staticMode makes the autocomplete
-// offer ONLY this list, even when it is empty: a failed or empty load is
-// logged and shown as a message row in the dropdown, never the compte_search.
+// ── Trésorerie picker ────────────────────────────────────────────────────────
 const tresorerie_options = ref([]);
 const tresorerie_error = ref("");
 
@@ -205,8 +154,6 @@ onMounted(() => {
 	if (props.showTresorerie) load_tresorerie_options();
 });
 
-// rows arriving from the server (edit mode, model loads) carry the account
-// name only: fetch code + libelle so the reminders and display work
 watch(
 	() => props.lines,
 	(lines) => {
@@ -224,7 +171,6 @@ watch(
 	{ immediate: true, deep: true }
 );
 
-// typing on one side clears the other (the server refuses both)
 function on_debit_input(row) {
 	row.credit = "";
 }
@@ -242,58 +188,89 @@ function focus_side(index, side) {
 		if (input) input.focus();
 	});
 }
+
+// ── inline column totals (Odoo-style ledger footer) ──────────────────────────
+const total_debit = computed(() => flt(props.lines.reduce((sum, line) => sum + flt(line.debit), 0)));
+const total_credit = computed(() => flt(props.lines.reduce((sum, line) => sum + flt(line.credit), 0)));
+const solde = computed(() => total_debit.value - total_credit.value);
+const active_rows = computed(() =>
+	props.lines.filter((line) => line.account || flt(line.debit) || flt(line.credit)).length
+);
+
+const fmt_amount = (value) =>
+	new Intl.NumberFormat("fr-FR", {
+		minimumFractionDigits: 3,
+		maximumFractionDigits: 3,
+	}).format(Number(value) || 0);
+
+const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 </script>
 
 <template>
 	<div ref="grid_root">
-		<div class="overflow-hidden rounded-lg border border-surface-gray-2 bg-surface-white">
+		<div class="overflow-hidden rounded border border-[#d1d8dd] bg-white">
 			<div class="overflow-x-auto">
-				<table class="w-full border-collapse text-left">
+				<table class="entry-grid-table w-full border-collapse text-left">
 					<thead>
-						<tr class="border-b border-surface-gray-2 bg-surface-gray-1">
-							<th class="w-12 bg-surface-gray-1 px-2 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-center">
+						<tr class="border-b border-[#d1d8dd] bg-[#f4f5f7]">
+							<th class="w-11 border-r border-[#e2e6ea] px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
 								{{ __("No") }}
 							</th>
-							<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">
+							<th class="min-w-[260px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
 								{{ __("Compte") }}
 							</th>
-							<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">
+							<th class="min-w-[200px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
 								{{ __("Libelle") }}
 							</th>
-							<th v-if="showTresorerie" class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6">
+							<th
+								v-if="showTresorerie"
+								class="min-w-[170px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]"
+							>
 								{{ __("Trésorerie") }}
 							</th>
-							<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-end">
+							<th class="w-40 border-r border-[#e2e6ea] px-3 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
 								{{ __("Debit") }}
 							</th>
-							<th class="bg-surface-gray-1 px-3 py-2 text-p-xs font-semibold uppercase tracking-wider text-ink-gray-6 text-end">
+							<th
+								class="w-40 px-3 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]"
+								:class="{ 'border-r border-[#e2e6ea]': !readOnly }"
+							>
 								{{ __("Credit") }}
 							</th>
-							<th v-if="!readOnly" class="w-12 bg-surface-gray-1"></th>
+							<th v-if="!readOnly" class="w-10 bg-[#f4f5f7] px-1 py-2"></th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-surface-gray-2">
-						<tr v-for="(row, index) in lines" :key="index" :data-row-index="index" class="align-top">
-							<td class="px-2 py-2.5 text-center text-p-sm text-ink-gray-6">
+
+					<tbody class="divide-y divide-[#e5e9ed]">
+						<tr
+							v-for="(row, index) in lines"
+							:key="index"
+							:data-row-index="index"
+							class="group align-top transition-colors hover:bg-[#f9fafb]"
+						>
+							<td class="border-r border-[#eef0f2] px-2 py-2.5 text-center font-mono text-[12px] text-[#8d99a6]">
 								{{ index + 1 }}
 							</td>
-							<td class="min-w-[240px] px-2 py-2">
+							<td class="border-r border-[#eef0f2] px-1.5 py-1">
 								<AccountAutocomplete
 									:model-value="row.account"
 									:placeholder="__('code · libellé')"
 									:disabled="readOnly"
+									:seamless="true"
 									@select="(opt) => set_account(row, index, opt)"
 									@update:model-value="(val) => { if (!val) set_account(row, index, null); }"
 								/>
 							</td>
-							<td class="min-w-[180px] px-2 py-2">
+							<td class="border-r border-[#eef0f2] px-1.5 py-1">
 								<input
 									v-model="row.libelle"
 									type="text"
-									class="h-7 w-full rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 placeholder:text-ink-gray-4 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5"
+									:disabled="readOnly"
+									:placeholder="readOnly ? '' : __('Libellé de la ligne...')"
+									class="h-8 w-full rounded-[3px] border border-transparent bg-transparent px-2 text-[13px] text-[#1f272e] placeholder:text-[#b0b8c1] hover:bg-[#f8f9fa] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
 								/>
 							</td>
-							<td v-if="showTresorerie" class="min-w-[160px] px-2 py-2">
+							<td v-if="showTresorerie" class="border-r border-[#eef0f2] px-1.5 py-1">
 								<AccountAutocomplete
 									v-model="row.tresorerie"
 									:options="tresorerie_options"
@@ -301,59 +278,113 @@ function focus_side(index, side) {
 									:static-mode="true"
 									:placeholder="__('Trésorerie')"
 									:disabled="readOnly"
+									:seamless="true"
 								/>
 							</td>
-							<td class="w-40 px-2 py-2 text-end">
+							<td class="border-r border-[#eef0f2] px-1.5 py-1 text-end">
 								<div class="flex flex-col items-end gap-1">
 									<input
 										v-model="row.debit"
 										type="number"
 										step="0.001"
 										min="0"
+										placeholder="0.000"
 										data-side="Debit"
 										:disabled="readOnly"
-										class="h-7 w-full rounded border bg-surface-white disabled:bg-surface-gray-1 disabled:text-ink-gray-5 px-2 text-end text-p-sm tabular-nums text-ink-gray-9 placeholder:text-ink-gray-4 focus:outline-none focus:ring-1 focus:ring-ink-gray-5"
-										:class="expected_side(row) === 'Debit' ? EXPECTED_CLASSES : 'border-surface-gray-3'"
+										class="h-8 w-full rounded-[3px] border px-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e] placeholder:text-[#c4cbd2] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
+										:class="expected_side(row) === 'Debit' ? EXPECTED_CLASSES : 'border-transparent bg-transparent hover:bg-[#f8f9fa]'"
 										@input="on_debit_input(row)"
 									/>
 									<Badge v-if="expected_side(row) === 'Debit'" variant="subtle" theme="orange" size="sm" :label="badge_text(row)" />
-									<div v-if="row_note(row, 'Debit')" class="text-start text-xs text-ink-amber-7">
+									<div v-if="row_note(row, 'Debit')" class="px-1 text-start text-[11px] font-medium text-amber-700">
 										{{ row_note(row, "Debit") }}
 									</div>
 								</div>
 							</td>
-							<td class="w-40 px-2 py-2 text-end">
+							<td
+								class="px-1.5 py-1 text-end"
+								:class="{ 'border-r border-[#eef0f2]': !readOnly }"
+							>
 								<div class="flex flex-col items-end gap-1">
 									<input
 										v-model="row.credit"
 										type="number"
 										step="0.001"
 										min="0"
+										placeholder="0.000"
 										data-side="Credit"
 										:disabled="readOnly"
-										class="h-7 w-full rounded border bg-surface-white disabled:bg-surface-gray-1 disabled:text-ink-gray-5 px-2 text-end text-p-sm tabular-nums text-ink-gray-9 placeholder:text-ink-gray-4 focus:outline-none focus:ring-1 focus:ring-ink-gray-5"
-										:class="expected_side(row) === 'Credit' ? EXPECTED_CLASSES : 'border-surface-gray-3'"
+										class="h-8 w-full rounded-[3px] border px-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e] placeholder:text-[#c4cbd2] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
+										:class="expected_side(row) === 'Credit' ? EXPECTED_CLASSES : 'border-transparent bg-transparent hover:bg-[#f8f9fa]'"
 										@input="on_credit_input(row)"
 									/>
 									<Badge v-if="expected_side(row) === 'Credit'" variant="subtle" theme="orange" size="sm" :label="badge_text(row)" />
-									<div v-if="row_note(row, 'Credit')" class="text-start text-xs text-ink-amber-7">
+									<div v-if="row_note(row, 'Credit')" class="px-1 text-start text-[11px] font-medium text-amber-700">
 										{{ row_note(row, "Credit") }}
 									</div>
 								</div>
 							</td>
-							<td v-if="!readOnly" class="px-2 py-2.5 text-center">
-								<Button variant="ghost" :title="__('Supprimer la ligne')" @click="emit('remove-row', index)">
-									<svg class="size-4 text-ink-red-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-										<line x1="5" y1="12" x2="19" y2="12" />
+							<td v-if="!readOnly" class="px-1 py-1.5 text-center align-middle">
+								<button
+									type="button"
+									class="inline-flex h-7 w-7 items-center justify-center rounded text-[#98a1ab] opacity-60 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+									:title="__('Supprimer la ligne')"
+									@click="emit('remove-row', index)"
+								>
+									<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M3 6h18" />
+										<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+										<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
 									</svg>
-								</Button>
+								</button>
 							</td>
 						</tr>
 					</tbody>
+
+					<tfoot>
+						<tr class="border-t-2 border-[#d1d8dd] bg-[#f8f9fa]">
+							<td :colspan="footer_label_colspan" class="border-r border-[#e2e6ea] px-3 py-2">
+								<div class="flex flex-wrap items-center justify-between gap-3">
+									<button
+										v-if="!readOnly"
+										type="button"
+										class="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[13px] font-medium text-[#2490ef] transition-colors hover:bg-[#e8f3fe] hover:text-[#1474cc]"
+										@click="emit('add-row')"
+									>
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+											<line x1="12" y1="5" x2="12" y2="19" />
+											<line x1="5" y1="12" x2="19" y2="12" />
+										</svg>
+										<span>{{ __("Ajouter une ligne") }}</span>
+									</button>
+									<span v-else class="text-[12px] font-medium text-[#68717a]">
+										{{ __("Total des lignes") }}
+									</span>
+
+									<div class="flex items-center gap-2 text-[12px] text-[#68717a]">
+										<span>{{ active_rows }} {{ active_rows > 1 ? __("lignes actives") : __("ligne active") }}</span>
+										<span v-if="active_rows > 0 && Math.abs(solde) >= 0.001" class="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
+											{{ __("Écart") }} : {{ fmt_amount(solde) }} {{ devise }}
+										</span>
+										<span v-else-if="active_rows > 0" class="rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
+											✓ {{ __("Équilibrée") }}
+										</span>
+									</div>
+								</div>
+							</td>
+							<td class="border-r border-[#e2e6ea] px-3 py-2 text-end font-mono text-[13px] font-bold tabular-nums text-[#1f272e]">
+								{{ fmt_amount(total_debit) }}
+							</td>
+							<td
+								class="px-3 py-2 text-end font-mono text-[13px] font-bold tabular-nums text-[#1f272e]"
+								:class="{ 'border-r border-[#e2e6ea]': !readOnly }"
+							>
+								{{ fmt_amount(total_credit) }}
+							</td>
+							<td v-if="!readOnly" class="px-1 py-2"></td>
+						</tr>
+					</tfoot>
 				</table>
-			</div>
-			<div class="border-t border-surface-gray-2 px-3 py-2">
-				<Button variant="subtle" :label="__('Ajouter une ligne')" @click="emit('add-row')" />
 			</div>
 		</div>
 	</div>

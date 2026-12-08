@@ -27,6 +27,7 @@ const props = defineProps({
 	emptyMessage: { type: String, default: "" },
 	disabled: { type: Boolean, default: false },
 	readOnly: { type: Boolean, default: false },
+	seamless: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["update:modelValue", "select", "change"]);
@@ -349,7 +350,11 @@ onBeforeUnmount(() => {
 			:value="input_text"
 			:placeholder="placeholder"
 			:disabled="disabled || readOnly"
-			class="h-7 w-full rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 placeholder:text-ink-gray-4 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5 disabled:bg-surface-gray-1 disabled:text-ink-gray-5"
+			:class="
+			        seamless
+			                ? 'h-8 w-full rounded-[3px] border border-transparent bg-transparent px-2 text-[13px] text-[#1f272e] placeholder:text-[#98a1ab] hover:bg-[#f8f9fa] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#68717a]'
+			                : 'h-7 w-full rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 placeholder:text-ink-gray-4 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5 disabled:bg-surface-gray-1 disabled:text-ink-gray-5'
+			"
 			@focus="on_focus"
 			@input="on_input"
 			@blur="on_blur"
