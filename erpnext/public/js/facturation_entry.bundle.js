@@ -114,21 +114,15 @@
 	});
 
 	// ── Facturation Print Format forms ────────────────────────────────────────
-// The four "<Section> Print Format" doctypes opt into a sidebar visible on
-// NEW records (generic frappe.form_sidebar.visible_on_new hook) and share
-// one form handler: Validate / Preview on the CURRENT editor contents and
-// the prompt dropdown next to the print icon.
+// The four "<Section> Print Format" doctypes hide the right form sidebar and
+// share one form handler: Validate / Preview on the CURRENT editor contents
+// plus an icon-only prompt dropdown in the top-right page icon group.
 const PRINT_FORMAT_DOCTYPES = [
 	"Payable Print Format",
 	"Receivable Print Format",
 	"Treasury Print Format",
 	"Declaration Print Format",
 ];
-
-frappe.form_sidebar = frappe.form_sidebar || {};
-frappe.form_sidebar.visible_on_new = function (frm) {
-	return PRINT_FORMAT_DOCTYPES.indexOf(frm.doctype) !== -1;
-};
 
 function prompt_filename(category) {
 	// mirrors the server-side filename rule: uppercased, spaces -> "_",
@@ -300,13 +294,10 @@ function copy_prompt_image(frm) {
 }
 
 function add_prompt_dropdown(frm) {
-	const sidebar = frm.sidebar && frm.sidebar.sidebar;
-	if (!sidebar || sidebar.find(".template-prompt-btn").length) return;
+	if (!frm.page || !frm.page.icon_group) return;
+	if (frm.page.icon_group.find(".template-prompt-btn").length) return;
 	const btn = frm.page.add_action_icon("file-text", () => {}, "", __("Template prompt"));
 	btn.addClass("template-prompt-btn");
-	btn.css("background-color", "transparent");
-	// right next to the print icon in the sidebar title row
-	sidebar.find(".form-print").append(btn);
 	new frappe.ui.Dropdown({
 		trigger: btn,
 		align: "end",
@@ -339,6 +330,7 @@ function print_format_args(frm) {
 		html_code: frm.doc.html_code || "",
 		css_code: frm.doc.css_code || "",
 		python_code: frm.doc.python_code || "",
+		logo: frm.doc.logo || "",
 	};
 }
 
@@ -350,7 +342,9 @@ function run_print_format_action(frm, method) {
 	call_print_format_api(method, print_format_args(frm))
 		.then((r) => {
 			if (method.indexOf("validate_print_format") !== -1) {
-				frm.set_value("validation_status", r.status);
+				if (frm.fields_dict.validation_status) {
+					frm.set_value("validation_status", r.status);
+				}
 				frm.set_value("validation_log", r.log);
 				frm.set_value("extraction_schema", r.schema);
 				frm.set_value("validated_hash", r.validated_hash);
@@ -370,6 +364,12 @@ function run_print_format_action(frm, method) {
 }
 
 erpnext.facturation.print_format_form = function (frm) {
+	if (frm.page && frm.page.sidebar) {
+		frm.page.sidebar.addClass("hide-sidebar");
+	}
+	if (frm.sidebar && frm.sidebar.sidebar) {
+		frm.sidebar.sidebar.toggle(false);
+	}
 	if (!frm.__print_format_buttons) {
 		frm.__print_format_buttons = true;
 		frm.add_custom_button(__("Validate"), () => {
