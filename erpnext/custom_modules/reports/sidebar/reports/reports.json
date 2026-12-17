@@ -31,8 +31,8 @@
    "is_default_module": 1,
    "keep_closed": 0,
    "label": "Ledger Data",
-   "link_to": "Ledger Data",
-   "link_type": "Report",
+   "link_to": "ledger_data",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"
@@ -179,7 +179,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-28 18:00:00.000000",
+ "modified": "2026-12-17 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Reports",
  "name": "Reports",

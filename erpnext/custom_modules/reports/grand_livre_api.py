@@ -1,0 +1,630 @@
+# Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
+# For license information, please see license.txt
+
+"""Whitelisted API for the Grand Livre (Ledger Data) Vue island."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+from typing import Any
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, getdate
+
+from erpnext.custom_modules.organization.context import require_context
+from erpnext.custom_modules.reports.grand_livre_logic import (
+	ALL_COLUMNS,
+	BALANCE_TOLERANCE,
+	DEFAULT_VISIBLE_COLUMNS,
+	PAGE_SIZES,
+	SORT_COLUMN_SQL,
+	apply_running_balance,
+	match_extract_accounts,
+	normalize_visible_columns,
+	round3,
+	row_lock_status,
+)
+from erpnext.custom_modules.reports.report_common import (
+	AUX_CLIENT_PREFIX,
+	AUX_FOURNISSEUR_PREFIX,
+	REPORT_CURRENCY,
+	as_list,
+	check_ledger_read_permission,
+	resolve_period,
+)
+
+LEDGER_DOCTYPE = "Ecriture Comptable"
+AUDIT_ROLES = {"Accounts Manager", "System Manager"}
+PREFS_PREFIX = "gl_visible_columns::"
+
+
+def _parse_json_arg(raw: str | dict | list | None, default: Any) -> Any:
+	if raw is None or raw == "":
+		return default
+	if isinstance(raw, (dict, list)):
+		return raw
+	try:
+		parsed = json.loads(raw)
+		return parsed if isinstance(parsed, type(default)) else default
+	except (ValueError, TypeError):
+		return default
+
+
+def _can_see_audit() -> bool:
+	if frappe.session.user == "Administrator":
+		return True
+	return bool(AUDIT_ROLES & set(frappe.get_roles()))
+
+
+def _is_exercice_closed(context: dict[str, Any]) -> bool:
+	status = frappe.db.get_value("Exercice", context["exercice"], "status")
+	return bool(status and status != "Ouvert")
+
+
+def _prefs_key() -> str:
+	return f"{PREFS_PREFIX}{frappe.session.user}"
+
+
+def _load_user_columns(can_see_audit: bool) -> list[str]:
+	raw = frappe.db.get_default(_prefs_key())
+	if not raw:
+		return normalize_visible_columns(list(DEFAULT_VISIBLE_COLUMNS), can_see_audit=can_see_audit)
+	parsed = _parse_json_arg(raw, [])
+	return normalize_visible_columns(parsed, can_see_audit=can_see_audit)
+
+
+def _resolve_account_scope(filters: dict[str, Any], entreprise: str) -> list[str] | None:
+	"""Intersect ledger_type (General / Auxiliaire) and extract_type filters."""
+	ledger_type = filters.get("ledger_type") or "General"
+	ledger_accounts: list[str] | None = None
+	if ledger_type == "Auxiliaire Tous":
+		ledger_accounts = frappe.get_all(
+			"Chart of Account",
+			filters=[
+				["entreprise", "=", entreprise],
+				[
+					"account_number",
+					"like",
+					f"{AUX_CLIENT_PREFIX}%",
+				],
+			],
+			pluck="name",
+		) + frappe.get_all(
+			"Chart of Account",
+			filters=[
+				["entreprise", "=", entreprise],
+				[
+					"account_number",
+					"like",
+					f"{AUX_FOURNISSEUR_PREFIX}%",
+				],
+			],
+			pluck="name",
+		)
+	elif ledger_type == "Auxiliaire Client":
+		ledger_accounts = frappe.get_all(
+			"Chart of Account",
+			filters={"entreprise": entreprise, "account_number": ("like", f"{AUX_CLIENT_PREFIX}%")},
+			pluck="name",
+		)
+	elif ledger_type == "Auxiliaire Fournisseur":
+		ledger_accounts = frappe.get_all(
+			"Chart of Account",
+			filters={"entreprise": entreprise, "account_number": ("like", f"{AUX_FOURNISSEUR_PREFIX}%")},
+			pluck="name",
+		)
+
+	extract_type = filters.get("extract_type") or "Tous les comptes"
+	extract_accounts: list[str] | None = None
+	if extract_type not in ("Tous les comptes", "Comptes non soldes"):
+		coas = frappe.get_all(
+			"Chart of Account",
+			filters={"entreprise": entreprise},
+			fields=["name", "account_number", "account_name"],
+		)
+		extract_accounts = match_extract_accounts(
+			extract_type=extract_type,
+			coa_rows=coas,
+			account=filters.get("account") or "",
+			from_account=filters.get("from_account") or "",
+			to_account=filters.get("to_account") or "",
+			saisie_libre=filters.get("saisie_libre") or "",
+		)
+
+	if ledger_accounts is not None and extract_accounts is not None:
+		return sorted(set(ledger_accounts) & set(extract_accounts))
+	if ledger_accounts is not None:
+		return sorted(set(ledger_accounts))
+	if extract_accounts is not None:
+		return sorted(set(extract_accounts))
+	return None
+
+
+def _build_where(
+	filters: dict[str, Any],
+	column_query: dict[str, Any],
+	context: dict[str, Any],
+	from_date,
+	to_date,
+	can_see_audit: bool,
+) -> tuple[str, dict[str, Any], bool]:
+	"""Build parameterized SQL WHERE clause over `tabEcriture Comptable ec`."""
+	clauses = [
+		"ec.entreprise = %(entreprise)s",
+		"ec.exercice = %(exercice)s",
+		"ec.posting_date >= %(from_date)s",
+		"ec.posting_date <= %(to_date)s",
+	]
+	params: dict[str, Any] = {
+		"entreprise": context["entreprise"],
+		"exercice": context["exercice"],
+		"from_date": from_date,
+		"to_date": to_date,
+	}
+
+	journals = as_list(filters.get("journal")) if filters.get("journal") else []
+	if journals:
+		clauses.append("ec.journal IN %(journals)s")
+		params["journals"] = tuple(journals)
+
+	devises = as_list(filters.get("devise")) if filters.get("devise") else []
+	if devises:
+		clauses.append("ec.devise IN %(devises)s")
+		params["devises"] = tuple(devises)
+
+	lettrage = filters.get("lettrage") or "Tous"
+	if lettrage == "Lettre":
+		clauses.append("ec.lettrage_status = 'Lettre'")
+	elif lettrage == "Partiel":
+		clauses.append("ec.lettrage_status = 'Partiel'")
+	elif lettrage == "Non lettre":
+		clauses.append("coalesce(ec.lettrage_status, 'Non lettre') = 'Non lettre'")
+
+	has_piece = filters.get("has_piece") or "Tous"
+	file_exists_sql = (
+		"EXISTS (SELECT 1 FROM `tabFile` f "
+		"WHERE f.attached_to_doctype = ec.source_doctype "
+		"AND f.attached_to_name = ec.source_name)"
+	)
+	if has_piece == "Avec":
+		clauses.append(f"(coalesce(ec.source_doctype, '') != '' AND coalesce(ec.source_name, '') != '' AND {file_exists_sql})")
+	elif has_piece == "Sans":
+		clauses.append(f"(coalesce(ec.source_doctype, '') = '' OR coalesce(ec.source_name, '') = '' OR NOT {file_exists_sql})")
+
+	scoped_accounts = _resolve_account_scope(filters, context["entreprise"])
+	if scoped_accounts is not None:
+		if not scoped_accounts:
+			return "1 = 0", params, True
+		clauses.append("ec.account IN %(scoped_accounts)s")
+		params["scoped_accounts"] = tuple(scoped_accounts)
+
+	# Quick column search bar filters (debounced client inputs)
+	mvt_q = str(column_query.get("mvt") or filters.get("mvt") or "").strip()
+	if mvt_q:
+		if "," in mvt_q:
+			tokens = [t.strip() for t in mvt_q.split(",") if t.strip()]
+			clauses.append("ec.mvt IN %(mvt_tokens)s")
+			params["mvt_tokens"] = tuple(tokens)
+		else:
+			clauses.append("coalesce(ec.mvt, '') LIKE %(q_mvt)s")
+			params["q_mvt"] = f"%{mvt_q}%"
+
+	jrn_q = str(column_query.get("journal") or "").strip()
+	if jrn_q:
+		clauses.append("coalesce(ec.journal, '') LIKE %(q_journal)s")
+		params["q_journal"] = f"%{jrn_q}%"
+
+	acc_q = str(column_query.get("account") or "").strip()
+	if acc_q:
+		clauses.append(
+			"(ec.account LIKE %(q_acc)s OR coalesce(ca.account_number, '') LIKE %(q_acc)s OR coalesce(ca.account_name, '') LIKE %(q_acc)s)"
+		)
+		params["q_acc"] = f"%{acc_q}%"
+
+	date_q = str(column_query.get("posting_date") or "").strip()
+	if date_q:
+		clauses.append("DATE_FORMAT(ec.posting_date, '%%d/%%m/%%Y') LIKE %(q_date)s")
+		params["q_date"] = f"%{date_q}%"
+
+	libelle_q = str(column_query.get("libelle") or filters.get("libelle") or "").strip()
+	if libelle_q:
+		clauses.append("coalesce(ec.libelle, '') LIKE %(q_libelle)s")
+		params["q_libelle"] = f"%{libelle_q}%"
+
+	treso_q = str(column_query.get("tresorerie") or "").strip()
+	if treso_q:
+		clauses.append("(coalesce(ec.tresorerie, '') LIKE %(q_treso)s OR coalesce(ot.libelle, '') LIKE %(q_treso)s)")
+		params["q_treso"] = f"%{treso_q}%"
+
+	let_q = str(column_query.get("lettrage") or "").strip()
+	if let_q:
+		clauses.append("coalesce(ec.lettrage, '') LIKE %(q_lettrage)s")
+		params["q_lettrage"] = f"%{let_q}%"
+
+	ref_q = str(column_query.get("ref_doc") or filters.get("ref_doc") or "").strip()
+	if ref_q:
+		clauses.append("coalesce(ec.ref_doc, '') LIKE %(q_ref_doc)s")
+		params["q_ref_doc"] = f"%{ref_q}%"
+
+	for num_field in ("debit", "credit"):
+		raw_num = str(column_query.get(num_field) or "").strip().replace(",", ".").replace(" ", "")
+		if raw_num:
+			try:
+				val = float(raw_num)
+				clauses.append(f"ABS(coalesce(ec.{num_field}, 0) - %(q_{num_field})s) < 0.001")
+				params[f"q_{num_field}"] = val
+			except ValueError:
+				clauses.append(f"CAST(coalesce(ec.{num_field}, 0) AS CHAR) LIKE %(q_{num_field}_txt)s")
+				params[f"q_{num_field}_txt"] = f"%{raw_num}%"
+
+	if can_see_audit:
+		owner_q = str(column_query.get("owner") or "").strip()
+		if owner_q:
+			clauses.append("coalesce(ec.owner, '') LIKE %(q_owner)s")
+			params["q_owner"] = f"%{owner_q}%"
+		mod_q = str(column_query.get("modified_by") or "").strip()
+		if mod_q:
+			clauses.append("coalesce(ec.modified_by, '') LIKE %(q_mod)s")
+			params["q_mod"] = f"%{mod_q}%"
+
+	return " AND ".join(clauses), params, False
+
+
+def _attach_documents(rows: list[dict[str, Any]]) -> None:
+	"""Attach latest File metadata per (source_doctype, source_name) in batched queries."""
+	by_doctype: dict[str, set[str]] = {}
+	for row in rows:
+		if row.get("source_doctype") and row.get("source_name"):
+			by_doctype.setdefault(row["source_doctype"], set()).add(row["source_name"])
+
+	files: dict[tuple[str, str], dict[str, Any]] = {}
+	for doctype, names in by_doctype.items():
+		for file_row in frappe.get_all(
+			"File",
+			filters={"attached_to_doctype": doctype, "attached_to_name": ("in", sorted(names))},
+			fields=["name", "attached_to_name", "file_url"],
+			order_by="creation desc",
+		):
+			files.setdefault((doctype, file_row.attached_to_name), file_row)
+
+	for row in rows:
+		file_row = files.get((row.get("source_doctype") or "", row.get("source_name") or ""))
+		row["has_document"] = bool(file_row)
+		row["document_file"] = file_row.file_url if file_row else ""
+		row["document_file_name"] = file_row.name if file_row else ""
+
+
+def _compute_single_account_opening(context: dict[str, Any], account: str, from_date) -> float:
+	exercice_debut = getdate(context["date_debut"]) if context.get("date_debut") else None
+	if not exercice_debut or from_date <= exercice_debut:
+		return 0.0
+	res = frappe.db.sql(
+		"""
+		SELECT coalesce(SUM(debit) - SUM(credit), 0) AS bal
+		FROM `tabEcriture Comptable`
+		WHERE entreprise = %(entreprise)s
+		  AND exercice = %(exercice)s
+		  AND account = %(account)s
+		  AND posting_date >= %(debut)s
+		  AND posting_date < %(from_date)s
+		""",
+		{
+			"entreprise": context["entreprise"],
+			"exercice": context["exercice"],
+			"account": account,
+			"debut": exercice_debut,
+			"from_date": from_date,
+		},
+		as_dict=True,
+	)
+	return round3(res[0].bal if res else 0.0)
+
+
+@frappe.whitelist()
+def get_filter_options() -> dict[str, Any]:
+	"""Filter dropdown options, column preferences, and user capabilities for Grand Livre."""
+	check_ledger_read_permission()
+	context = require_context()
+	entreprise = context["entreprise"]
+	can_see_audit = _can_see_audit()
+
+	journals = frappe.get_all(
+		"Journal",
+		filters={"disabled": 0},
+		fields=["name", "journal_code", "journal_name", "journal_type"],
+		order_by="name asc",
+		limit_page_length=0,
+	)
+	currencies = frappe.get_all(
+		"Currency",
+		filters={"enabled": 1},
+		fields=["name"],
+		order_by="name asc",
+		limit_page_length=0,
+	)
+	accounts = frappe.get_all(
+		"Chart of Account",
+		filters={"entreprise": entreprise, "is_group": 0, "disabled": 0},
+		fields=["name", "account_number", "account_name"],
+		order_by="account_number asc, name asc",
+		limit_page_length=0,
+	)
+	return {
+		"journals": [
+			{
+				"value": j.name,
+				"label": f"{j.journal_code or j.name} — {j.journal_name}" if j.journal_name else j.name,
+				"code": j.journal_code or j.name,
+			}
+			for j in journals
+		],
+		"currencies": [c.name for c in currencies] or [REPORT_CURRENCY],
+		"accounts": [
+			{
+				"value": a.name,
+				"account_number": a.account_number or "",
+				"account_name": a.account_name or "",
+				"label": f"{a.account_number} · {a.account_name}" if a.account_number else a.name,
+			}
+			for a in accounts
+		],
+		"visible_columns": _load_user_columns(can_see_audit),
+		"default_columns": normalize_visible_columns(list(DEFAULT_VISIBLE_COLUMNS), can_see_audit=can_see_audit),
+		"all_columns": [col for col in ALL_COLUMNS if can_see_audit or col not in ("owner", "modified_by")],
+		"can_see_audit": can_see_audit,
+		"exercice_closed": _is_exercice_closed(context),
+		"context": {
+			"entreprise": context["entreprise"],
+			"entreprise_label": context.get("entreprise_label") or context["entreprise"],
+			"exercice": context["exercice"],
+			"exercice_label": context.get("exercice_label") or context["exercice"],
+			"date_debut": str(context.get("date_debut") or ""),
+			"date_fin": str(context.get("date_fin") or ""),
+		},
+	}
+
+
+@frappe.whitelist()
+def save_column_preferences(visible_columns: str = "[]") -> dict[str, Any]:
+	"""Persist the current user's visible column list for Grand Livre."""
+	check_ledger_read_permission()
+	can_see_audit = _can_see_audit()
+	parsed = _parse_json_arg(visible_columns, [])
+	normalized = normalize_visible_columns(parsed, can_see_audit=can_see_audit)
+	frappe.db.set_default(_prefs_key(), json.dumps(normalized))
+	return {"visible_columns": normalized}
+
+
+@frappe.whitelist()
+def reset_column_preferences() -> dict[str, Any]:
+	"""Restore default Grand Livre columns for the current user."""
+	check_ledger_read_permission()
+	can_see_audit = _can_see_audit()
+	frappe.db.set_default(_prefs_key(), "")
+	return {"visible_columns": normalize_visible_columns(list(DEFAULT_VISIBLE_COLUMNS), can_see_audit=can_see_audit)}
+
+
+@frappe.whitelist()
+def get_ledger_data(
+	filters: str = "{}",
+	column_query: str = "{}",
+	sort_by: str = "posting_date",
+	sort_dir: str = "asc",
+	page: int = 1,
+	page_size: int = 25,
+) -> dict[str, Any]:
+	"""Paginated Grand Livre query with global totals, currency breakdown, and row locks."""
+	check_ledger_read_permission()
+	context = require_context()
+	can_see_audit = _can_see_audit()
+	exercice_closed = _is_exercice_closed(context)
+
+	parsed_filters = _parse_json_arg(filters, {})
+	parsed_query = _parse_json_arg(column_query, {})
+
+	page_size_i = cint(page_size)
+	if page_size_i not in PAGE_SIZES:
+		page_size_i = 25
+	page_i = max(cint(page), 1)
+
+	sort_col = sort_by if sort_by in SORT_COLUMN_SQL else "posting_date"
+	sort_order = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
+	order_expr = f"{SORT_COLUMN_SQL[sort_col]} {sort_order}, ec.posting_date ASC, ec.mvt ASC, ec.creation ASC"
+
+	from_date, to_date = resolve_period(parsed_filters, context)
+	where_sql, params, empty_early = _build_where(
+		parsed_filters,
+		parsed_query,
+		context,
+		from_date,
+		to_date,
+		can_see_audit,
+	)
+
+	empty_response = {
+		"rows": [],
+		"opening_row": None,
+		"show_running_balance": False,
+		"total_count": 0,
+		"page": 1,
+		"pages": 1,
+		"page_size": page_size_i,
+		"totals": {"total_debit": 0.0, "total_credit": 0.0, "solde": 0.0, "balanced": True},
+		"totals_by_currency": [],
+		"period": {"from_date": str(from_date), "to_date": str(to_date)},
+		"exercice_closed": exercice_closed,
+	}
+	if empty_early:
+		return empty_response
+
+	joins_sql = """
+		FROM `tabEcriture Comptable` ec
+		LEFT JOIN `tabChart of Account` ca ON ca.name = ec.account
+		LEFT JOIN `tabOperation Tresorerie` ot ON ot.name = ec.tresorerie
+	"""
+
+	# Special mode: Comptes non soldes — exclude accounts whose filtered period balance is zero
+	if (parsed_filters.get("extract_type") or "Tous les comptes") == "Comptes non soldes":
+		unsettled = frappe.db.sql(
+			f"""
+			SELECT ec.account
+			{joins_sql}
+			WHERE {where_sql}
+			GROUP BY ec.account
+			HAVING ABS(coalesce(SUM(ec.debit), 0) - coalesce(SUM(ec.credit), 0)) > %(tol)s
+			""",
+			{**params, "tol": BALANCE_TOLERANCE},
+			pluck="account",
+		)
+		if not unsettled:
+			return empty_response
+		where_sql = f"{where_sql} AND ec.account IN %(unsettled_accounts)s"
+		params["unsettled_accounts"] = tuple(unsettled)
+
+	# 1. Global totals + total count + currency breakdown (always over ALL matching rows)
+	currency_rows = frappe.db.sql(
+		f"""
+		SELECT
+			coalesce(NULLIF(ec.devise, ''), %(default_currency)s) AS devise,
+			COUNT(*) AS cnt,
+			coalesce(SUM(ec.debit), 0) AS total_debit,
+			coalesce(SUM(ec.credit), 0) AS total_credit
+		{joins_sql}
+		WHERE {where_sql}
+		GROUP BY coalesce(NULLIF(ec.devise, ''), %(default_currency)s)
+		""",
+		{**params, "default_currency": REPORT_CURRENCY},
+		as_dict=True,
+	)
+
+	total_count = sum(cint(r.cnt) for r in currency_rows)
+	if not total_count:
+		return empty_response
+
+	totals_by_currency = sorted(
+		[
+			{
+				"devise": r.devise,
+				"total_debit": round3(r.total_debit),
+				"total_credit": round3(r.total_credit),
+				"solde": round3(flt(r.total_debit) - flt(r.total_credit)),
+				"count": cint(r.cnt),
+			}
+			for r in currency_rows
+		],
+		key=lambda item: (0 if item["devise"] == REPORT_CURRENCY else 1, item["devise"]),
+	)
+	global_debit = round3(sum(flt(r.total_debit) for r in currency_rows))
+	global_credit = round3(sum(flt(r.total_credit) for r in currency_rows))
+	global_solde = round3(global_debit - global_credit)
+
+	pages = max((total_count + page_size_i - 1) // page_size_i, 1)
+	page_i = min(page_i, pages)
+	offset = (page_i - 1) * page_size_i
+
+	audit_select = ", ec.owner, ec.modified_by" if can_see_audit else ""
+	rows = frappe.db.sql(
+		f"""
+		SELECT
+			ec.name,
+			ec.posting_date,
+			ec.journal,
+			ec.mvt,
+			ec.account,
+			ca.account_number,
+			ca.account_name,
+			ec.libelle,
+			ec.debit,
+			ec.credit,
+			coalesce(NULLIF(ec.devise, ''), %(default_currency)s) AS devise,
+			ec.ref_doc,
+			ec.tresorerie,
+			ot.libelle AS tresorerie_libelle,
+			ec.lettrage,
+			ec.lettrage_status,
+			ec.pointe,
+			ec.rapprochement_manuel,
+			ec.declaration_cloture,
+			ec.source_entry_doctype,
+			ec.source_entry,
+			ec.source_doctype,
+			ec.source_name
+			{audit_select}
+		{joins_sql}
+		WHERE {where_sql}
+		ORDER BY {order_expr}
+		LIMIT %(limit)s OFFSET %(offset)s
+		""",
+		{**params, "default_currency": REPORT_CURRENCY, "limit": page_size_i, "offset": offset},
+		as_dict=True,
+	)
+
+	_attach_documents(rows)
+
+	for row in rows:
+		num = row.get("account_number") or ""
+		name = row.get("account_name") or ""
+		row["account_display"] = f"{num} · {name}".strip(" ·") if (num or name) else row["account"]
+		row["debit"] = round3(row.get("debit"))
+		row["credit"] = round3(row.get("credit"))
+		row["posting_date"] = str(row["posting_date"]) if row.get("posting_date") else ""
+		row["lock"] = row_lock_status(row, exercice_closed=exercice_closed)
+
+	# Single-account progressive balance + opening row ("Solde précédent")
+	opening_row = None
+	show_running_balance = False
+	if (parsed_filters.get("extract_type") or "") == "Compte" and sort_col == "posting_date" and sort_order == "ASC":
+		matched_accounts = _resolve_account_scope(parsed_filters, context["entreprise"]) or []
+		if len(matched_accounts) == 1:
+			single_account = matched_accounts[0]
+			opening_bal = _compute_single_account_opening(context, single_account, from_date)
+			show_running_balance = True
+			prior_net = 0.0
+			if offset > 0:
+				prior_res = frappe.db.sql(
+					f"""
+					SELECT coalesce(SUM(t.net), 0) AS net_sum FROM (
+						SELECT (coalesce(ec.debit, 0) - coalesce(ec.credit, 0)) AS net
+						{joins_sql}
+						WHERE {where_sql}
+						ORDER BY {order_expr}
+						LIMIT %(offset)s
+					) t
+					""",
+					{**params, "offset": offset},
+					as_dict=True,
+				)
+				prior_net = round3(prior_res[0].net_sum if prior_res else 0.0)
+			apply_running_balance(rows, starting_balance=round3(opening_bal + prior_net))
+			if page_i == 1 and abs(opening_bal) > BALANCE_TOLERANCE:
+				opening_until = (getdate(from_date) - timedelta(days=1)).strftime("%d/%m/%Y")
+				opening_row = {
+					"account": single_account,
+					"account_display": rows[0]["account_display"] if rows else single_account,
+					"libelle": _("Solde precedent au {0}").format(opening_until),
+					"debit": round3(opening_bal) if opening_bal > 0 else 0.0,
+					"credit": round3(-opening_bal) if opening_bal < 0 else 0.0,
+					"solde_progressif": opening_bal,
+					"devise": REPORT_CURRENCY,
+				}
+
+	return {
+		"rows": rows,
+		"opening_row": opening_row,
+		"show_running_balance": show_running_balance,
+		"total_count": total_count,
+		"page": page_i,
+		"pages": pages,
+		"page_size": page_size_i,
+		"totals": {
+			"total_debit": global_debit,
+			"total_credit": global_credit,
+			"solde": global_solde,
+			"balanced": abs(global_solde) <= BALANCE_TOLERANCE,
+		},
+		"totals_by_currency": totals_by_currency,
+		"period": {"from_date": str(from_date), "to_date": str(to_date)},
+		"exercice_closed": exercice_closed,
+	}

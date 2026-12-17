@@ -115,6 +115,14 @@ def _paginate_grille(rows: list[dict], filters: dict) -> tuple[list[dict], str]:
 def _account_filter(filters: dict, entreprise: str | None = None) -> list[str]:
 	"""The Chart of Account rows selected by the grand-livre type."""
 	ledger_type = filters.get("ledger_type") or "General"
+	if ledger_type == "Auxiliaire Tous":
+		out = []
+		for p in (AUX_CLIENT_PREFIX, AUX_FOURNISSEUR_PREFIX):
+			cond = {"account_number": ("like", f"{p}%")}
+			if entreprise:
+				cond["entreprise"] = entreprise
+			out.extend(frappe.get_all("Chart of Account", filters=cond, pluck="name"))
+		return sorted(set(out))
 	if ledger_type == "Auxiliaire Client":
 		prefix = AUX_CLIENT_PREFIX
 	elif ledger_type == "Auxiliaire Fournisseur":
@@ -180,9 +188,9 @@ def _extract_account_filter(filters: dict, entreprise: str) -> list[str] | None:
 			num = acc.account_number or ""
 			if not num:
 				continue
-			if from_acc and not _match_lower(num, from_acc):
+			if from_acc and not match_lower(num, from_acc):
 				continue
-			if to_acc and not _match_upper(num, to_acc):
+			if to_acc and not match_upper(num, to_acc):
 				continue
 			matched.append(acc.name)
 		return matched
@@ -204,7 +212,7 @@ def _extract_account_filter(filters: dict, entreprise: str) -> list[str] | None:
 				if "-" in token:
 					parts = [p.strip() for p in token.split("-", 1)]
 					lower, upper = parts[0], parts[1] if len(parts) > 1 else ""
-					if (not lower or _match_lower(num, lower)) and (not upper or _match_upper(num, upper)):
+					if (not lower or match_lower(num, lower)) and (not upper or match_upper(num, upper)):
 						match_token = True
 						break
 				else:
@@ -239,7 +247,9 @@ def _ledger_filters(filters: dict, context: dict, from_date: date, to_date: date
 		out.append(["devise", "=", filters["devise"]])
 	lettrage = filters.get("lettrage") or "Tous"
 	if lettrage == "Lettre":
-		out.append(["lettrage", "is", "set"])
+		out.append(["lettrage_status", "=", "Lettre"])
+	elif lettrage == "Partiel":
+		out.append(["lettrage_status", "=", "Partiel"])
 	elif lettrage == "Non lettre":
 		out.append(["lettrage", "is", "not set"])
 
