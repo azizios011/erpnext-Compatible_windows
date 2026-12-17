@@ -94,9 +94,35 @@
 		"Mensuelle",
 	];
 
+	function disable_template_manager(frm) {
+		const tm = frm.toolbar && frm.toolbar.template_manager;
+		if (tm) {
+			if (tm.$btn) {
+				tm.$btn.addClass("hide");
+			}
+			if (!tm.__tu_disabled) {
+				tm.__tu_disabled = true;
+				tm.setup_buttons = function () {
+					if (this.$btn) {
+						this.$btn.addClass("hide");
+					}
+				};
+				tm.add_menu_item = function () {};
+			}
+		}
+		if (frm.page && frm.page.menu) {
+			frm.page.menu.find("a, .dropdown-item").each(function () {
+				if ($(this).text().trim() === __("Templates")) {
+					$(this).closest("li, .dropdown-item").remove();
+				}
+			});
+		}
+	}
+
 	FACTURATION_DOCTYPES.forEach(function (doctype) {
 		frappe.ui.form.on(doctype, {
 			refresh(frm) {
+				disable_template_manager(frm);
 				// the dock context the user is writing into ("MEDDEB · EX 2026")
 				if (window.axeane && axeane.context && axeane.context.headline) {
 					frm.dashboard.set_headline(frappe.utils.escape_html(axeane.context.headline()));
@@ -364,6 +390,7 @@ function run_print_format_action(frm, method) {
 }
 
 erpnext.facturation.print_format_form = function (frm) {
+	disable_template_manager(frm);
 	if (frm.page && frm.page.sidebar) {
 		frm.page.sidebar.addClass("hide-sidebar");
 	}
@@ -372,7 +399,7 @@ erpnext.facturation.print_format_form = function (frm) {
 	}
 	if (!frm.__print_format_buttons) {
 		frm.__print_format_buttons = true;
-		frm.add_custom_button(__("Validate"), () => {
+		frm.add_custom_button(__("Validation"), () => {
 			run_print_format_action(
 				frm,
 				"erpnext.custom_modules.facturation.print_format_api.validate_print_format"
@@ -422,6 +449,7 @@ erpnext.facturation.party_field = function (doctype) {
  * posting_date DESC). Called on load and again on every refresh — render
  * order can vary, and all three targets still exist on the current engine. */
 function hide_standard_toolbar(listview) {
+	listview.page.page_form.addClass("hidden");
 	listview.page.page_form.find(".standard-filter-section").addClass("hidden");
 	if (listview.$filter_section) {
 		listview.$filter_section.addClass("hidden");
@@ -429,7 +457,29 @@ function hide_standard_toolbar(listview) {
 	if (listview.sort_selector && listview.sort_selector.wrapper) {
 		listview.sort_selector.wrapper.addClass("hidden");
 	}
+	listview.page.hide_menu();
+	if (listview.views_list && listview.views_list.$wrapper) {
+		listview.views_list.$wrapper.addClass("hidden");
+	}
+	listview.page.custom_actions.find(".view-switcher").addClass("hidden");
+	listview.page.custom_mobile_actions.find(".view-switcher").addClass("hidden");
+	if (!listview.page.custom_actions.children(":not(.hidden):not(.hide)").length) {
+		listview.page.custom_actions.addClass("hide");
+	}
 }
+
+erpnext.facturation.print_format_list_settings = function () {
+	return {
+		hide_name_filter: true,
+		hide_name_column: true,
+		onload(listview) {
+			hide_standard_toolbar(listview);
+		},
+		refresh(listview) {
+			hide_standard_toolbar(listview);
+		},
+	};
+};
 
 /** The shared listview_settings for every Facturation upload doctype; the
  * per-doctype <doctype>_list.js files assign this factory's result. The pen
