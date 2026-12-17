@@ -3,7 +3,7 @@
 
 """Per-doctype template validators for the Facturation print formats.
 
-Importing the package registers the validators (one module per Facturation
+Importing the package registers all 10 validators (one module per Facturation
 doctype). frappe-free by design: base.py and the validators run inside the
 sandboxed subprocess too."""
 
@@ -17,5 +17,16 @@ from erpnext.custom_modules.facturation.template_validators.registry import (
 	registered_document_types,
 )
 
-# the import registers FactureAchatValidator as a side effect
-from erpnext.custom_modules.facturation.template_validators import facture_achat  # noqa: F401,E402
+# Side-effect imports register all 10 Facturation validators
+from erpnext.custom_modules.facturation.template_validators import (  # noqa: F401,E402
+	facture_achat,
+	facture_vente,
+	mensuelle,
+	releve_achat,
+	releve_bancaire,
+	releve_vente,
+	remise_de_cheque,
+	rs_achat,
+	rs_vente,
+	versement_espece,
+)

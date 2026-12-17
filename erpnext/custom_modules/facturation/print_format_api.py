@@ -120,8 +120,14 @@ def preview_print_format(template: str, template_doctype: str, category: str, ed
 			frappe.throw(_("Preview failed: the template produced no output."))
 		output = paths[0]
 		if mode == "HTML/CSS":
+			page = schema.get("page") or {}
+			pdf_options = {}
+			if page.get("size"):
+				pdf_options["page-size"] = page["size"]
+			if page.get("orientation"):
+				pdf_options["orientation"] = str(page["orientation"]).capitalize()
 			with open(output, "r", encoding="utf-8") as handle:
-				content = get_pdf(handle.read())
+				content = get_pdf(handle.read(), options=pdf_options or None)
 			kind, extension = "pdf", "pdf"
 		else:
 			pdf_path = _xlsx_to_pdf(output, tmp)

@@ -476,10 +476,12 @@ def infer_python(source: str) -> dict:
 
 JINJA_FILTER_TYPES = {
 	"money": "money",
+	"fmt_tnd": "money",
 	"date_fr": "date",
 	"number": "number",
 	"int": "number",
 	"float": "number",
+	"amount_words": "money",
 }
 
 
@@ -744,6 +746,8 @@ def _sample_scalar(key: str, spec: dict, token: str) -> object:
 	"""A distinctive value per field and per dataset (A/B), in a format the
 	templates render verbatim with the contract filters."""
 	field_type = spec.get("type")
+	if field_type == "text" and (key == "rib" or key.endswith("_rib")):
+		return "04908079404700161111" if token == "A" else "05909079404700262222"
 	if field_type == "date":
 		return "2026-01-15" if token == "A" else "2026-02-18"
 	if field_type == "money":
@@ -857,8 +861,22 @@ def _value_tokens(value: object, field_type: str) -> list[str]:
 		return []
 	tokens = []
 	try:
+		from erpnext.custom_modules.facturation.template_validators.jinja_helpers import (
+			amount_words,
+			fmt_tnd,
+			split_rib,
+		)
+
 		if field_type == "money":
 			tokens.append(f"{float(value):.3f}")
+			tokens.append(fmt_tnd(value, " ", ","))
+			tokens.append(fmt_tnd(value, ".", ","))
+			tokens.append(fmt_tnd(value, " ", "."))
+			tokens.append(fmt_tnd(value, ",", "."))
+			words = amount_words(value)
+			if words:
+				tokens.append(words)
+				tokens.append(words.upper())
 		elif field_type == "number" and float(value) == int(float(value)):
 			tokens.append(str(int(float(value))))
 		elif field_type == "date":
@@ -866,9 +884,17 @@ def _value_tokens(value: object, field_type: str) -> list[str]:
 			tokens.append(token)
 			match = re.match(r"(\d{4})-(\d{2})-(\d{2})", token)
 			if match:
-				tokens.append(f"{match.group(3)}/{match.group(2)}/{match.group(1)}")
+				d, m, y = match.group(3), match.group(2), match.group(1)
+				tokens.extend((f"{d}/{m}/{y}", f"{d}-{m}-{y}", f"{d}.{m}.{y}"))
 		else:
-			tokens.append(str(value))
+			text_val = str(value)
+			tokens.append(text_val)
+			if len(re.sub(r"\D", "", text_val)) == 20:
+				rib = split_rib(text_val)
+				tokens.append(rib["formatted"])
+				tokens.append(" ".join(rib["digits"]))
+				if rib["account"]:
+					tokens.append(rib["account"])
 		if field_type in NUMERIC_TYPES and not isinstance(value, bool):
 			tokens.append(str(value))
 			tokens.append(f"{float(value):.3f}")
@@ -878,7 +904,8 @@ def _value_tokens(value: object, field_type: str) -> list[str]:
 
 
 def _present(value: object, field_type: str, text: str) -> bool:
-	return any(token in text for token in _value_tokens(value, field_type))
+	normalized = re.sub(r"\s+", " ", text or "")
+	return any(token in text or token in normalized for token in _value_tokens(value, field_type))
 
 
 # ---------------------------------------------------------------------------
@@ -904,7 +931,8 @@ def extract_output_text(paths: list) -> str:
 
 			with open(path, "r", encoding="utf-8") as handle:
 				source = handle.read()
-			chunks.append(html_module.unescape(re.sub(r"<[^>]+>", " ", source)))
+			cleaned = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", source, flags=re.IGNORECASE | re.DOTALL)
+			chunks.append(html_module.unescape(re.sub(r"<[^>]+>", " ", cleaned)))
 	return "\n".join(chunks)
 
 
@@ -1026,6 +1054,7 @@ class BaseDocumentValidator:
 	shared code below; nothing doctype-specific may live there."""
 
 	DOCUMENT_TYPE: str = ""
+	DEFAULT_PAGE: dict = {"size": "A4", "orientation": "portrait"}
 	# {"header": {key: {"label", "type", "required"}}, "lines": {...},
 	#  "totals": {...}}; "list" fields may carry an "items" shape
 	CANONICAL: dict = {}
@@ -1068,9 +1097,10 @@ class BaseDocumentValidator:
 			"",
 			"text, date, number, money (3 decimals, TND), percent, bool, list",
 			"",
-			"## Jinja filters (HTML/CSS mode)",
+			"## Jinja filters & helpers (HTML/CSS mode)",
 			"",
-			"money (3 decimals), number, date_fr (DD/MM/YYYY)",
+			"Filters: money (3 decimals: 1234.567), fmt_tnd (1 234,567), number, date_fr (DD/MM/YYYY), amount_words",
+			"Functions: amount_words(val, currency='dinar', upper=False), split_rib(rib), qr_svg(val, size=64), barcode_svg(val, width=240, height=36), asset_uri(url)",
 			"",
 			"## Metadata block (both modes)",
 			"",
@@ -1086,6 +1116,69 @@ class BaseDocumentValidator:
 			"- network or file access outside the output path; images only as data: URIs or inline SVG",
 		]
 		return "\n".join(lines)
+
+	def build_default_prompt(self) -> str:
+		"""Code-backed AI generation prompt for this doctype (HTML/CSS + Python),
+		embedding the doctype's exact metadata schema and canonical contract."""
+		page = self.DEFAULT_PAGE or {"size": "A4", "orientation": "portrait"}
+		header_meta = {
+			k: {"label": v["label"], "type": v["type"]}
+			for k, v in (self.CANONICAL.get("header") or {}).items()
+		}
+		lines_meta = [
+			{"key": k, "label": v["label"], "type": v["type"]}
+			for k, v in (self.CANONICAL.get("lines") or {}).items()
+		]
+		totals_meta = {
+			k: {"label": v["label"], "type": v["type"]}
+			for k, v in (self.CANONICAL.get("totals") or {}).items()
+		}
+		meta_example = json.dumps(
+			{
+				"DOCUMENT_TYPE": self.DOCUMENT_TYPE,
+				"TEMPLATE_NAME": f"{self.DOCUMENT_TYPE} Template",
+				"PAGE": page,
+				"HEADER_FIELDS": header_meta,
+				"LINE_COLUMNS": lines_meta,
+				"TOTAL_FIELDS": totals_meta,
+				"EXTRA_FIELDS": {},
+				"LANGUAGES": ["fr", "ar"],
+			},
+			indent=2,
+			ensure_ascii=False,
+		)
+		contract = self.describe_contract()
+		return "\n".join([
+			f"# Print Template Generation Prompt — {self.DOCUMENT_TYPE}",
+			"",
+			"Convert the attached scanned/sample document image into a reusable Jinja2 template for Axeane Kompta (Frappe Chromium PDF engine).",
+			"",
+			"## Output format (TWO separate code blocks: HTML alone, CSS alone)",
+			"",
+			"1. **HTML** (pasted into the HTML editor field):",
+			"   - Start with `<script type=\"application/json\" id=\"template-meta\">...</script>` containing the declared metadata JSON.",
+			"   - Use clean semantic HTML with Jinja2 placeholders (`{{ header.field }}`, `{% for line in lines %}`, `{{ totals.field }}`, `{{ extra.field }}`).",
+			"   - Never hardcode dates, document numbers, amounts, RIBs, or tax IDs from the scan.",
+			"   - Never include `<style>`, `<link>`, `<iframe>`, `on*=` attributes, Tailwind/CDN scripts, or `<button>` print toolbars.",
+			"   - For Arabic/French BiDi text: wrap LTR codes/dates/amounts inside RTL blocks with `<span dir=\"ltr\">...</span>`.",
+			"   - Guard optional numeric fields with `{% if val is not none %}{{ val|fmt_tnd }}{% endif %}`.",
+			"   - Embed logos/stamps only as `data:image/...` URIs, inline `<svg>`, or `{{ asset_uri(header.logo) }}`.",
+			"",
+			"2. **CSS** (pasted into the CSS editor field):",
+			f"   - Include `@page {{ size: {page.get('size', 'A4')} {page.get('orientation', 'portrait')}; margin: 8mm; }}`.",
+			"   - Self-contained CSS only (no `@import url(...)`, no external fonts/images).",
+			"   - Use `-webkit-print-color-adjust: exact; print-color-adjust: exact;` for borders and shaded headers.",
+			"",
+			"## Metadata JSON skeleton for `<script type=\"application/json\" id=\"template-meta\">`",
+			"",
+			"Remove any optional fields not shown in the scan and add any extra scan fields into `EXTRA_FIELDS` (served via `{{ extra.<key> }}`):",
+			"",
+			"```json",
+			meta_example,
+			"```",
+			"",
+			contract,
+		])
 
 	def resolve_schema(self, mode: str, files: dict) -> tuple[dict, list, list]:
 		"""Steps 1-4: static scan (fast-fail), declared metadata, inferred
@@ -1193,17 +1286,18 @@ class BaseDocumentValidator:
 						f"dataset {tag}: fields missing from the output: {', '.join(missing)}"
 					)
 
-			# c) all 25 lines of dataset B are present and sum ranges cover them
+			# c) all 25 lines of dataset B are present (when the template uses lines) and sum ranges cover them
 			run_b = runs[1]
-			found_lines = sum(
-				1 for index in range(1, 26)
-				if f"-L{index:03d}" in run_b["text"] or f"L{index:03d}" in run_b["text"]
-			)
-			if found_lines < 25:
-				errors.append(
-					f"dataset B: only {found_lines} of the 25 lines show up in the output "
-					"(a fixed row count?)"
+			if schema.get("lines"):
+				found_lines = sum(
+					1 for index in range(1, 26)
+					if f"-L{index:03d}" in run_b["text"] or f"L{index:03d}" in run_b["text"]
 				)
+				if found_lines < 25:
+					errors.append(
+						f"dataset B: only {found_lines} of the 25 lines show up in the output "
+						"(a fixed row count?)"
+					)
 			for run in runs:
 				if run["grid"]:
 					line_rows = self._line_rows(run, schema)
