@@ -19,6 +19,7 @@ from frappe import _
 from frappe.utils.pdf import get_pdf
 
 from erpnext.custom_modules.facturation.template_validators import hash_editor_contents
+from erpnext.custom_modules.facturation.template_validators.jinja_helpers import asset_uri
 from erpnext.custom_modules.facturation.template_validators.registry import get_validator
 
 PRINT_FORMAT_DOCTYPES = (
@@ -58,21 +59,20 @@ def _persist_validation(template: str, template_doctype: str, result: dict, code
 		return
 	if not frappe.db.exists(template_doctype, template):
 		return
-	frappe.db.set_value(
-		template_doctype,
-		template,
-		{
-			"validation_status": result["status"],
-			"validation_log": "\n".join(result["log"]),
-			"extraction_schema": json.dumps(result["schema"], indent=1),
-			"validated_hash": code_hash,
-			"validated_on": frappe.utils.now_datetime(),
-		},
-	)
+	meta = frappe.get_meta(template_doctype)
+	values = {
+		"validation_log": "\n".join(result["log"]),
+		"extraction_schema": json.dumps(result["schema"], indent=1),
+		"validated_hash": code_hash,
+		"validated_on": frappe.utils.now_datetime(),
+	}
+	if meta.has_field("validation_status"):
+		values["validation_status"] = result["status"]
+	frappe.db.set_value(template_doctype, template, values)
 
 
 @frappe.whitelist(methods=["POST"])
-def validate_print_format(template: str, template_doctype: str, category: str, editor_mode: str, html_code: str, css_code: str, python_code: str) -> dict:
+def validate_print_format(template: str, template_doctype: str, category: str, editor_mode: str, html_code: str, css_code: str, python_code: str, logo: str = "") -> dict:
 	"""Validate the current editor contents against the doctype validator;
 	persists the result on the record when it is already saved."""
 	frappe.only_for("System Manager")
@@ -92,7 +92,7 @@ def validate_print_format(template: str, template_doctype: str, category: str, e
 
 
 @frappe.whitelist(methods=["POST"])
-def preview_print_format(template: str, template_doctype: str, category: str, editor_mode: str, html_code: str, css_code: str, python_code: str) -> dict:
+def preview_print_format(template: str, template_doctype: str, category: str, editor_mode: str, html_code: str, css_code: str, python_code: str, logo: str = "") -> dict:
 	"""Render dataset A of the current editor contents: HTML/CSS becomes a
 	PDF (the chrome generator frappe already uses), Python produces the xlsx
 	(converted to PDF when LibreOffice is available). No persistence beyond
@@ -111,6 +111,13 @@ def preview_print_format(template: str, template_doctype: str, category: str, ed
 			_("The template does not satisfy the contract: {0}").format("; ".join(errors))
 		)
 	dataset = validator.sample_datasets(schema)[0]["data"]
+	if not logo and template and template_doctype and frappe.db.exists(template_doctype, template):
+		if frappe.get_meta(template_doctype).has_field("logo"):
+			logo = frappe.db.get_value(template_doctype, template, "logo") or ""
+	if logo and isinstance(dataset.get("header"), dict):
+		resolved_logo = asset_uri(logo)
+		if resolved_logo:
+			dataset["header"]["logo"] = resolved_logo
 	with tempfile.TemporaryDirectory() as tmp:
 		try:
 			paths = validator.generate(mode=mode, files=files, data=dataset, out_dir=tmp, timeout=_timeout())

@@ -52,15 +52,16 @@ class PrintFormatDocument(Document):
 	def autoname(self) -> None:
 		# computed here because naming runs before validate clears the
 		# owner fields that do not apply to the record's category
-		layout = slugify(self.layout_id or "default")
+		layout = slugify(self.get("layout_id") or self.get("template_title") or "default") or "default"
 		parts = [self.category]
 		parts += [self.get(fieldname) for fieldname in self.applicable_owner_fields() if self.get(fieldname)]
 		parts.append(layout)
-		self.name = "-".join(slugify(str(part)) for part in parts)
+		self.name = "-".join(slugify(str(part)) for part in parts if slugify(str(part)))
 
 	def validate(self) -> None:
 		self.validate_category()
-		self.validate_layout()
+		if self.meta.has_field("layout_id"):
+			self.validate_layout()
 		self.validate_owner()
 		self.validate_validation_state()
 		self.reject_duplicate()
@@ -76,16 +77,16 @@ class PrintFormatDocument(Document):
 		"""Editing any code field invalidates the last validation; the Active
 		status requires a passed validation of the exact current contents."""
 		current = self.code_hash()
-		if self.validated_hash and self.validated_hash != current:
+		if self.meta.has_field("validation_status") and self.validated_hash and self.validated_hash != current:
 			self.validation_status = "Not Validated"
-		if self.status == "Active":
+		if self.meta.has_field("status") and self.get("status") == "Active":
 			if not self.validated_hash:
 				frappe.throw(_("Only a passed validation can be Active; validate the template first."))
 			if self.validated_hash != current:
 				frappe.throw(
 					_("The code changed since the last validation; validate again before activating.")
 				)
-			if not (self.validation_status or "").startswith("Passed"):
+			if self.meta.has_field("validation_status") and not (self.get("validation_status") or "").startswith("Passed"):
 				frappe.throw(_("Only a passed validation can be Active; validate the template first."))
 
 	def validate_category(self) -> None:
@@ -146,6 +147,16 @@ class PrintFormatDocument(Document):
 		# conflict search joins the child rows of OTHER records of the same
 		# doctype, category and layout; this record's own stored rows are
 		# excluded so editing without changes never conflicts with itself
+		has_layout = self.meta.has_field("layout_id")
+		layout_clause = "and parent.layout_id = %(layout)s" if has_layout else ""
+		params = {
+			"parenttype": self.doctype,
+			"values": tuple(seen) or ("",),
+			"category": self.category,
+			"name": self.name or "",
+		}
+		if has_layout:
+			params["layout"] = self.layout_id
 		conflicts = frappe.db.sql(
 			"""
 			select child.`{field}` as party, parent.name as record
@@ -155,20 +166,15 @@ class PrintFormatDocument(Document):
 			where child.parenttype = %(parenttype)s
 				and child.`{field}` in %(values)s
 				and parent.category = %(category)s
-				and parent.layout_id = %(layout)s
+				{layout_clause}
 				and parent.name != %(name)s
 			""".format(
 				child=self.RELEVE_CHILD_DOCTYPE,
 				parent=self.doctype,
 				field=self.RELEVE_CHILD_FIELD,
+				layout_clause=layout_clause,
 			),
-			{
-				"parenttype": self.doctype,
-				"values": tuple(seen) or ("",),
-				"category": self.category,
-				"layout": self.layout_id,
-				"name": self.name or "",
-			},
+			params,
 			as_dict=True,
 		)
 		if conflicts:
@@ -188,9 +194,13 @@ class PrintFormatDocument(Document):
 		return filters
 
 	def reject_duplicate(self) -> None:
-		duplicate = frappe.db.exists(
-			self.doctype,
-			{**self.owner_filters(), "layout_id": self.layout_id, "name": ("!=", self.name)},
-		)
+		filters = {**self.owner_filters(), "name": ("!=", self.name)}
+		if self.meta.has_field("layout_id"):
+			filters["layout_id"] = self.layout_id
+		elif self.meta.has_field("template_title") and self.get("template_title"):
+			filters["template_title"] = self.get("template_title")
+		duplicate = frappe.db.exists(self.doctype, filters)
+		if not duplicate and self.is_new() and self.name and frappe.db.exists(self.doctype, self.name):
+			duplicate = self.name
 		if duplicate:
-			frappe.throw(_("A print format for this category, owner and layout already exists: {0}").format(duplicate))
+			frappe.throw(_("A print format with this name already exists: {0}").format(duplicate))

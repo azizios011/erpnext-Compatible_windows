@@ -8,15 +8,13 @@
  "field_order": [
   "category",
   "month",
-  "layout_id",
   "template_title",
-  "status",
+  "logo",
   "editor_section",
   "editor_mode",
   "html_code",
   "css_code",
   "python_code",
-  "validation_status",
   "validation_log",
   "extraction_schema",
   "validated_hash",
@@ -41,25 +39,16 @@
    "in_list_view": 1
   },
   {
-   "fieldname": "layout_id",
+   "fieldname": "template_title",
    "fieldtype": "Data",
-   "label": "Layout ID",
-   "default": "default",
+   "label": "Template Name",
+   "reqd": 1,
    "in_list_view": 1
   },
   {
-   "fieldname": "template_title",
-   "fieldtype": "Data",
-   "label": "Title"
-  },
-  {
-   "fieldname": "status",
-   "fieldtype": "Select",
-   "label": "Status",
-   "options": "Draft\nActive\nArchived",
-   "default": "Draft",
-   "in_list_view": 1,
-   "in_standard_filter": 1
+   "fieldname": "logo",
+   "fieldtype": "Attach Image",
+   "label": "Logo"
   },
   {
    "fieldname": "editor_section",
@@ -94,15 +83,6 @@
    "label": "Python",
    "options": "Python",
    "depends_on": "eval:doc.editor_mode=='Python'"
-  },
-  {
-   "fieldname": "validation_status",
-   "fieldtype": "Select",
-   "label": "Validation Status",
-   "options": "Not Validated\nPassed\nPassed With Warnings\nFailed",
-   "default": "Not Validated",
-   "read_only": 1,
-   "in_standard_filter": 1
   },
   {
    "fieldname": "validation_log",
@@ -155,5 +135,6 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "track_changes": 1
+ "track_changes": 1,
+ "title_field": "template_title"
 }
