@@ -44,7 +44,8 @@
    "fieldtype": "Data",
    "label": "Beneficiaire",
    "depends_on": "eval:doc.category=='Remise de Cheque'||doc.category=='Versement Espece'",
-   "mandatory_depends_on": "eval:doc.category=='Remise de Cheque'||doc.category=='Versement Espece'"
+   "mandatory_depends_on": "eval:doc.category=='Remise de Cheque'||doc.category=='Versement Espece'",
+   "in_list_view": 1
   },
   {
    "fieldname": "template_title",
@@ -69,7 +70,8 @@
    "label": "Editor",
    "options": "HTML/CSS\nPython",
    "default": "HTML/CSS",
-   "reqd": 1
+   "reqd": 1,
+   "in_list_view": 1
   },
   {
    "fieldname": "html_code",
