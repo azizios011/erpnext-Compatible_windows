@@ -184,6 +184,26 @@ demo_master_doctypes = [
 jinja = {
 	"methods": [
 		"erpnext.stock.serial_batch_bundle.get_serial_or_batch_nos",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.money",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.fmt_tnd",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.number",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.date_fr",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.amount_words",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.split_rib",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.qr_svg",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.barcode_svg",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.asset_uri",
+	],
+	"filters": [
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.money",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.fmt_tnd",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.number",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.date_fr",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.amount_words",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.split_rib",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.qr_svg",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.barcode_svg",
+		"erpnext.custom_modules.facturation.template_validators.jinja_helpers.asset_uri",
 	],
 }
 

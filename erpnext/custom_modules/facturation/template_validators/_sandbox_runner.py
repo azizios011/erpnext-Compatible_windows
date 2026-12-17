@@ -7,10 +7,11 @@ on stdin and a single JSON result line on stdout. Tasks:
 - python_build: import the template module from template_dir and call
   build(data, output_path) — the Python-mode entry point.
 - html_render: render the HTML (metadata block + Jinja placeholders) with a
-  Jinja SandboundedEnvironment, inline the CSS, write the output.
+  Jinja SandboxedEnvironment, inline the CSS, write the output.
 """
 
 import json
+import os
 import sys
 
 try:
@@ -23,33 +24,39 @@ try:
 except Exception:  # noqa: BLE001 — the limit is best effort (not available everywhere)
 	pass
 
+# Ensure repo root (containing erpnext/) is importable inside the scrubbed subprocess
+_REPO_ROOT = os.path.dirname(
+	os.path.dirname(
+		os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+	)
+)
+if _REPO_ROOT not in sys.path:
+	sys.path.insert(0, _REPO_ROOT)
 
-def money(value) -> str:
-	"""money: 3 decimals (TND context, no suffix)."""
-	try:
-		return f"{float(value):.3f}"
-	except (TypeError, ValueError):
-		return str(value)
+from erpnext.custom_modules.facturation.template_validators.jinja_helpers import (  # noqa: E402
+	amount_words,
+	asset_uri,
+	barcode_svg,
+	date_fr,
+	fmt_tnd,
+	money,
+	number,
+	qr_svg,
+	register_jinja,
+	split_rib,
+)
 
-
-def number(value) -> str:
-	"""number: thousands-free, up to 3 decimals, trailing zeros trimmed."""
-	try:
-		floating = float(value)
-	except (TypeError, ValueError):
-		return str(value)
-	if floating == int(floating):
-		return str(int(floating))
-	return f"{floating:.3f}".rstrip("0")
-
-
-def date_fr(value) -> str:
-	"""date_fr: ISO dates become DD/MM/YYYY; anything else passes through."""
-	text = str(value or "")
-	parts = text.split("-")
-	if len(parts) == 3 and len(parts[0]) == 4:
-		return f"{parts[2]}/{parts[1]}/{parts[0]}"
-	return text
+__all__ = [
+	"money",
+	"fmt_tnd",
+	"number",
+	"date_fr",
+	"amount_words",
+	"split_rib",
+	"qr_svg",
+	"barcode_svg",
+	"asset_uri",
+]
 
 
 def python_build(payload: dict) -> None:
@@ -67,9 +74,7 @@ def html_render(payload: dict) -> None:
 
 	data = payload.get("data") or {}
 	environment = SandboxedEnvironment()
-	environment.filters["money"] = money
-	environment.filters["number"] = number
-	environment.filters["date_fr"] = date_fr
+	register_jinja(environment)
 	rendered = environment.from_string(payload.get("html") or "").render(**data)
 	css = payload.get("css") or ""
 	if css:
