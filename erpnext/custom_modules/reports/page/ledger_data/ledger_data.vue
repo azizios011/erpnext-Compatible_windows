@@ -1,0 +1,1991 @@
+<!-- Ledger Data (Grand Livre) — Frappe UI Vue 3 island page.
+     Replaces the Script Report UI with a clean island backed by
+     reports/grand_livre_api.py while keeping ledger_data.py + Print-Designer
+     PDF/XLSX document views and Grand Livre XLSX import/materialize workflows. -->
+<script setup>
+import { computed, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
+import { Badge, Button } from "frappe-ui";
+
+import LedgerDocView from "./ledger_doc_view.vue";
+
+const frappe = window.frappe;
+const __ = window.__;
+const flt = (v) => {
+	const n = parseFloat(v);
+	return Number.isFinite(n) ? n : 0;
+};
+
+const props = defineProps({
+	route: { type: Array, default: () => [] },
+	query: { type: Object, default: () => ({}) },
+});
+const emit = defineEmits(["title"]);
+
+const API = "erpnext.custom_modules.reports.grand_livre_api.";
+const GL_DOC_API = {
+	prepare: "print_designer.api.ledger_documents.prepare_grand_livre_document",
+	status: "print_designer.api.ledger_documents.get_grand_livre_document_status",
+};
+const GL_IMPORT_METHOD = "erpnext.custom_modules.reports.ledger_import";
+const GL_MATERIALIZE_METHOD = "erpnext.custom_modules.reports.imported_entries";
+const GL_MATERIALIZE_EVENT = "grand_livre_materialize_progress";
+const GL_DOC_POLL_MS = 1500;
+const GL_DOC_HARD_TIMEOUT_MS = 30 * 60 * 1000;
+
+const MONTHS = [
+	"Janvier",
+	"Fevrier",
+	"Mars",
+	"Avril",
+	"Mai",
+	"Juin",
+	"Juillet",
+	"Aout",
+	"Septembre",
+	"Octobre",
+	"Novembre",
+	"Decembre",
+];
+const PAGE_SIZES = [15, 25, 50, 100, 250];
+const SORTABLE_COLUMNS = new Set([
+	"mvt",
+	"journal",
+	"account",
+	"posting_date",
+	"debit",
+	"credit",
+	"lettrage",
+	"ref_doc",
+]);
+const NUMERIC_COLUMNS = new Set(["debit", "credit", "solde_progressif"]);
+
+const COLUMN_DEFS = {
+	mvt: { label: "Mvt", placeholder: "Mvt...", minWidth: "105px" },
+	journal: { label: "Jrn", placeholder: "Jrn...", minWidth: "70px" },
+	account: { label: "Compte Comptable", placeholder: "Compte...", minWidth: "220px" },
+	posting_date: { label: "Date", placeholder: "jj/mm/aaaa", minWidth: "105px" },
+	libelle: { label: "Libelle", placeholder: "Libelle...", minWidth: "230px" },
+	tresorerie: { label: "Tresorerie", placeholder: "Tresorerie...", minWidth: "135px" },
+	debit: { label: "Debit", placeholder: "Debit...", minWidth: "120px" },
+	credit: { label: "Credit", placeholder: "Credit...", minWidth: "120px" },
+	solde_progressif: { label: "Solde Prog.", placeholder: "", minWidth: "125px" },
+	lettrage: { label: "Lettrage", placeholder: "Lettrage...", minWidth: "90px" },
+	ref_doc: { label: "N° Doc", placeholder: "N° Doc...", minWidth: "115px" },
+	source_name: { label: "Piece", placeholder: "", minWidth: "130px" },
+	owner: { label: "Cree par", placeholder: "Cree par...", minWidth: "120px" },
+	modified_by: { label: "Modifie par", placeholder: "Modifie par...", minWidth: "120px" },
+};
+
+const render_error = ref(null);
+onErrorCaptured((error, _instance, info) => {
+	render_error.value = `${error?.message || String(error)} (${info})`;
+	return false;
+});
+
+function context_obj() {
+	return window.axeane?.context?.get?.() || frappe.boot?.axeane_context || null;
+}
+
+function default_month_for_context() {
+	const ctx = context_obj() || {};
+	if (!ctx.date_debut) return MONTHS[new Date().getMonth()];
+	const today = frappe.datetime.str_to_obj(frappe.datetime.get_today());
+	const debut = frappe.datetime.str_to_obj(ctx.date_debut);
+	const fin = ctx.date_fin ? frappe.datetime.str_to_obj(ctx.date_fin) : null;
+	const inside = debut <= today && (!fin || today <= fin);
+	return MONTHS[inside ? today.getMonth() : debut.getMonth()];
+}
+
+const has_context = computed(() => Boolean(context_obj()?.has_context));
+const context_headline = computed(() => {
+	const ctx = context_obj() || {};
+	return [ctx.entreprise_label || ctx.entreprise, ctx.exercice_label || ctx.exercice].filter(Boolean).join(" · ");
+});
+
+const active_view = ref("list"); // "list" | "pdf" | "xlsx"
+const doc_reload_token = ref(0);
+const filters_open = ref(true);
+const loading = ref(false);
+const options_loaded = ref(false);
+
+const filters = reactive({
+	ledger_type: "General",
+	journal: [],
+	period_type: "Mensuelle",
+	month: default_month_for_context(),
+	quarter: "T1",
+	from_date: frappe.datetime.year_start(),
+	to_date: frappe.datetime.get_today(),
+	devise: "",
+	lettrage: "Tous",
+	has_piece: "Tous",
+	extract_type: "Tous les comptes",
+	account: "",
+	from_account: "",
+	to_account: "",
+	saisie_libre: "",
+});
+
+const column_query = reactive({
+	mvt: "",
+	journal: "",
+	account: "",
+	posting_date: "",
+	libelle: "",
+	tresorerie: "",
+	debit: "",
+	credit: "",
+	lettrage: "",
+	ref_doc: "",
+	owner: "",
+	modified_by: "",
+});
+
+const sort_by = ref("posting_date");
+const sort_dir = ref("asc");
+const page = ref(1);
+const page_size = ref(25);
+
+const options = reactive({
+	journals: [],
+	currencies: [],
+	accounts: [],
+	all_columns: [],
+	visible_columns: [],
+	default_columns: [],
+	can_see_audit: false,
+	exercice_closed: false,
+});
+
+const data_state = reactive({
+	rows: [],
+	opening_row: null,
+	show_running_balance: false,
+	total_count: 0,
+	page: 1,
+	pages: 1,
+	page_size: 25,
+	totals: { total_debit: 0, total_credit: 0, solde: 0, balanced: true },
+	totals_by_currency: [],
+	period: { from_date: "", to_date: "" },
+});
+
+const selected_currency_idx = ref(0);
+
+// Popover states
+const journal_menu_open = ref(false);
+const journal_search = ref("");
+const columns_menu_open = ref(false);
+const import_menu_open = ref(false);
+const active_account_picker = ref(""); // "account" | "from_account" | "to_account" | ""
+
+const can_manage_import = computed(() => {
+	const roles = frappe.user_roles || [];
+	return roles.includes("Accounts Manager") || roles.includes("System Manager");
+});
+
+const rendered_columns = computed(() => {
+	const base = options.visible_columns.length
+		? [...options.visible_columns]
+		: ["mvt", "journal", "account", "posting_date", "libelle", "tresorerie", "debit", "credit", "lettrage", "ref_doc", "source_name"];
+	if (data_state.show_running_balance && !base.includes("solde_progressif")) {
+		const idx = base.indexOf("credit");
+		if (idx >= 0) base.splice(idx + 1, 0, "solde_progressif");
+		else base.push("solde_progressif");
+	}
+	return base;
+});
+
+const active_currency_kpi = computed(() => {
+	const list = data_state.totals_by_currency || [];
+	if (!list.length) {
+		return {
+			devise: filters.devise || "TND",
+			total_debit: data_state.totals.total_debit,
+			total_credit: data_state.totals.total_credit,
+			solde: data_state.totals.solde,
+			balanced: data_state.totals.balanced,
+		};
+	}
+	const idx = Math.min(selected_currency_idx.value, list.length - 1);
+	const cur = list[idx];
+	return {
+		devise: cur.devise,
+		total_debit: cur.total_debit,
+		total_credit: cur.total_credit,
+		solde: cur.solde,
+		balanced: Math.abs(flt(cur.solde)) <= 0.0005,
+	};
+});
+
+const filtered_journals = computed(() => {
+	const q = journal_search.value.trim().toLowerCase();
+	if (!q) return options.journals;
+	return options.journals.filter(
+		(j) => (j.label || "").toLowerCase().includes(q) || (j.value || "").toLowerCase().includes(q)
+	);
+});
+
+function account_suggestions(query_text) {
+	const q = String(query_text || "").trim().toLowerCase();
+	const list = options.accounts || [];
+	if (!q) return list.slice(0, 40);
+	return list
+		.filter(
+			(a) =>
+				(a.account_number || "").toLowerCase().startsWith(q) ||
+				(a.label || "").toLowerCase().includes(q)
+		)
+		.slice(0, 40);
+}
+
+const active_filter_count = computed(() => {
+	let n = 0;
+	if (filters.ledger_type !== "General") n += 1;
+	if (filters.journal.length) n += 1;
+	if (filters.period_type !== "Mensuelle") n += 1;
+	if (filters.devise) n += 1;
+	if (filters.lettrage !== "Tous") n += 1;
+	if (filters.has_piece !== "Tous") n += 1;
+	if (filters.extract_type !== "Tous les comptes") n += 1;
+	for (const val of Object.values(column_query)) {
+		if (String(val || "").trim()) n += 1;
+	}
+	return n;
+});
+
+function fmt(val) {
+	return frappe.utils.format_number(flt(val), null, 3);
+}
+
+function fmt_date(val) {
+	if (!val) return "";
+	const parts = String(val).split("-");
+	if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+	return String(val);
+}
+
+function page_buttons() {
+	const current = data_state.page || 1;
+	const total_pages = data_state.pages || 1;
+	const start = Math.max(1, Math.min(current - 2, total_pages - 4));
+	const end = Math.min(total_pages, start + 4);
+	const out = [];
+	if (start > 1) out.push(1, "...");
+	for (let p = start; p <= end; p += 1) out.push(p);
+	if (end < total_pages) out.push("...", total_pages);
+	return out;
+}
+
+const showing_range = computed(() => {
+	if (!data_state.total_count) return { start: 0, end: 0 };
+	const start = (data_state.page - 1) * data_state.page_size + 1;
+	const end = Math.min(start + data_state.rows.length - 1, data_state.total_count);
+	return { start, end };
+});
+
+async function load_options() {
+	if (!has_context.value) return;
+	const res = (await frappe.xcall(API + "get_filter_options")) || {};
+	options.journals = res.journals || [];
+	options.currencies = res.currencies || [];
+	options.accounts = res.accounts || [];
+	options.all_columns = res.all_columns || [];
+	options.visible_columns = res.visible_columns || [];
+	options.default_columns = res.default_columns || [];
+	options.can_see_audit = Boolean(res.can_see_audit);
+	options.exercice_closed = Boolean(res.exercice_closed);
+	options_loaded.value = true;
+}
+
+let fetch_seq = 0;
+async function load_rows() {
+	if (!has_context.value) return;
+	const seq = ++fetch_seq;
+	loading.value = true;
+	try {
+		const res =
+			(await frappe.xcall(API + "get_ledger_data", {
+				filters: JSON.stringify({ ...filters }),
+				column_query: JSON.stringify({ ...column_query }),
+				sort_by: sort_by.value,
+				sort_dir: sort_dir.value,
+				page: page.value,
+				page_size: page_size.value,
+			})) || {};
+		if (seq !== fetch_seq) return;
+		data_state.rows = res.rows || [];
+		data_state.opening_row = res.opening_row || null;
+		data_state.show_running_balance = Boolean(res.show_running_balance);
+		data_state.total_count = res.total_count || 0;
+		data_state.page = res.page || 1;
+		data_state.pages = res.pages || 1;
+		data_state.page_size = res.page_size || page_size.value;
+		data_state.totals = res.totals || { total_debit: 0, total_credit: 0, solde: 0, balanced: true };
+		data_state.totals_by_currency = res.totals_by_currency || [];
+		data_state.period = res.period || { from_date: "", to_date: "" };
+		selected_currency_idx.value = 0;
+	} finally {
+		if (seq === fetch_seq) loading.value = false;
+	}
+}
+
+function refresh_active_view(reset_page_num = false) {
+	if (reset_page_num) page.value = 1;
+	if (active_view.value === "list") {
+		load_rows();
+	} else {
+		doc_reload_token.value += 1;
+	}
+}
+
+let debounce_timer = null;
+function on_quick_filter_input() {
+	if (debounce_timer) clearTimeout(debounce_timer);
+	debounce_timer = setTimeout(() => {
+		refresh_active_view(true);
+	}, 450);
+}
+
+function clear_quick_filter(col) {
+	column_query[col] = "";
+	refresh_active_view(true);
+}
+
+function toggle_sort(col) {
+	if (!SORTABLE_COLUMNS.has(col)) return;
+	if (sort_by.value === col) {
+		sort_dir.value = sort_dir.value === "asc" ? "desc" : "asc";
+	} else {
+		sort_by.value = col;
+		sort_dir.value = "asc";
+	}
+	refresh_active_view(true);
+}
+
+function reset_sort() {
+	sort_by.value = "posting_date";
+	sort_dir.value = "asc";
+	refresh_active_view(true);
+}
+
+function reset_filters() {
+	filters.ledger_type = "General";
+	filters.journal = [];
+	filters.period_type = "Mensuelle";
+	filters.month = default_month_for_context();
+	filters.quarter = "T1";
+	filters.from_date = frappe.datetime.year_start();
+	filters.to_date = frappe.datetime.get_today();
+	filters.devise = "";
+	filters.lettrage = "Tous";
+	filters.has_piece = "Tous";
+	filters.extract_type = "Tous les comptes";
+	filters.account = "";
+	filters.from_account = "";
+	filters.to_account = "";
+	filters.saisie_libre = "";
+	for (const key of Object.keys(column_query)) column_query[key] = "";
+	refresh_active_view(true);
+}
+
+function toggle_journal(val) {
+	const idx = filters.journal.indexOf(val);
+	if (idx >= 0) filters.journal.splice(idx, 1);
+	else filters.journal.push(val);
+	refresh_active_view(true);
+}
+
+function pick_account(field, acc) {
+	if (field === "account") {
+		filters.account = acc.label;
+	} else {
+		filters[field] = acc.account_number || acc.value;
+	}
+	active_account_picker.value = "";
+	refresh_active_view(true);
+}
+
+async function toggle_column(col) {
+	const current = [...options.visible_columns];
+	const idx = current.indexOf(col);
+	if (idx >= 0) {
+		if (current.length <= 1) {
+			frappe.show_alert({ message: __("Il faut au moins une colonne visible."), indicator: "orange" });
+			return;
+		}
+		current.splice(idx, 1);
+	} else {
+		current.push(col);
+	}
+	const res = await frappe.xcall(API + "save_column_preferences", {
+		visible_columns: JSON.stringify(current),
+	});
+	options.visible_columns = res?.visible_columns || current;
+}
+
+async function restore_default_columns() {
+	const res = await frappe.xcall(API + "reset_column_preferences");
+	options.visible_columns = res?.visible_columns || options.default_columns;
+}
+
+function goto_page(target) {
+	const p = Math.max(1, Math.min(Math.floor(target) || 1, data_state.pages || 1));
+	if (p === page.value) return;
+	page.value = p;
+	load_rows();
+}
+
+function change_page_size(size) {
+	if (size === page_size.value) return;
+	page_size.value = size;
+	page.value = 1;
+	load_rows();
+}
+
+// ── Row actions ──────────────────────────────────────────────────────────────
+function open_entry(row, mode) {
+	if (!row?.source_entry_doctype || !row?.source_entry) return;
+	if (window.erpnext?.entries?.open_entry) {
+		window.erpnext.entries.open_entry({
+			entry_doctype: row.source_entry_doctype,
+			name: row.source_entry,
+			mode,
+		});
+	}
+}
+
+function open_document(row) {
+	if (row.document_file_name) {
+		window.open(`/app/pdf-editor?file=${encodeURIComponent(row.document_file_name)}`, "_blank");
+	} else if (row.document_file) {
+		window.open(row.document_file, "_blank");
+	}
+}
+
+function open_lettrage(row) {
+	if (row?.account) {
+		frappe.route_options = { account: row.account };
+	}
+	frappe.set_route("query-report", "Lettrage");
+}
+
+function lock_tooltip(row) {
+	const reason = row?.lock?.lock_reason || "";
+	if (reason === "closed_exercice") return __("Exercice cloture");
+	if (reason === "declaration_cloture") {
+		return __("Verrouillee par la declaration {0}", [row.declaration_cloture || ""]);
+	}
+	if (reason === "rapprochement_manuel") return __("Rapprochement bancaire effectue");
+	if (reason === "lettrage") return __("Ecriture lettree ({0})", [row.lettrage || ""]);
+	if (reason === "no_source_entry") return __("Aucune ecriture source liee");
+	return __("Modifier l'ecriture");
+}
+
+// ── Async Downloads (.xlsx / .pdf) ───────────────────────────────────────────
+function serialized_doc_filters() {
+	return JSON.stringify({
+		ledger_type: filters.ledger_type || "General",
+		journal: filters.journal,
+		period_type: filters.period_type || "Mensuelle",
+		month: filters.month || "Janvier",
+		quarter: filters.quarter || "T1",
+		from_date: filters.from_date || "",
+		to_date: filters.to_date || "",
+		devise: filters.devise || "",
+		lettrage: filters.lettrage || "Tous",
+		extract_type: filters.extract_type || "Tous les comptes",
+		account: filters.account || "",
+		from_account: filters.from_account || "",
+		to_account: filters.to_account || "",
+		saisie_libre: filters.saisie_libre || "",
+		mvt: column_query.mvt || "",
+		libelle: column_query.libelle || "",
+		ref_doc: column_query.ref_doc || "",
+	});
+}
+
+function trigger_download(res, kind) {
+	if (!res || !res.file_url) return;
+	const a = document.createElement("a");
+	a.href = res.file_url + (res.file_url.includes("?") ? "&" : "?") + "v=" + Date.now();
+	a.download = res.name || `grand-livre.${kind}`;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+}
+
+function download_document(kind) {
+	frappe
+		.call({
+			method: GL_DOC_API.prepare,
+			args: { filters: serialized_doc_filters(), kind, force: 1 },
+			type: "POST",
+		})
+		.then((r) => {
+			const res = r.message || {};
+			if (res.status === "done" && res.file_url) {
+				trigger_download(res, kind);
+				return;
+			}
+			if (res.status === "error") {
+				frappe.msgprint({ message: res.error, indicator: "red" });
+				return;
+			}
+			if (res.status === "too_large") {
+				frappe.msgprint({
+					message: __("{0} lignes (~{1} pages): choisissez un mois ou un compte.", [res.rows, res.pages]),
+					indicator: "orange",
+				});
+				return;
+			}
+			const started = Date.now();
+			frappe.show_progress(__("Grand Livre"), 20, 300, __("Generation en tache de fond..."));
+			const tick = () => {
+				frappe
+					.call({
+						method: GL_DOC_API.status,
+						args: { cache_key: res.cache_key, kind },
+						type: "POST",
+					})
+					.then((sr) => {
+						const state = sr.message || {};
+						if (state.status === "done" && state.file_url) {
+							frappe.hide_progress();
+							trigger_download(state, kind);
+							return;
+						}
+						if (["failed", "unknown", "cancelled"].includes(state.status)) {
+							frappe.hide_progress();
+							frappe.msgprint({
+								message: state.error || __("La generation a ete annulee ou perdue: reessayez."),
+								indicator: "red",
+							});
+							return;
+						}
+						if (Date.now() - started > GL_DOC_HARD_TIMEOUT_MS) {
+							frappe.hide_progress();
+							frappe.msgprint({ message: __("La generation a depasse le delai imparti."), indicator: "red" });
+							return;
+						}
+						if (state.progress) frappe.show_progress(__("Grand Livre"), 20, 300, state.progress);
+						setTimeout(tick, GL_DOC_POLL_MS);
+					})
+					.catch(() => {
+						if (Date.now() - started > GL_DOC_HARD_TIMEOUT_MS) {
+							frappe.hide_progress();
+							return;
+						}
+						setTimeout(tick, GL_DOC_POLL_MS);
+					});
+			};
+			setTimeout(tick, GL_DOC_POLL_MS);
+		})
+		.catch(() => frappe.msgprint({ message: __("La generation a echoue. Reessayez."), indicator: "red" }));
+}
+
+// ── Grand Livre XLSX Import & Materialization ────────────────────────────────
+function open_import_dialog() {
+	import_menu_open.value = false;
+	const ctx = context_obj() || {};
+	const dialog = new frappe.ui.Dialog({
+		title: [__("Importer Grand Livre"), ctx.entreprise_label, ctx.exercice_label].filter(Boolean).join(" · "),
+		fields: [
+			{
+				fieldname: "file",
+				fieldtype: "Attach",
+				label: __("Fichier Excel (.xlsx)"),
+				reqd: 1,
+				description: __("Feuille unique: Date | Mvt | Compte | Libellé | Journal | Pièce | Débit | Crédit"),
+			},
+			{
+				fieldname: "verify_html",
+				fieldtype: "HTML",
+				options: `<button class="btn btn-default btn-sm gl-import-verify">${__("Verifier")}</button>`,
+			},
+			{ fieldname: "summary", fieldtype: "HTML", options: "" },
+			{
+				fieldname: "create_journals",
+				fieldtype: "Check",
+				label: __("Creer les journaux manquants"),
+				default: 1,
+			},
+			{
+				fieldname: "replace",
+				fieldtype: "Check",
+				label: __("Remplacer l'import precedent"),
+				default: 0,
+				hidden: 1,
+			},
+		],
+		primary_action_label: __("Importer"),
+		primary_action: () => {
+			const file_url = dialog.get_value("file");
+			if (!file_url) return;
+			frappe.call({
+				method: `${GL_IMPORT_METHOD}.import_grand_livre`,
+				args: {
+					file_url,
+					replace: dialog.get_value("replace") ? 1 : 0,
+					create_journals: dialog.get_value("create_journals") ? 1 : 0,
+				},
+				freeze: true,
+				callback(r) {
+					const result = r.message || {};
+					dialog.hide();
+					frappe.show_alert({
+						message: __("Import termine: {0} ligne(s), {1} ecriture(s), lot {2}.", [
+							result.inserted || 0,
+							result.entries || 0,
+							result.batch || "",
+						]),
+						indicator: "green",
+					});
+					filters.period_type = "Annuelle";
+					refresh_active_view(true);
+				},
+			});
+		},
+	});
+	dialog.show();
+	dialog.disable_primary_action();
+	dialog.$wrapper.find(".gl-import-verify").on("click", () => {
+		const file_url = dialog.get_value("file");
+		if (!file_url || !file_url.toLowerCase().endsWith(".xlsx")) {
+			frappe.msgprint({ message: __("Choisissez un fichier Excel .xlsx."), indicator: "red" });
+			return;
+		}
+		dialog.disable_primary_action();
+		frappe.call({
+			method: `${GL_IMPORT_METHOD}.validate_grand_livre`,
+			args: { file_url },
+			freeze: true,
+			callback(r) {
+				const v = r.message || {};
+				const esc = frappe.utils.escape_html;
+				const blockers = v.blockers || [];
+				const warnings = v.warnings || [];
+				let html = `<div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0;font-size:12px;">
+					<span><b>${__("Lignes")}:</b> ${v.rows || 0}</span>
+					<span><b>${__("Ecritures")}:</b> ${v.entries || 0}</span>
+					<span><b>${__("Comptes")}:</b> ${v.accounts || 0}</span>
+					<span><b>${__("Debit")}:</b> ${fmt(v.total_debit)}</span>
+					<span><b>${__("Credit")}:</b> ${fmt(v.total_credit)}</span>
+				</div>`;
+				if (blockers.length) {
+					html += `<div class="alert alert-danger"><b>${__("Bloquants")}</b><ul>${blockers
+						.map((b) => `<li>${esc(b)}</li>`)
+						.join("")}</ul></div>`;
+				} else {
+					html += `<div class="alert alert-success">${__("Validation reussie: aucune anomalie bloquante.")}</div>`;
+					dialog.enable_primary_action();
+				}
+				if (warnings.length) {
+					html += `<div class="alert alert-warning"><b>${__("Avertissements")}</b><ul>${warnings
+						.map((w) => `<li>${esc(w)}</li>`)
+						.join("")}</ul></div>`;
+				}
+				dialog.fields_dict.summary.$wrapper.html(html);
+				const rf = dialog.get_field("replace");
+				rf.df.hidden = (v.existing_import_rows || 0) === 0;
+				rf.refresh();
+			},
+		});
+	});
+}
+
+function open_materialize_dialog() {
+	import_menu_open.value = false;
+	frappe
+		.call({
+			method: `${GL_MATERIALIZE_METHOD}.materialize_imported_entries`,
+			args: { dry_run: 1 },
+			freeze: true,
+			freeze_message: __("Analyse des mouvements importes..."),
+		})
+		.then((r) => {
+			const res = r.message || {};
+			const msg = __(
+				"{0} mouvement(s) a traiter ({1} Payable, {2} Receivable, {3} Treasury, {4} non classe(s)). Lancer la generation ?",
+				[
+					res.groups_total || 0,
+					res.created?.["Payable Transaction"] || 0,
+					res.created?.["Receivable Transaction"] || 0,
+					res.created?.["Treasury Transaction"] || 0,
+					res.unclassified_groups || 0,
+				]
+			);
+			frappe.confirm(msg, () => {
+				frappe.call({
+					method: `${GL_MATERIALIZE_METHOD}.enqueue_materialize_imported_entries`,
+					type: "POST",
+					callback(er) {
+						const out = er.message || {};
+						if (out.error) frappe.msgprint({ message: out.error, indicator: "red" });
+						else {
+							frappe.show_alert({
+								message: __("Generation des ecritures lancee en tache de fond."),
+								indicator: "blue",
+							});
+						}
+					},
+				});
+			});
+		});
+}
+
+function delete_import_rows() {
+	import_menu_open.value = false;
+	const ctx = context_obj() || {};
+	frappe.confirm(
+		__("Supprimer les lignes importees du contexte {0} · {1} ?", [
+			ctx.entreprise_label || "—",
+			ctx.exercice_label || "—",
+		]),
+		() => {
+			frappe.call({
+				method: `${GL_IMPORT_METHOD}.delete_import`,
+				freeze: true,
+				callback(r) {
+					const res = r.message || {};
+					frappe.show_alert({
+						message: __("Import supprime: {0} ligne(s), {1} ecriture(s).", [
+							res.deleted || 0,
+							res.entries_deleted || 0,
+						]),
+						indicator: "green",
+					});
+					refresh_active_view(true);
+				},
+			});
+		}
+	);
+}
+
+// ── Lifecycle & Global Listeners ─────────────────────────────────────────────
+function update_title() {
+	emit("title", [__("Ledger Data"), context_headline.value].filter(Boolean).join(" · "));
+}
+
+async function init_page() {
+	update_title();
+	if (!has_context.value) return;
+	filters.month = default_month_for_context();
+	await load_options();
+	await load_rows();
+}
+
+function on_context_changed() {
+	filters.account = "";
+	filters.from_account = "";
+	filters.to_account = "";
+	page.value = 1;
+	init_page();
+	if (active_view.value !== "list") doc_reload_token.value += 1;
+}
+
+function on_document_click(ev) {
+	const target = ev.target;
+	if (!target.closest(".gl-popover-anchor")) {
+		journal_menu_open.value = false;
+		columns_menu_open.value = false;
+		import_menu_open.value = false;
+		active_account_picker.value = "";
+	}
+}
+
+function on_materialize_event(event) {
+	if (event && event.progress) {
+		frappe.show_alert({ message: event.progress, indicator: "blue" });
+	}
+}
+
+onMounted(() => {
+	window.$(document).on("axeane-context-changed.gl-island", on_context_changed);
+	document.addEventListener("click", on_document_click);
+	frappe.realtime.on(GL_MATERIALIZE_EVENT, on_materialize_event);
+	init_page();
+});
+
+onBeforeUnmount(() => {
+	if (debounce_timer) clearTimeout(debounce_timer);
+	window.$(document).off("axeane-context-changed.gl-island");
+	document.removeEventListener("click", on_document_click);
+	frappe.realtime.off(GL_MATERIALIZE_EVENT, on_materialize_event);
+});
+</script>
+
+<template>
+	<div class="gl-island">
+		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
+
+		<div v-if="!has_context" class="gl-empty-context">
+			<div class="gl-empty-title">{{ __("Aucun contexte comptable selectionne") }}</div>
+			<div class="text-muted">{{ __("Choisissez une entreprise et un exercice dans le contexte comptable.") }}</div>
+		</div>
+
+		<template v-else>
+			<!-- ── Top Toolbar ─────────────────────────────────────────────────── -->
+			<div class="gl-toolbar">
+				<div class="gl-toolbar-left">
+					<div class="gl-segmented" role="tablist">
+						<button
+							type="button"
+							class="gl-seg-btn"
+							:class="{ active: active_view === 'list' }"
+							@click="active_view = 'list'; load_rows()"
+						>
+							{{ __("Liste") }}
+						</button>
+						<button
+							type="button"
+							class="gl-seg-btn"
+							:class="{ active: active_view === 'pdf' }"
+							@click="active_view = 'pdf'"
+						>
+							{{ __("PDF") }}
+						</button>
+						<button
+							type="button"
+							class="gl-seg-btn"
+							:class="{ active: active_view === 'xlsx' }"
+							@click="active_view = 'xlsx'"
+						>
+							{{ __("XLSX") }}
+						</button>
+					</div>
+
+					<Button variant="subtle" size="sm" @click="filters_open = !filters_open">
+						{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}
+						<Badge v-if="active_filter_count" variant="subtle" theme="blue" class="ml-1">
+							{{ active_filter_count }}
+						</Badge>
+					</Button>
+
+					<Button variant="solid" size="sm" :loading="loading" @click="refresh_active_view(false)">
+						{{ __("Afficher") }}
+					</Button>
+				</div>
+
+				<div class="gl-toolbar-right">
+					<Button variant="subtle" size="sm" @click="download_document('xlsx')">{{ __("Telecharger .xlsx") }}</Button>
+					<Button variant="subtle" size="sm" @click="download_document('pdf')">{{ __("Telecharger .pdf") }}</Button>
+
+					<div v-if="can_manage_import" class="gl-popover-anchor gl-rel">
+						<Button variant="subtle" size="sm" @click.stop="import_menu_open = !import_menu_open">
+							{{ __("Import") }} &#9662;
+						</Button>
+						<div v-if="import_menu_open" class="gl-popover gl-popover-right">
+							<button type="button" class="gl-menu-item" @click="open_import_dialog">
+								{{ __("Importer Grand Livre") }}
+							</button>
+							<button type="button" class="gl-menu-item" @click="open_materialize_dialog">
+								{{ __("Generer les ecritures de l'import") }}
+							</button>
+							<div class="gl-menu-divider"></div>
+							<button type="button" class="gl-menu-item gl-menu-danger" @click="delete_import_rows">
+								{{ __("Supprimer l'import") }}
+							</button>
+						</div>
+					</div>
+
+					<Button variant="subtle" size="sm" @click="reset_filters">{{ __("Retirer filtres") }}</Button>
+					<Button v-if="active_view === 'list'" variant="subtle" size="sm" @click="reset_sort">
+						{{ __("Reinit. tri") }}
+					</Button>
+				</div>
+			</div>
+
+			<!-- ── Collapsible Filter Panel ─────────────────────────────────────── -->
+			<div v-show="filters_open" class="gl-filters-card">
+				<div class="gl-filters-grid">
+					<div class="gl-field">
+						<label>{{ __("Type grand livre") }}</label>
+						<select v-model="filters.ledger_type" class="gl-input" @change="refresh_active_view(true)">
+							<option value="General">{{ __("General") }}</option>
+							<option value="Auxiliaire Tous">{{ __("Auxiliaire (Tous)") }}</option>
+							<option value="Auxiliaire Client">{{ __("Auxiliaire Client") }}</option>
+							<option value="Auxiliaire Fournisseur">{{ __("Auxiliaire Fournisseur") }}</option>
+						</select>
+					</div>
+
+					<div class="gl-field gl-popover-anchor gl-rel">
+						<label>{{ __("Code Journal") }}</label>
+						<button
+							type="button"
+							class="gl-input gl-select-trigger"
+							@click.stop="journal_menu_open = !journal_menu_open"
+						>
+							<span class="gl-truncate">
+								{{ filters.journal.length ? filters.journal.join(", ") : __("Tous les journaux") }}
+							</span>
+							<span v-if="filters.journal.length" class="gl-chip">{{ filters.journal.length }}</span>
+						</button>
+						<div v-if="journal_menu_open" class="gl-popover gl-popover-wide" @click.stop>
+							<div class="gl-popover-head">
+								<input
+									v-model="journal_search"
+									type="text"
+									class="gl-input gl-input-sm"
+									:placeholder="__('Rechercher un journal...')"
+								/>
+								<button
+									v-if="filters.journal.length"
+									type="button"
+									class="gl-link-btn"
+									@click="filters.journal = []; refresh_active_view(true)"
+								>
+									{{ __("Effacer") }}
+								</button>
+							</div>
+							<div class="gl-popover-scroll">
+								<label
+									v-for="j in filtered_journals"
+									:key="j.value"
+									class="gl-check-row"
+								>
+									<input
+										type="checkbox"
+										:checked="filters.journal.includes(j.value)"
+										@change="toggle_journal(j.value)"
+									/>
+									<span>{{ j.label }}</span>
+								</label>
+							</div>
+						</div>
+					</div>
+
+					<div class="gl-field">
+						<label>{{ __("Periode") }}</label>
+						<select v-model="filters.period_type" class="gl-input" @change="refresh_active_view(true)">
+							<option value="Mensuelle">{{ __("Mensuelle") }}</option>
+							<option value="Trimestrielle">{{ __("Trimestrielle") }}</option>
+							<option value="Annuelle">{{ __("Annuelle") }}</option>
+							<option value="Personnalisee">{{ __("Personnalisee") }}</option>
+						</select>
+					</div>
+
+					<div v-if="filters.period_type === 'Mensuelle'" class="gl-field">
+						<label>{{ __("Mois") }}</label>
+						<select v-model="filters.month" class="gl-input" @change="refresh_active_view(true)">
+							<option v-for="m in MONTHS" :key="m" :value="m">{{ __(m) }}</option>
+						</select>
+					</div>
+
+					<div v-if="filters.period_type === 'Trimestrielle'" class="gl-field">
+						<label>{{ __("Trimestre") }}</label>
+						<select v-model="filters.quarter" class="gl-input" @change="refresh_active_view(true)">
+							<option value="T1">T1</option>
+							<option value="T2">T2</option>
+							<option value="T3">T3</option>
+							<option value="T4">T4</option>
+						</select>
+					</div>
+
+					<template v-if="filters.period_type === 'Personnalisee'">
+						<div class="gl-field">
+							<label>{{ __("Du") }}</label>
+							<input v-model="filters.from_date" type="date" class="gl-input" @change="refresh_active_view(true)" />
+						</div>
+						<div class="gl-field">
+							<label>{{ __("Au") }}</label>
+							<input v-model="filters.to_date" type="date" class="gl-input" @change="refresh_active_view(true)" />
+						</div>
+					</template>
+
+					<div class="gl-field">
+						<label>{{ __("Devise") }}</label>
+						<select v-model="filters.devise" class="gl-input" @change="refresh_active_view(true)">
+							<option value="">{{ __("Toutes") }}</option>
+							<option v-for="c in options.currencies" :key="c" :value="c">{{ c }}</option>
+						</select>
+					</div>
+
+					<div class="gl-field">
+						<label>{{ __("Lettrage") }}</label>
+						<select v-model="filters.lettrage" class="gl-input" @change="refresh_active_view(true)">
+							<option value="Tous">{{ __("Tous") }}</option>
+							<option value="Lettre">{{ __("Lettre") }}</option>
+							<option value="Partiel">{{ __("Partiel") }}</option>
+							<option value="Non lettre">{{ __("Non lettre") }}</option>
+						</select>
+					</div>
+
+					<div class="gl-field">
+						<label>{{ __("Piece comptable") }}</label>
+						<select v-model="filters.has_piece" class="gl-input" @change="refresh_active_view(true)">
+							<option value="Tous">{{ __("Toutes") }}</option>
+							<option value="Avec">{{ __("Avec piece") }}</option>
+							<option value="Sans">{{ __("Sans piece") }}</option>
+						</select>
+					</div>
+
+					<div class="gl-field">
+						<label>{{ __("Type Extrait") }}</label>
+						<select v-model="filters.extract_type" class="gl-input" @change="refresh_active_view(true)">
+							<option value="Tous les comptes">{{ __("Tous les comptes") }}</option>
+							<option value="Compte">{{ __("Compte") }}</option>
+							<option value="Intervalle des comptes">{{ __("Intervalle des comptes") }}</option>
+							<option value="Saisie libre">{{ __("Saisie libre") }}</option>
+							<option value="Comptes non soldes">{{ __("Comptes non soldes") }}</option>
+						</select>
+					</div>
+
+					<div v-if="filters.extract_type === 'Compte'" class="gl-field gl-popover-anchor gl-rel">
+						<label>{{ __("Compte") }}</label>
+						<input
+							v-model="filters.account"
+							type="text"
+							class="gl-input"
+							:placeholder="__('N° ou nom du compte...')"
+							@focus="active_account_picker = 'account'"
+							@input="active_account_picker = 'account'; on_quick_filter_input()"
+						/>
+						<div v-if="active_account_picker === 'account'" class="gl-popover gl-popover-wide">
+							<div class="gl-popover-scroll">
+								<button
+									v-for="acc in account_suggestions(filters.account)"
+									:key="acc.value"
+									type="button"
+									class="gl-menu-item"
+									@click="pick_account('account', acc)"
+								>
+									{{ acc.label }}
+								</button>
+							</div>
+						</div>
+					</div>
+
+					<template v-if="filters.extract_type === 'Intervalle des comptes'">
+						<div class="gl-field gl-popover-anchor gl-rel">
+							<label>{{ __("Du compte") }}</label>
+							<input
+								v-model="filters.from_account"
+								type="text"
+								class="gl-input"
+								:placeholder="__('Ex: 411')"
+								@focus="active_account_picker = 'from_account'"
+								@input="active_account_picker = 'from_account'; on_quick_filter_input()"
+							/>
+							<div v-if="active_account_picker === 'from_account'" class="gl-popover gl-popover-wide">
+								<div class="gl-popover-scroll">
+									<button
+										v-for="acc in account_suggestions(filters.from_account)"
+										:key="acc.value"
+										type="button"
+										class="gl-menu-item"
+										@click="pick_account('from_account', acc)"
+									>
+										{{ acc.label }}
+									</button>
+								</div>
+							</div>
+						</div>
+						<div class="gl-field gl-popover-anchor gl-rel">
+							<label>{{ __("Au compte") }}</label>
+							<input
+								v-model="filters.to_account"
+								type="text"
+								class="gl-input"
+								:placeholder="__('Ex: 434')"
+								@focus="active_account_picker = 'to_account'"
+								@input="active_account_picker = 'to_account'; on_quick_filter_input()"
+							/>
+							<div v-if="active_account_picker === 'to_account'" class="gl-popover gl-popover-wide">
+								<div class="gl-popover-scroll">
+									<button
+										v-for="acc in account_suggestions(filters.to_account)"
+										:key="acc.value"
+										type="button"
+										class="gl-menu-item"
+										@click="pick_account('to_account', acc)"
+									>
+										{{ acc.label }}
+									</button>
+								</div>
+							</div>
+						</div>
+					</template>
+
+					<div v-if="filters.extract_type === 'Saisie libre'" class="gl-field">
+						<label>{{ __("Saisie libre") }}</label>
+						<input
+							v-model="filters.saisie_libre"
+							type="text"
+							class="gl-input"
+							:placeholder="__('Ex: 401, 411000, 512-531')"
+							@input="on_quick_filter_input()"
+						/>
+					</div>
+				</div>
+			</div>
+
+			<!-- ── Main List View ──────────────────────────────────────────────── -->
+			<template v-if="active_view === 'list'">
+				<div class="gl-table-card">
+					<div class="gl-table-scroll">
+						<table class="gl-table">
+							<thead>
+								<tr>
+									<th
+										v-for="col in rendered_columns"
+										:key="col"
+										:style="{ minWidth: COLUMN_DEFS[col]?.minWidth || '100px' }"
+										:class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }"
+									>
+										<div class="gl-th-top">
+											<button
+												v-if="SORTABLE_COLUMNS.has(col)"
+												type="button"
+												class="gl-sort-btn"
+												:class="{ active: sort_by === col }"
+												@click="toggle_sort(col)"
+											>
+												<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+												<span class="gl-sort-arrow">
+													{{ sort_by === col ? (sort_dir === "asc" ? "↑" : "↓") : "↕" }}
+												</span>
+											</button>
+											<span v-else class="gl-th-label">{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+										</div>
+
+										<div v-if="COLUMN_DEFS[col]?.placeholder" class="gl-th-filter">
+											<input
+												v-model="column_query[col]"
+												type="text"
+												class="gl-filter-input"
+												:class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }"
+												:placeholder="__(COLUMN_DEFS[col].placeholder)"
+												@input="on_quick_filter_input"
+											/>
+											<button
+												v-if="column_query[col]"
+												type="button"
+												class="gl-clear-x"
+												:title="__('Effacer')"
+												@click="clear_quick_filter(col)"
+											>
+												&times;
+											</button>
+										</div>
+									</th>
+
+									<th class="gl-th-actions">
+										<div class="gl-popover-anchor gl-rel">
+											<button
+												type="button"
+												class="gl-col-btn"
+												@click.stop="columns_menu_open = !columns_menu_open"
+											>
+												{{ __("Colonnes") }}
+											</button>
+											<div v-if="columns_menu_open" class="gl-popover gl-popover-right" @click.stop>
+												<div class="gl-popover-title">{{ __("Afficher / Masquer") }}</div>
+												<label v-for="col in options.all_columns" :key="col" class="gl-check-row">
+													<input
+														type="checkbox"
+														:checked="options.visible_columns.includes(col)"
+														@change="toggle_column(col)"
+													/>
+													<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+												</label>
+												<div class="gl-menu-divider"></div>
+												<button type="button" class="gl-menu-item" @click="restore_default_columns">
+													{{ __("Colonnes par defaut") }}
+												</button>
+											</div>
+										</div>
+									</th>
+								</tr>
+							</thead>
+
+							<tbody>
+								<tr v-if="loading && !data_state.rows.length">
+									<td :colspan="rendered_columns.length + 1" class="gl-empty-cell">
+										{{ __("Chargement des ecritures...") }}
+									</td>
+								</tr>
+								<tr v-else-if="!data_state.rows.length">
+									<td :colspan="rendered_columns.length + 1" class="gl-empty-cell">
+										{{ __("Aucune ecriture trouvee pour ces criteres.") }}
+									</td>
+								</tr>
+								<template v-else>
+									<tr v-if="data_state.opening_row" class="gl-row-opening">
+										<td v-for="col in rendered_columns" :key="col" :class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }">
+											<template v-if="col === 'account'">{{ data_state.opening_row.account_display }}</template>
+											<template v-else-if="col === 'libelle'">{{ data_state.opening_row.libelle }}</template>
+											<template v-else-if="col === 'debit'">
+												{{ data_state.opening_row.debit ? fmt(data_state.opening_row.debit) : "" }}
+											</template>
+											<template v-else-if="col === 'credit'">
+												{{ data_state.opening_row.credit ? fmt(data_state.opening_row.credit) : "" }}
+											</template>
+											<template v-else-if="col === 'solde_progressif'">
+												{{ fmt(data_state.opening_row.solde_progressif) }}
+											</template>
+										</td>
+										<td></td>
+									</tr>
+
+									<tr
+										v-for="row in data_state.rows"
+										:key="row.name"
+										class="gl-row"
+										:class="{ 'gl-row-locked': row.declaration_cloture }"
+										@dblclick="row.lock?.can_inspect && open_entry(row, 'inspect')"
+									>
+										<td v-for="col in rendered_columns" :key="col" :class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }">
+											<template v-if="col === 'mvt'">
+												<a
+													v-if="row.source_entry_doctype && row.source_entry"
+													href="#"
+													class="gl-mvt-link"
+													@click.prevent="open_entry(row, 'inspect')"
+												>
+													{{ row.mvt || row.source_entry }}
+												</a>
+												<span v-else>{{ row.mvt || "" }}</span>
+											</template>
+
+											<template v-else-if="col === 'journal'">
+												<span v-if="row.journal" class="gl-jrn-pill">{{ row.journal }}</span>
+											</template>
+
+											<template v-else-if="col === 'account'">
+												<span class="gl-cell-text" :title="row.account_display">{{ row.account_display }}</span>
+											</template>
+
+											<template v-else-if="col === 'posting_date'">
+												{{ fmt_date(row.posting_date) }}
+											</template>
+
+											<template v-else-if="col === 'libelle'">
+												<span class="gl-cell-wrap" :title="row.libelle">{{ row.libelle }}</span>
+											</template>
+
+											<template v-else-if="col === 'tresorerie'">
+												{{ row.tresorerie_libelle || row.tresorerie || "" }}
+											</template>
+
+											<template v-else-if="col === 'debit'">
+												<span class="gl-debit">{{ row.debit ? fmt(row.debit) : "" }}</span>
+											</template>
+
+											<template v-else-if="col === 'credit'">
+												<span class="gl-credit">{{ row.credit ? fmt(row.credit) : "" }}</span>
+											</template>
+
+											<template v-else-if="col === 'solde_progressif'">
+												<span :class="row.solde_progressif < 0 ? 'gl-credit' : 'gl-debit'">
+													{{ fmt(row.solde_progressif) }}
+												</span>
+											</template>
+
+											<template v-else-if="col === 'lettrage'">
+												<span
+													v-if="row.lettrage"
+													class="indicator-pill no-indicator-icon"
+													:class="row.lettrage_status === 'Partiel' ? 'indicator-orange' : 'indicator-green'"
+												>
+													{{ row.lettrage }}
+												</span>
+											</template>
+
+											<template v-else-if="col === 'ref_doc'">
+												{{ row.ref_doc || "" }}
+											</template>
+
+											<template v-else-if="col === 'source_name'">
+												{{ row.source_name || "" }}
+											</template>
+
+											<template v-else-if="col === 'owner'">
+												{{ row.owner || "" }}
+											</template>
+
+											<template v-else-if="col === 'modified_by'">
+												{{ row.modified_by || "" }}
+											</template>
+										</td>
+
+										<td class="gl-actions-cell">
+											<div class="gl-row-actions">
+												<button
+													type="button"
+													class="gl-icon-btn gl-icon-lettrage"
+													:title="__('Ouvrir Lettrage')"
+													@click="open_lettrage(row)"
+												>
+													L
+												</button>
+												<button
+													type="button"
+													class="gl-icon-btn"
+													:disabled="!row.lock?.can_inspect"
+													:title="__('Inspecter l\'ecriture')"
+													@click="open_entry(row, 'inspect')"
+												>
+													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+														<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+														<circle cx="12" cy="12" r="3" />
+													</svg>
+												</button>
+												<button
+													type="button"
+													class="gl-icon-btn"
+													:disabled="!row.lock?.can_modify"
+													:title="lock_tooltip(row)"
+													@click="open_entry(row, 'modify')"
+												>
+													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+														<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+													</svg>
+												</button>
+												<button
+													type="button"
+													class="gl-icon-btn"
+													:disabled="!row.has_document"
+													:title="__('Voir le document')"
+													@click="open_document(row)"
+												>
+													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+														<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+														<polyline points="14 2 14 8 20 8" />
+													</svg>
+												</button>
+											</div>
+										</td>
+									</tr>
+								</template>
+							</tbody>
+						</table>
+					</div>
+				</div>
+
+				<!-- ── Sticky Bottom Bar: Pagination + KPI Totals ───────────────── -->
+				<div class="gl-bottom-bar">
+					<div class="gl-pagination-group">
+						<div class="gl-page-sizes">
+							<span class="text-muted">{{ __("Lignes") }}:</span>
+							<button
+								v-for="sz in PAGE_SIZES"
+								:key="sz"
+								type="button"
+								class="gl-size-btn"
+								:class="{ active: page_size === sz }"
+								@click="change_page_size(sz)"
+							>
+								{{ sz }}
+							</button>
+						</div>
+
+						<span class="text-muted gl-showing">
+							{{ __("Showing {0} - {1} of {2} rows", [showing_range.start, showing_range.end, data_state.total_count]) }}
+						</span>
+
+						<div v-if="data_state.total_count > 0" class="gl-page-btns">
+							<button type="button" class="gl-page-btn" :disabled="data_state.page <= 1" @click="goto_page(1)">
+								&laquo;
+							</button>
+							<button
+								type="button"
+								class="gl-page-btn"
+								:disabled="data_state.page <= 1"
+								@click="goto_page(data_state.page - 1)"
+							>
+								&lsaquo;
+							</button>
+							<template v-for="(item, idx) in page_buttons()" :key="`${item}-${idx}`">
+								<span v-if="item === '...'" class="gl-page-ellipsis">&hellip;</span>
+								<button
+									v-else
+									type="button"
+									class="gl-page-btn"
+									:class="{ active: item === data_state.page }"
+									@click="goto_page(item)"
+								>
+									{{ item }}
+								</button>
+							</template>
+							<button
+								type="button"
+								class="gl-page-btn"
+								:disabled="data_state.page >= data_state.pages"
+								@click="goto_page(data_state.page + 1)"
+							>
+								&rsaquo;
+							</button>
+							<button
+								type="button"
+								class="gl-page-btn"
+								:disabled="data_state.page >= data_state.pages"
+								@click="goto_page(data_state.pages)"
+							>
+								&raquo;
+							</button>
+						</div>
+					</div>
+
+					<div class="gl-kpi-group">
+						<button
+							v-if="data_state.totals_by_currency.length > 1"
+							type="button"
+							class="gl-page-btn"
+							@click="
+								selected_currency_idx =
+									(selected_currency_idx - 1 + data_state.totals_by_currency.length) %
+									data_state.totals_by_currency.length
+							"
+						>
+							&lsaquo;
+						</button>
+
+						<div class="gl-kpi-pill gl-kpi-debit">
+							<span class="gl-kpi-lbl">{{ __("Total Debit") }}</span>
+							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.total_debit) }} {{ active_currency_kpi.devise }}</span>
+						</div>
+						<div class="gl-kpi-pill gl-kpi-credit">
+							<span class="gl-kpi-lbl">{{ __("Total Credit") }}</span>
+							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.total_credit) }} {{ active_currency_kpi.devise }}</span>
+						</div>
+						<div class="gl-kpi-pill" :class="active_currency_kpi.balanced ? 'gl-kpi-ok' : 'gl-kpi-warn'">
+							<span class="gl-kpi-lbl">
+								{{ __("Solde") }} · {{ active_currency_kpi.balanced ? __("Equilibre") : __("Non equilibre") }}
+							</span>
+							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.solde) }} {{ active_currency_kpi.devise }}</span>
+						</div>
+
+						<button
+							v-if="data_state.totals_by_currency.length > 1"
+							type="button"
+							class="gl-page-btn"
+							@click="selected_currency_idx = (selected_currency_idx + 1) % data_state.totals_by_currency.length"
+						>
+							&rsaquo;
+						</button>
+						<span v-if="data_state.totals_by_currency.length > 1" class="text-muted gl-cur-count">
+							{{ selected_currency_idx + 1 }}/{{ data_state.totals_by_currency.length }}
+						</span>
+					</div>
+				</div>
+			</template>
+
+			<!-- ── Embedded PDF / XLSX Document Views ─────────────────────────── -->
+			<LedgerDocView
+				v-else
+				:kind="active_view"
+				:filters="filters"
+				:reload-token="doc_reload_token"
+			/>
+		</template>
+	</div>
+</template>
+
+<style scoped>
+.gl-island {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	height: calc(100vh - var(--navbar-height, 48px) - var(--page-head-height, 60px) - 16px);
+	min-height: 520px;
+	color: var(--text-color);
+}
+.gl-banner-err {
+	background: var(--red-50, #fef2f2);
+	border: 1px solid var(--red-300, #fca5a5);
+	border-radius: 8px;
+	padding: 8px 12px;
+	font-size: 12px;
+}
+.gl-empty-context {
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	padding: 36px 20px;
+	text-align: center;
+}
+.gl-empty-title {
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.gl-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.gl-toolbar-left,
+.gl-toolbar-right {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.gl-segmented {
+	display: inline-flex;
+	background: var(--control-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 6px;
+	padding: 2px;
+	gap: 2px;
+}
+.gl-seg-btn {
+	border: 0;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: 500;
+	padding: 4px 10px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+.gl-seg-btn.active {
+	background: var(--card-bg);
+	color: var(--text-color);
+	font-weight: 600;
+	box-shadow: var(--shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.06));
+}
+
+.gl-filters-card {
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	padding: 10px 12px;
+}
+.gl-filters-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: 8px 10px;
+}
+.gl-field {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.gl-field label {
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--text-muted);
+	margin: 0;
+}
+.gl-input {
+	height: 28px;
+	padding: 3px 8px;
+	font-size: 12px;
+	border: 1px solid var(--border-color);
+	border-radius: 6px;
+	background: var(--control-bg);
+	color: var(--text-color);
+	width: 100%;
+}
+.gl-input:focus {
+	outline: none;
+	border-color: var(--primary, #2490ef);
+	background: var(--card-bg);
+}
+.gl-input-sm {
+	height: 24px;
+	font-size: 11px;
+}
+.gl-select-trigger {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	text-align: left;
+	cursor: pointer;
+}
+.gl-truncate {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.gl-chip {
+	background: var(--primary, #2490ef);
+	color: #fff;
+	font-size: 10px;
+	border-radius: 999px;
+	padding: 0 6px;
+	line-height: 16px;
+	flex-shrink: 0;
+}
+
+.gl-rel {
+	position: relative;
+}
+.gl-popover {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	z-index: 40;
+	min-width: 200px;
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	box-shadow: var(--shadow-md, 0 6px 18px rgba(0, 0, 0, 0.12));
+	padding: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.gl-popover-right {
+	left: auto;
+	right: 0;
+}
+.gl-popover-wide {
+	min-width: 260px;
+}
+.gl-popover-title {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-muted);
+	padding: 2px 6px;
+}
+.gl-popover-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.gl-popover-scroll {
+	max-height: 220px;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.gl-check-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 6px;
+	border-radius: 4px;
+	font-size: 12px;
+	cursor: pointer;
+	margin: 0;
+}
+.gl-check-row:hover {
+	background: var(--control-bg);
+}
+.gl-menu-item {
+	border: 0;
+	background: transparent;
+	text-align: left;
+	font-size: 12px;
+	padding: 5px 8px;
+	border-radius: 4px;
+	color: var(--text-color);
+	cursor: pointer;
+	width: 100%;
+}
+.gl-menu-item:hover {
+	background: var(--control-bg);
+}
+.gl-menu-danger {
+	color: var(--red-600, #dc2626);
+}
+.gl-menu-divider {
+	height: 1px;
+	background: var(--border-color);
+	margin: 2px 0;
+}
+.gl-link-btn {
+	border: 0;
+	background: transparent;
+	color: var(--primary, #2490ef);
+	font-size: 11px;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.gl-table-card {
+	flex: 1 1 auto;
+	min-height: 0;
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.gl-table-scroll {
+	flex: 1 1 auto;
+	overflow: auto;
+}
+.gl-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+.gl-table thead th {
+	position: sticky;
+	top: 0;
+	z-index: 10;
+	background: var(--control-bg);
+	border-bottom: 1px solid var(--border-color);
+	padding: 5px 7px;
+	text-align: left;
+	vertical-align: top;
+	font-weight: 600;
+}
+.gl-th-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	margin-bottom: 4px;
+	white-space: nowrap;
+}
+.gl-table thead th.gl-num .gl-th-top {
+	justify-content: flex-end;
+}
+.gl-sort-btn {
+	border: 0;
+	background: transparent;
+	padding: 0;
+	font: inherit;
+	color: var(--text-color);
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+}
+.gl-sort-btn.active {
+	color: var(--primary, #2490ef);
+}
+.gl-sort-arrow {
+	font-size: 11px;
+	opacity: 0.7;
+}
+.gl-th-filter {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+.gl-filter-input {
+	width: 100%;
+	height: 24px;
+	padding: 2px 18px 2px 6px;
+	font-size: 11px;
+	font-weight: 400;
+	border: 1px solid var(--border-color);
+	border-radius: 4px;
+	background: var(--card-bg);
+	color: var(--text-color);
+}
+.gl-filter-input:focus {
+	outline: none;
+	border-color: var(--primary, #2490ef);
+}
+.gl-clear-x {
+	position: absolute;
+	right: 3px;
+	border: 0;
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	font-size: 13px;
+	line-height: 1;
+	padding: 0 2px;
+}
+.gl-th-actions {
+	width: 115px;
+	text-align: right !important;
+	vertical-align: middle !important;
+}
+.gl-col-btn {
+	border: 1px solid var(--border-color);
+	background: var(--card-bg);
+	color: var(--text-color);
+	border-radius: 5px;
+	padding: 3px 8px;
+	font-size: 11px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.gl-table tbody td {
+	border-bottom: 1px solid var(--border-color);
+	padding: 5px 7px;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.gl-row:hover {
+	background: var(--control-bg);
+}
+.gl-row-opening td {
+	background: var(--control-bg);
+	color: var(--text-muted);
+	font-style: italic;
+}
+.gl-row-locked {
+	background: rgba(245, 158, 11, 0.04);
+}
+.gl-empty-cell {
+	text-align: center;
+	padding: 36px 16px !important;
+	color: var(--text-muted);
+}
+.gl-num {
+	text-align: right !important;
+	font-variant-numeric: tabular-nums;
+}
+.gl-cell-text {
+	display: inline-block;
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: middle;
+}
+.gl-cell-wrap {
+	display: inline-block;
+	max-width: 300px;
+	white-space: normal;
+	line-height: 1.3;
+}
+.gl-jrn-pill {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--control-bg);
+	border: 1px solid var(--border-color);
+}
+.gl-mvt-link {
+	color: var(--primary, #2490ef);
+	font-weight: 500;
+	text-decoration: none;
+}
+.gl-mvt-link:hover {
+	text-decoration: underline;
+}
+.gl-debit {
+	color: var(--text-color);
+}
+.gl-credit {
+	color: var(--text-color);
+}
+
+.gl-actions-cell {
+	text-align: right;
+}
+.gl-row-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.gl-icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border: 1px solid var(--border-color);
+	border-radius: 5px;
+	background: var(--card-bg);
+	color: var(--text-color);
+	cursor: pointer;
+	padding: 0;
+}
+.gl-icon-btn:hover:not(:disabled) {
+	background: var(--control-bg);
+	border-color: var(--gray-400, #9ca3af);
+}
+.gl-icon-btn:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+.gl-icon-lettrage {
+	font-weight: 700;
+	font-size: 11px;
+}
+
+.gl-bottom-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	padding: 7px 12px;
+	font-size: 12px;
+}
+.gl-pagination-group,
+.gl-kpi-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.gl-page-sizes,
+.gl-page-btns {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+.gl-size-btn,
+.gl-page-btn {
+	border: 1px solid var(--border-color);
+	background: var(--card-bg);
+	color: var(--text-color);
+	border-radius: 5px;
+	padding: 2px 7px;
+	font-size: 11px;
+	cursor: pointer;
+}
+.gl-size-btn.active,
+.gl-page-btn.active {
+	background: var(--primary, #2490ef);
+	border-color: var(--primary, #2490ef);
+	color: #fff;
+	font-weight: 600;
+}
+.gl-page-btn:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+.gl-showing,
+.gl-cur-count {
+	font-size: 11px;
+}
+.gl-page-ellipsis {
+	padding: 0 3px;
+	color: var(--text-muted);
+}
+
+.gl-kpi-pill {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 9px;
+	border-radius: 6px;
+	border: 1px solid var(--border-color);
+	background: var(--control-bg);
+}
+.gl-kpi-lbl {
+	font-size: 11px;
+	color: var(--text-muted);
+}
+.gl-kpi-val {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.gl-kpi-debit {
+	border-left: 3px solid var(--green-500, #16a34a);
+}
+.gl-kpi-credit {
+	border-left: 3px solid var(--red-500, #dc2626);
+}
+.gl-kpi-ok {
+	border-left: 3px solid var(--blue-500, #2563eb);
+}
+.gl-kpi-warn {
+	border-left: 3px solid var(--orange-500, #ea580c);
+}
+</style>
