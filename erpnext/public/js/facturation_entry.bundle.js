@@ -210,6 +210,20 @@ function download_prompt(frm) {
 			link.click();
 			link.remove();
 			URL.revokeObjectURL(url);
+			if (r.image_url) {
+				let image_name = r.image_url.split("?")[0].split("/").pop();
+				try {
+					image_name = decodeURIComponent(image_name);
+				} catch (e) {
+					// keep the raw path segment
+				}
+				const image_link = document.createElement("a");
+				image_link.href = r.image_url;
+				image_link.download = image_name || "reference_image";
+				document.body.appendChild(image_link);
+				image_link.click();
+				image_link.remove();
+			}
 		})
 		.catch(() => prompt_error_toast(category));
 }
@@ -225,6 +239,64 @@ function copy_prompt(frm) {
 			});
 		})
 		.catch(() => prompt_error_toast(frm.doc.category));
+}
+
+function copy_prompt_image(frm) {
+	const category = frm.doc.category;
+	fetch_prompt(category)
+		.then((r) => {
+			if (!r.image_url) {
+				frappe.show_alert({
+					message: __("No reference image on this Template Prompt"),
+					indicator: "orange",
+				});
+				return;
+			}
+			return fetch(r.image_url, { credentials: "include" })
+				.then((response) => {
+					if (!response.ok) {
+						throw new Error("image fetch failed");
+					}
+					return response.blob();
+				})
+				.then(
+					(blob) =>
+						new Promise((resolve, reject) => {
+							const img = new Image();
+							const object_url = URL.createObjectURL(blob);
+							img.onload = () => {
+								const canvas = document.createElement("canvas");
+								canvas.width = img.naturalWidth;
+								canvas.height = img.naturalHeight;
+								canvas.getContext("2d").drawImage(img, 0, 0);
+								URL.revokeObjectURL(object_url);
+								canvas.toBlob((png) => {
+									if (png) {
+										resolve(png);
+									} else {
+										reject(new Error("png conversion failed"));
+									}
+								}, "image/png");
+							};
+							img.onerror = () => {
+								URL.revokeObjectURL(object_url);
+								reject(new Error("image load failed"));
+							};
+							img.src = object_url;
+						})
+				)
+				.then((png) =>
+					navigator.clipboard
+						.write([new ClipboardItem({ "image/png": png })])
+						.then(() => {
+							frappe.show_alert({
+								message: __("Image copied to the clipboard."),
+								indicator: "green",
+							});
+						})
+				);
+		})
+		.catch(() => prompt_error_toast(category));
 }
 
 function add_prompt_dropdown(frm) {
@@ -248,6 +320,11 @@ function add_prompt_dropdown(frm) {
 				label: __("Copy prompt"),
 				icon: "copy",
 				onclick: () => copy_prompt(frm),
+			},
+			{
+				label: __("Copy image"),
+				icon: "image",
+				onclick: () => copy_prompt_image(frm),
 			},
 		],
 	});
