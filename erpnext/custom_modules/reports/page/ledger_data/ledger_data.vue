@@ -256,8 +256,13 @@ const active_filter_count = computed(() => {
 	return n;
 });
 
+const NUMBER_FMT = new Intl.NumberFormat("fr-FR", {
+	minimumFractionDigits: 3,
+	maximumFractionDigits: 3,
+});
+
 function fmt(val) {
-	return frappe.utils.format_number(flt(val), null, 3);
+	return NUMBER_FMT.format(flt(val));
 }
 
 function fmt_date(val) {
