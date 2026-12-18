@@ -3,7 +3,7 @@
      reports/grand_livre_api.py while keeping ledger_data.py + Print-Designer
      PDF/XLSX document views and Grand Livre XLSX import/materialize workflows. -->
 <script setup>
-import { computed, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
 import { Badge, Button } from "frappe-ui";
 
 import LedgerPdfView from "./ledger_pdf_view.vue";
@@ -105,6 +105,8 @@ const context_headline = computed(() => {
 	return [ctx.entreprise_label || ctx.entreprise, ctx.exercice_label || ctx.exercice].filter(Boolean).join(" · ");
 });
 
+const island_ref = ref(null);
+const island_height = ref("");
 const active_view = ref("list"); // "list" | "pdf" | "xlsx"
 const doc_reload_token = ref(0);
 const filters_open = ref(true);
@@ -778,6 +780,14 @@ function delete_import_rows() {
 }
 
 // ── Lifecycle & Global Listeners ─────────────────────────────────────────────
+function update_island_height() {
+	const el = island_ref.value;
+	if (!el) return;
+	const top = el.getBoundingClientRect().top;
+	const avail = Math.max(480, Math.floor(window.innerHeight - top - 10));
+	island_height.value = `${avail}px`;
+}
+
 function update_title() {
 	emit("title", [__("Ledger Data"), context_headline.value].filter(Boolean).join(" · "));
 }
@@ -789,6 +799,7 @@ async function init_page() {
 	filters.month = default_month_for_context();
 	await load_options();
 	await load_rows();
+	nextTick(update_island_height);
 }
 
 function on_context_changed(_event, ctx) {
@@ -819,7 +830,9 @@ function on_materialize_event(event) {
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.gl-island", on_context_changed);
 	document.addEventListener("click", on_document_click);
+	window.addEventListener("resize", update_island_height);
 	frappe.realtime.on(GL_MATERIALIZE_EVENT, on_materialize_event);
+	nextTick(update_island_height);
 	init_page();
 });
 
@@ -827,12 +840,13 @@ onBeforeUnmount(() => {
 	if (debounce_timer) clearTimeout(debounce_timer);
 	window.$(document).off("axeane-context-changed.gl-island");
 	document.removeEventListener("click", on_document_click);
+	window.removeEventListener("resize", update_island_height);
 	frappe.realtime.off(GL_MATERIALIZE_EVENT, on_materialize_event);
 });
 </script>
 
 <template>
-	<div class="gl-island">
+	<div ref="island_ref" class="gl-island" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="gl-empty-context">
@@ -1499,7 +1513,7 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	height: calc(100vh - var(--navbar-height, 48px) - var(--page-head-height, 60px) - 16px);
+	height: calc(100vh - var(--page-head-height, 48px) - 18px);
 	min-height: 520px;
 	color: var(--text-color);
 }
