@@ -7,7 +7,9 @@ Every argument carries a full type annotation — Frappe rejects whitelisted
 methods without them.
 """
 
+import base64
 import json
+import os
 
 import frappe
 from frappe import _
@@ -341,3 +343,89 @@ def open_entry(entry_doctype: str = "", mode: str = "auto", name: str = "", sour
 		"defaults": defaults,
 		"can_modify": can_modify,
 	}
+
+_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
+
+
+def _resolve_source_attachment(source_doctype: str, source_name: str) -> tuple[str, str]:
+	"""Return (attachment_url, local_file_path) after enforcing read permission
+	on the source document."""
+	if not source_doctype or not source_name:
+		return "", ""
+	source = frappe.get_doc(source_doctype, source_name)
+	attachment = source.get("attachment") or ""
+	if not attachment:
+		return "", ""
+
+	file_name = frappe.db.get_value("File", {"file_url": attachment}, "name")
+	if not file_name:
+		return attachment, ""
+
+	file_path = frappe.get_doc("File", file_name).get_full_path()
+	if not file_path or not os.path.isfile(file_path):
+		return attachment, ""
+	return attachment, file_path
+
+
+@frappe.whitelist()
+def get_source_attachment_info(source_doctype: str, source_name: str) -> dict:
+	"""Return attachment metadata (kind, filename, PDF page_count) for the
+	split-view document viewer."""
+	attachment, file_path = _resolve_source_attachment(source_doctype, source_name)
+	if not attachment:
+		return {"url": "", "kind": "none", "page_count": 0, "filename": ""}
+
+	clean_url = attachment.split("?", 1)[0]
+	filename = os.path.basename(clean_url) or attachment
+	ext = os.path.splitext(clean_url)[1].lower()
+
+	if ext == ".pdf":
+		page_count = 0
+		if file_path:
+			try:
+				import fitz
+
+				pdf_doc = fitz.open(file_path)
+				try:
+					page_count = len(pdf_doc)
+				finally:
+					pdf_doc.close()
+			except Exception:
+				page_count = 0
+		return {"url": attachment, "kind": "pdf", "page_count": page_count, "filename": filename}
+
+	if ext in _IMAGE_EXTS:
+		return {"url": attachment, "kind": "image", "page_count": 1, "filename": filename}
+
+	return {"url": attachment, "kind": "other", "page_count": 0, "filename": filename}
+
+
+@frappe.whitelist()
+def render_source_pdf_page(source_doctype: str, source_name: str, page: int = 1, dpi: int = 160) -> dict:
+	"""Render a single page of a source PDF attachment to a PNG data URL for
+	interactive pan/zoom/rotate inside the split-view viewer."""
+	attachment, file_path = _resolve_source_attachment(source_doctype, source_name)
+	if not attachment or not file_path:
+		frappe.throw(_("Le fichier source est introuvable sur le serveur."))
+
+	import fitz
+
+	safe_dpi = max(72, min(int(dpi or 160), 240))
+	pdf_doc = fitz.open(file_path)
+	try:
+		page_count = len(pdf_doc)
+		if page_count <= 0:
+			frappe.throw(_("Le document PDF ne contient aucune page."))
+		page_num = max(1, min(int(page or 1), page_count))
+		pix = pdf_doc.load_page(page_num - 1).get_pixmap(dpi=safe_dpi, alpha=False)
+		b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+		return {
+			"page": page_num,
+			"page_count": page_count,
+			"width": pix.width,
+			"height": pix.height,
+			"data_url": f"data:image/png;base64,{b64}",
+		}
+	finally:
+		pdf_doc.close()
+

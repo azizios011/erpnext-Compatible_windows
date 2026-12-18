@@ -7,6 +7,7 @@ import { computed } from "vue";
 const props = defineProps({
 	lines: { type: Array, default: () => [] },
 	devise: { type: String, default: "" },
+	fullWidth: { type: Boolean, default: false },
 });
 
 const flt = (v) => {
@@ -32,8 +33,8 @@ const fmt = (value) => {
 </script>
 
 <template>
-	<div class="sticky bottom-0 z-10 border-t border-[#d1d8dd] bg-white/95 backdrop-blur-sm">
-		<div class="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-6 py-2.5">
+	<div class="sticky bottom-0 z-10 shrink-0 border-t border-[#d1d8dd] bg-white/95 backdrop-blur-sm">
+		<div class="mx-auto flex flex-wrap items-center justify-between gap-4 px-6 py-2.5" :class="fullWidth ? 'max-w-full' : 'max-w-[1280px]'">
 			<div class="flex items-center gap-3 text-[12px]">
 				<span class="inline-flex items-center gap-1.5 rounded border border-[#e2e6ea] bg-[#f4f5f7] px-2.5 py-1 font-medium text-[#36414c]">
 					<span class="text-[#68717a]">{{ __("Mvt Compte") }}</span>

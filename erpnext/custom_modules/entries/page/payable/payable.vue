@@ -18,9 +18,10 @@
      components (entry_lines_grid, totals_footer, model_dialogs) exist as
      identical copies in both page folders (toolchain rule, bd3ffc3cab). -->
 <script setup>
-import { computed, onErrorCaptured, onMounted, ref, watch } from "vue";
+import { computed, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
 import { Badge, Button, FormControl } from "frappe-ui";
 
+import DocumentViewer from "./document_viewer.vue";
 import EntryLinesGrid from "./entry_lines_grid.vue";
 import ModelDialogs from "./model_dialogs.vue";
 import TotalsFooter from "./totals_footer.vue";
@@ -240,6 +241,54 @@ const is_new = computed(() => mode.value === "creation");
 const has_source = computed(() => Boolean(doc.value?.source_doctype && doc.value?.source_name));
 const show_tresorerie = computed(() => Boolean(Number(frappe.boot?.axeane_context?.flux_tresorerie_autorise)));
 
+// ── split-view scanned document viewer state ─────────────────────────────────
+const SPLIT_STORAGE_KEY = "axeane_entries_split_pct";
+function load_saved_split_pct() {
+	try {
+		const raw = parseFloat(window.localStorage?.getItem(SPLIT_STORAGE_KEY));
+		if (Number.isFinite(raw)) return Math.max(28, Math.min(65, raw));
+	} catch (_e) {}
+	return 46;
+}
+const viewer_collapsed = ref(false);
+const split_pct = ref(load_saved_split_pct());
+const is_resizing = ref(false);
+const split_container_ref = ref(null);
+const is_desktop = ref(typeof window !== "undefined" ? window.innerWidth >= 1024 : true);
+const show_split_viewer = computed(() =>
+	Boolean(has_source.value && source_attachment.value && !viewer_collapsed.value)
+);
+
+function update_viewport_mode() {
+	is_desktop.value = typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
+}
+
+function on_resize_move(event) {
+	if (!is_resizing.value || !split_container_ref.value) return;
+	const rect = split_container_ref.value.getBoundingClientRect();
+	if (!rect.width) return;
+	const pct = ((event.clientX - rect.left) / rect.width) * 100;
+	split_pct.value = Math.max(28, Math.min(65, Math.round(pct * 10) / 10));
+}
+
+function stop_resize() {
+	if (!is_resizing.value) return;
+	is_resizing.value = false;
+	window.removeEventListener("mousemove", on_resize_move);
+	window.removeEventListener("mouseup", stop_resize);
+	try {
+		window.localStorage?.setItem(SPLIT_STORAGE_KEY, String(split_pct.value));
+	} catch (_e) {}
+}
+
+function start_resize(event) {
+	if (event.button !== 0) return;
+	event.preventDefault();
+	is_resizing.value = true;
+	window.addEventListener("mousemove", on_resize_move);
+	window.addEventListener("mouseup", stop_resize);
+}
+
 const status_theme_for = (s) => (s === "Comptabilise" ? "green" : "orange");
 const status_label_for = (s) => (s === "Comptabilise" ? "Comptabilise" : "Brouillon");
 const status_theme = computed(() => status_theme_for(status.value));
@@ -268,8 +317,6 @@ async function load_journal_and_devise_options() {
 	currency_options.value = (currencies || []).map((c) => ({ label: c.name, value: c.name }));
 }
 
-const is_pdf = (url) => String(url || "").toLowerCase().split("?")[0].endsWith(".pdf");
-
 async function load_attachment() {
 	source_attachment.value = "";
 	if (!has_source.value) return;
@@ -288,6 +335,7 @@ async function init_new() {
 	can_modify.value = true;
 	status.value = "Brouillon";
 	source_attachment.value = "";
+	viewer_collapsed.value = false;
 	const q = props.query || {};
 	const source_doctype = q.source_doctype || "";
 	const source_name = q.source_name || "";
@@ -334,6 +382,7 @@ async function init_new() {
 async function init_record(name, head) {
 	form_error.value = null;
 	page_error.value = null;
+	viewer_collapsed.value = false;
 	loading_doc.value = true;
 	try {
 		// the resolver enforces existence, permissions and the context match,
@@ -523,7 +572,14 @@ function go_back() {
 
 // ── boot & route reactions ───────────────────────────────────────────────────
 onMounted(async () => {
+	update_viewport_mode();
+	window.addEventListener("resize", update_viewport_mode);
 	await load_journal_and_devise_options();
+});
+
+onUnmounted(() => {
+	window.removeEventListener("resize", update_viewport_mode);
+	stop_resize();
 });
 
 // Navigating between list and form keeps the list state
@@ -560,7 +616,10 @@ watch(
 </script>
 
 <template>
-	<div class="entries-island h-full overflow-y-auto bg-[#f4f5f7] text-[#1f272e]">
+	<div
+		class="entries-island h-full bg-[#f4f5f7] text-[#1f272e]"
+		:class="[mode !== 'list' && show_split_viewer && is_desktop ? 'overflow-hidden' : 'overflow-y-auto', is_resizing ? 'select-none' : '']"
+	>
 		<!-- Render error captured within the island -->
 		<div v-if="render_error" class="mx-auto w-full max-w-[1280px] px-6 pt-4">
 			<pre class="whitespace-pre-wrap rounded border border-red-300 bg-red-50 p-3 text-[13px] text-red-700">{{ render_error }}</pre>
@@ -749,10 +808,13 @@ watch(
 		</div>
 
 		<!-- ══ Form modes (creation / modify / inspect) ══ -->
-		<div v-else class="flex min-h-full flex-col">
+		<div v-else class="flex flex-col" :class="show_split_viewer && is_desktop ? 'h-full overflow-hidden' : 'min-h-full'">
 			<!-- Sticky Frappe/Odoo Control Panel -->
-			<div class="sticky top-0 z-20 border-b border-[#d1d8dd] bg-white">
-				<div class="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-3 px-6 py-2.5">
+			<div class="sticky top-0 z-20 shrink-0 border-b border-[#d1d8dd] bg-white">
+				<div
+					class="mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-6 py-2.5"
+					:class="show_split_viewer ? 'max-w-full' : 'max-w-[1280px]'"
+				>
 					<!-- Breadcrumb -->
 					<div class="flex min-w-0 items-center gap-2 text-[14px]">
 						<button
@@ -772,6 +834,12 @@ watch(
 
 					<!-- Action Buttons -->
 					<div class="flex flex-wrap items-center gap-2">
+						<Button
+							v-if="has_source && source_attachment && viewer_collapsed"
+							variant="outline"
+							:label="__('Afficher la pièce')"
+							@click="viewer_collapsed = false"
+						/>
 						<template v-if="mode !== 'inspect'">
 							<Button variant="outline" :label="__('Appel Modele')" @click="model_dialogs_ref?.open_appel()" />
 							<Button variant="outline" :label="__('Enreg. Modele')" @click="model_dialogs_ref?.open_enreg()" />
@@ -794,8 +862,51 @@ watch(
 				</div>
 			</div>
 
-			<!-- Paper Sheet Canvas -->
-			<div class="mx-auto w-full max-w-[1280px] flex-1 px-6 py-5 pb-10">
+			<!-- Split Workspace (Left: Scanned Document Viewer, Right: Odoo Form Sheet) -->
+			<div
+				ref="split_container_ref"
+				class="flex-1"
+				:class="show_split_viewer ? 'flex min-h-0 flex-col lg:flex-row overflow-hidden' : ''"
+			>
+				<!-- Left Pane: Embedded PDF / Image Viewer -->
+				<aside
+					v-if="show_split_viewer"
+					class="h-[440px] shrink-0 border-b border-[#d1d8dd] lg:h-full lg:border-b-0 lg:border-r lg:border-[#d1d8dd]"
+					:style="is_desktop ? { width: `${split_pct}%` } : undefined"
+				>
+					<DocumentViewer
+						:url="source_attachment"
+						:source-doctype="doc?.source_doctype || ''"
+						:source-name="doc?.source_name || ''"
+						@open-source="open_source"
+						@close="viewer_collapsed = true"
+					/>
+				</aside>
+
+				<!-- Draggable Split Divider -->
+				<div
+					v-if="show_split_viewer && is_desktop"
+					class="group relative z-10 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[#e5e8ec] transition-colors hover:bg-[#2490ef]"
+					:class="is_resizing ? 'bg-[#2490ef]' : ''"
+					:title="__('Redimensionner les volets')"
+					@mousedown="start_resize"
+				>
+					<div class="flex flex-col gap-1">
+						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
+						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
+						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
+					</div>
+				</div>
+
+				<!-- Right Pane: Paper Sheet Canvas (expands full width when no attachment) -->
+				<div
+					class="min-w-0 flex-1"
+					:class="show_split_viewer && is_desktop ? 'h-full overflow-y-auto' : ''"
+				>
+					<div
+						class="mx-auto w-full"
+						:class="show_split_viewer ? 'max-w-full px-4 py-4 pb-8' : 'max-w-[1280px] px-6 py-5 pb-10'"
+					>
 				<!-- Page-level error -->
 				<div v-if="page_error?.length" class="rounded-md border border-red-300 bg-red-50 p-4 shadow-xs">
 					<div class="flex items-center gap-2 text-[13px] font-semibold text-red-800">
@@ -846,6 +957,20 @@ watch(
 									</svg>
 									<span>{{ mode === 'inspect' ? __('Voir la source') : `${__(doc.source_doctype)} ${doc.source_name}` }}</span>
 								</button>
+								<button
+									v-if="has_source && source_attachment && viewer_collapsed"
+									type="button"
+									class="inline-flex items-center gap-1 rounded border border-[#d1d8dd] bg-white px-2.5 py-0.5 font-medium text-[#36414c] transition-colors hover:border-[#2490ef] hover:text-[#2490ef]"
+									@click="viewer_collapsed = false"
+								>
+									{{ __("Afficher la pièce") }}
+								</button>
+								<span
+									v-else-if="has_source && !source_attachment"
+									class="inline-flex items-center rounded border border-dashed border-[#d1d8dd] bg-white px-2 py-0.5 text-[11px] text-[#68717a]"
+								>
+									{{ __("Aucune pièce jointe") }}
+								</span>
 							</div>
 
 							<!-- Status Chevron Pipeline -->
@@ -991,42 +1116,20 @@ watch(
 								</div>
 							</div>
 
-							<!-- Source attachment preview inside sheet -->
-							<div v-if="has_source" class="mt-6 border-t border-[#e2e6ea] pt-5">
-								<div class="mb-3 flex items-center justify-between">
-									<h3 class="text-[13px] font-bold uppercase tracking-wider text-[#525c68]">
-										{{ __("Pièce source") }}
-									</h3>
-									<button
-										v-if="source_attachment"
-										type="button"
-										class="text-[12px] font-medium text-[#2490ef] hover:underline"
-										@click="open_source"
-									>
-										{{ __(doc.source_doctype) }} {{ doc.source_name }}
-									</button>
-								</div>
-								<iframe
-									v-if="source_attachment && is_pdf(source_attachment)"
-									:src="`${source_attachment}#toolbar=0&navpanes=0&scrollbar=0`"
-									class="h-[480px] w-full rounded border border-[#d1d8dd]"
-								></iframe>
-								<img
-									v-else-if="source_attachment"
-									:src="source_attachment"
-									class="block max-h-[480px] max-w-full rounded border border-[#d1d8dd]"
-								/>
-								<div v-else class="rounded border border-dashed border-[#d1d8dd] bg-[#f8f9fa] px-4 py-6 text-center text-[13px] text-[#68717a]">
-									{{ __("The source document carries no attachment.") }}
-								</div>
-							</div>
 						</div>
 					</div>
 				</template>
+					</div>
+				</div>
 			</div>
 
 			<!-- Sticky Totals Bar -->
-			<TotalsFooter v-if="doc && !loading_doc && !page_error?.length" :lines="doc.lines" :devise="doc.devise || ''" />
+			<TotalsFooter
+				v-if="doc && !loading_doc && !page_error?.length"
+				:lines="doc.lines"
+				:devise="doc.devise || ''"
+				:full-width="show_split_viewer"
+			/>
 		</div>
 
 		<!-- Model dialogs (Appel Modele / Enreg. Modele) -->

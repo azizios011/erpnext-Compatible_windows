@@ -2,8 +2,8 @@
      (identical copies: the island toolchain resolves bare imports only for
      files inside a discovered page directory — commit bd3ffc3cab).
 
-     Columns: No / Compte / Libelle / Trésorerie / Debit / Credit. The rows
-     array is owned by the parent form and mutated in place; the parent
+     Columns: No / Compte / Libelle / Trésorerie / Debit / Credit / Actions.
+     The rows array is owned by the parent form and mutated in place; the parent
      recomputes the totals. The Trésorerie column renders only when the
      Entreprise allows the cash-flow model. The third-party rule (401 Credit
      / 411 Debit, read from the server via get_entry_defaults) highlights the
@@ -189,6 +189,29 @@ function focus_side(index, side) {
 	});
 }
 
+// ── auto-balance (Axeane-style "Solder / Équilibrer la ligne") ──────────────
+function equilibrer_row(row) {
+	if (props.readOnly) return;
+	let other_debit = 0;
+	let other_credit = 0;
+	(props.lines || []).forEach((l) => {
+		if (l !== row) {
+			other_debit += flt(l.debit);
+			other_credit += flt(l.credit);
+		}
+	});
+	const diff = flt(other_debit - other_credit);
+	if (diff > 0) {
+		// Total debit exceeds total credit => this line needs credit
+		row.credit = diff.toFixed(3);
+		row.debit = "";
+	} else if (diff < 0) {
+		// Total credit exceeds total debit => this line needs debit
+		row.debit = Math.abs(diff).toFixed(3);
+		row.credit = "";
+	}
+}
+
 // ── inline column totals (Odoo-style ledger footer) ──────────────────────────
 const total_debit = computed(() => flt(props.lines.reduce((sum, line) => sum + flt(line.debit), 0)));
 const total_credit = computed(() => flt(props.lines.reduce((sum, line) => sum + flt(line.credit), 0)));
@@ -237,7 +260,9 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 							>
 								{{ __("Credit") }}
 							</th>
-							<th v-if="!readOnly" class="w-10 bg-[#f4f5f7] px-1 py-2"></th>
+							<th v-if="!readOnly" class="w-16 bg-[#f4f5f7] px-1 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
+								{{ __("Actions") }}
+							</th>
 						</tr>
 					</thead>
 
@@ -324,19 +349,34 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 									</div>
 								</div>
 							</td>
-							<td v-if="!readOnly" class="px-1 py-1.5 text-center align-middle">
-								<button
-									type="button"
-									class="inline-flex h-7 w-7 items-center justify-center rounded text-[#98a1ab] opacity-60 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
-									:title="__('Supprimer la ligne')"
-									@click="emit('remove-row', index)"
-								>
-									<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-										<path d="M3 6h18" />
-										<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-										<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-									</svg>
-								</button>
+							<td v-if="!readOnly" class="px-1 py-1 text-center align-middle">
+								<div class="inline-flex items-center gap-1">
+									<button
+										type="button"
+										class="inline-flex h-7 w-7 items-center justify-center rounded text-[#8d99a6] transition-all hover:bg-amber-50 hover:text-amber-700"
+										:title="__('Équilibrer / Solder cette ligne')"
+										@click="equilibrer_row(row)"
+									>
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+											<path d="m16 3 4 4-4 4" />
+											<path d="M20 7H4" />
+											<path d="m8 21-4-4 4-4" />
+											<path d="M4 17h16" />
+										</svg>
+									</button>
+									<button
+										type="button"
+										class="inline-flex h-7 w-7 items-center justify-center rounded text-[#98a1ab] opacity-60 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+										:title="__('Supprimer la ligne')"
+										@click="emit('remove-row', index)"
+									>
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+											<path d="M3 6h18" />
+											<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+											<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+										</svg>
+									</button>
+								</div>
 							</td>
 						</tr>
 					</tbody>
