@@ -37,6 +37,7 @@ from erpnext.custom_modules.reports.grand_livre_logic import (
 	compute_totals_by_currency,
 	match_extract_accounts,
 	normalize_visible_columns,
+	build_grand_livre_sheet_pages,
 	row_lock_status,
 )
 
@@ -120,6 +121,51 @@ class TestGrandLivreLogic(unittest.TestCase):
 			normalize_visible_columns(["mvt", "owner"], can_see_audit=True),
 			["mvt", "owner"],
 		)
+
+
+	def test_sheet_pages_empty_and_populated(self):
+		company = {"name": "CPR", "address": "Tunis", "country": "Tunisie", "tax_id": "123"}
+		period = {"from_date": "01/01/2026", "to_date": "31/01/2026"}
+		empty_sheet = build_grand_livre_sheet_pages(company, period, [], generated_at="18/12/2026")
+		self.assertEqual(empty_sheet["total_pages"], 1)
+		self.assertEqual(empty_sheet["total_accounts"], 0)
+		self.assertEqual(empty_sheet["pages"][0]["rows"][0]["kind"], "company")
+		self.assertEqual(empty_sheet["pages"][0]["rows"][-1]["page_num"], 1)
+
+		accounts = [
+			{
+				"code": "411000",
+				"name": "Client A",
+				"opening_solde": 50.0,
+				"entries": [
+					{"date": "05/01/2026", "mvt": "1", "libelle": "Facture", "jrn": "VE", "ref": "F1", "debit": 100.0, "credit": 0.0},
+					{"date": "06/01/2026", "mvt": "2", "libelle": "Regl", "jrn": "BQ", "ref": "R1", "debit": 0.0, "credit": 150.0},
+				],
+			}
+		]
+		sheet = build_grand_livre_sheet_pages(company, period, accounts, generated_at="18/12/2026", extract_label="Compte 411000")
+		self.assertEqual(sheet["total_pages"], 1)
+		self.assertEqual(sheet["total_entries"], 2)
+		self.assertEqual(sheet["totals"]["total_debit"], 100.0)
+		self.assertEqual(sheet["totals"]["total_credit"], 150.0)
+		self.assertEqual(sheet["totals"]["solde"], -50.0)
+		entry_rows = [r for r in sheet["pages"][0]["rows"] if r["kind"] == "entry"]
+		self.assertEqual([r["solde"] for r in entry_rows], [150.0, 0.0])
+		total_rows = [r for r in sheet["pages"][0]["rows"] if r["kind"] == "acc_total"]
+		self.assertEqual(total_rows[0]["solde"], 0.0)
+
+	def test_sheet_pages_multi_page_window(self):
+		company = {"name": "CPR", "address": "", "country": "", "tax_id": ""}
+		period = {"from_date": "01/01/2026", "to_date": "31/01/2026"}
+		entries = [
+			{"date": "01/01/2026", "mvt": str(i), "libelle": f"Ligne {i}", "jrn": "AC", "ref": f"R{i}", "debit": 10.0, "credit": 0.0}
+			for i in range(90)
+		]
+		accounts = [{"code": "607000", "name": "Achats", "opening_solde": 0.0, "entries": entries}]
+		sheet = build_grand_livre_sheet_pages(company, period, accounts, pages_per_view=1, sheet_page=2)
+		self.assertGreater(sheet["total_pages"], 1)
+		self.assertEqual(len(sheet["pages"]), 1)
+		self.assertEqual(sheet["pages"][0]["page_num"], 2)
 
 
 if __name__ == "__main__":
