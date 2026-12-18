@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
 import { Badge, Button } from "frappe-ui";
 
-import LedgerDocView from "./ledger_doc_view.vue";
+import LedgerPdfView from "./ledger_pdf_view.vue";
 import LedgerSheetGrid from "./ledger_sheet_grid.vue";
 
 const frappe = window.frappe;
@@ -871,7 +871,7 @@ onBeforeUnmount(() => {
 						</button>
 					</div>
 
-					<Button v-if="active_view !== 'xlsx'" variant="subtle" size="sm" @click="filters_open = !filters_open">
+					<Button v-if="active_view === 'list'" variant="subtle" size="sm" @click="filters_open = !filters_open">
 						{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}
 						<Badge v-if="active_filter_count" variant="subtle" theme="blue" class="ml-1">
 							{{ active_filter_count }}
@@ -891,7 +891,7 @@ onBeforeUnmount(() => {
 			</div>
 
 			<!-- ── Collapsible Filter Panel ─────────────────────────────────────── -->
-			<div v-show="filters_open && active_view !== 'xlsx'" class="gl-filters-card">
+			<div v-show="filters_open && active_view === 'list'" class="gl-filters-card">
 				<div class="gl-filters-grid">
 					<div class="gl-field">
 						<label>{{ __("Type grand livre") }}</label>
@@ -1482,11 +1482,13 @@ onBeforeUnmount(() => {
 				@open-entry="open_entry"
 			/>
 
-			<LedgerDocView
+			<LedgerPdfView
 				v-else
-				kind="pdf"
 				:filters="filters"
+				:column-query="column_query"
 				:reload-token="doc_reload_token"
+				@open-entry="open_entry"
+				@download-pdf-fallback="download_document('pdf')"
 			/>
 		</template>
 	</div>
