@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import timedelta
 from typing import Any
@@ -693,14 +694,12 @@ def _sheet_extract_label(filters: dict[str, Any]) -> str:
 	return ""
 
 
-@frappe.whitelist()
-def get_grand_livre_sheet(
+def _prepare_sheet_payload(
 	filters: str = "{}",
 	column_query: str = "{}",
 	sheet_page: int = 1,
 	pages_per_view: int = 10,
 ) -> dict[str, Any]:
-	"""Return structured openpyxl-compatible Grand Livre sheet pages for the native Island Sheet Grid."""
 	check_ledger_read_permission()
 	context = require_context()
 	can_see_audit = _can_see_audit()
@@ -822,7 +821,6 @@ def get_grand_livre_sheet(
 			}
 		)
 
-	# Include accounts with non-zero opening balance and no period rows (when no quick text filter is active)
 	has_quick_query = any(str(v or "").strip() for v in parsed_query.values())
 	extract_type = parsed_filters.get("extract_type") or "Tous les comptes"
 	if openings and not has_quick_query and extract_type != "Comptes non soldes":
@@ -870,9 +868,211 @@ def get_grand_livre_sheet(
 		generated_at=generated_at,
 		extract_label=extract_label,
 		sheet_page=max(cint(sheet_page), 1),
-		pages_per_view=max(min(cint(pages_per_view) or 10, 25), 1),
+		pages_per_view=max(min(cint(pages_per_view) or 100000, 100000), 1),
 	)
 	result["company"] = company_info
 	result["period"] = period_fmt
 	result["extract_label"] = extract_label
+	result["context_label"] = context.get("entreprise_label") or context["entreprise"]
 	return result
+
+
+@frappe.whitelist()
+def get_grand_livre_sheet(
+	filters: str = "{}",
+	column_query: str = "{}",
+	sheet_page: int = 1,
+	pages_per_view: int = 10,
+) -> dict[str, Any]:
+	"""Return structured openpyxl-compatible Grand Livre sheet pages for native Sheet & PDF views."""
+	return _prepare_sheet_payload(
+		filters=filters,
+		column_query=column_query,
+		sheet_page=sheet_page,
+		pages_per_view=max(min(cint(pages_per_view) or 10, 25), 1),
+	)
+
+
+def _fmt_fr_num(value: Any) -> str:
+	if value is None or value == "":
+		return ""
+	n = round3(value)
+	formatted = f"{n:,.3f}".replace(",", " ").replace(".", ",")
+	return formatted
+
+
+@frappe.whitelist()
+def download_grand_livre_pdf(
+	filters: str = "{}",
+	column_query: str = "{}",
+) -> dict[str, Any]:
+	"""Render the Grand Livre A4 pages directly to a vector PDF using PyMuPDF (no LibreOffice needed)."""
+	try:
+		import pymupdf as fitz
+	except ImportError:
+		try:
+			import fitz
+		except ImportError:
+			return {"fallback": True}
+
+	payload = _prepare_sheet_payload(
+		filters=filters,
+		column_query=column_query,
+		sheet_page=1,
+		pages_per_view=100000,
+	)
+	pages = payload.get("pages") or []
+	col_widths = payload.get("col_widths") or [10.5, 5.5, 15.0, 22.0, 4.5, 14.5, 12.5, 12.5, 13.5]
+
+	page_w, page_h = 595.0, 842.0
+	margin_x, margin_y = 16.0, 16.0
+	usable_w = page_w - (2.0 * margin_x)
+	total_units = sum(col_widths) or 110.5
+	col_w = [(w / total_units) * usable_w for w in col_widths]
+	col_x = [margin_x]
+	for w in col_w[:-1]:
+		col_x.append(col_x[-1] + w)
+
+	def span_x(c_start: int, c_end: int) -> tuple[float, float]:
+		x0 = col_x[c_start]
+		w = sum(col_w[c_start : c_end + 1])
+		return x0, w
+
+	y_scale = (page_h - 2.0 * margin_y) / 910.0
+	navy = (0.0, 0.0, 0.5)
+	black = (0.0, 0.0, 0.0)
+	border_col = (0.2, 0.25, 0.33)
+	reporter_fill = (0.722, 0.722, 0.902)
+	header_fill = (0.973, 0.980, 0.988)
+
+	doc = fitz.open()
+
+	def draw_cell(
+		pdf_page,
+		x: float,
+		y: float,
+		w: float,
+		h: float,
+		text: str = "",
+		fontsize: float = 7.5,
+		fontname: str = "helv",
+		color: tuple[float, float, float] = black,
+		align: int = fitz.TEXT_ALIGN_LEFT,
+		border: bool = True,
+		fill: tuple[float, float, float] | None = None,
+	) -> None:
+		rect = fitz.Rect(x, y, x + w, y + h)
+		if fill is not None or border:
+			pdf_page.draw_rect(
+				rect,
+				color=border_col if border else None,
+				fill=fill,
+				width=0.5 if border else 0,
+			)
+		if text:
+			pad_x = 2.5
+			lines = str(text).count("\n") + 1
+			text_h = lines * fontsize * 1.25
+			pad_top = max(1.5, (h - text_h) / 2.0)
+			inner = fitz.Rect(x + pad_x, y + pad_top, x + w - pad_x, y + h - 1.0)
+			pdf_page.insert_textbox(
+				inner,
+				str(text),
+				fontsize=fontsize,
+				fontname=fontname,
+				color=color,
+				align=align,
+			)
+
+	for page_obj in pages:
+		pdf_page = doc.new_page(width=page_w, height=page_h)
+		rows = page_obj.get("rows") or []
+		footer_rows = [r for r in rows if r.get("kind") in ("reporter", "footer")]
+		body_rows = [r for r in rows if r.get("kind") not in ("reporter", "footer")]
+		# Trim trailing gap rows before footer
+		while body_rows and body_rows[-1].get("kind") == "gap":
+			body_rows.pop()
+
+		y = margin_y
+		idx = 0
+		while idx < len(body_rows):
+			row = body_rows[idx]
+			kind = row.get("kind")
+			h = float(row.get("height") or 14.0) * y_scale
+
+			if kind == "company":
+				x0, w0 = span_x(0, 2)
+				draw_cell(pdf_page, x0, y, w0, h, row.get("company_text") or "", fontsize=8.0, fontname="hebo", border=False)
+				if row.get("show_title"):
+					tx, tw = span_x(3, 6)
+					th = sum(float(body_rows[idx + k].get("height") or 14.0) * y_scale for k in range(min(4, len(body_rows) - idx)))
+					draw_cell(pdf_page, tx, y, tw, th, "Grand Livre", fontsize=16.0, fontname="helv", color=navy, align=fitz.TEXT_ALIGN_CENTER, border=False)
+			elif kind == "period":
+				x0, w0 = span_x(0, 8)
+				draw_cell(pdf_page, x0, y, w0, h, row.get("text") or "", fontsize=8.0, fontname="hebo", align=fitz.TEXT_ALIGN_CENTER, border=False)
+			elif kind == "acc_title":
+				x0, w0 = span_x(0, 5)
+				draw_cell(pdf_page, x0, y, w0, h, row.get("account_label") or "", fontsize=8.5, fontname="heit", fill=(0.98, 0.99, 1.0))
+				x1, w1 = span_x(6, 7)
+				draw_cell(pdf_page, x1, y, w1, h, "Mouvements", fontsize=8.0, color=navy, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				next_h = float(body_rows[idx + 1].get("height") or 16.0) * y_scale if idx + 1 < len(body_rows) else h
+				draw_cell(pdf_page, col_x[8], y, col_w[8], h + next_h, "Solde", fontsize=8.0, color=navy, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+			elif kind == "acc_cols":
+				draw_cell(pdf_page, col_x[0], y, col_w[0], h, "Date", fontsize=7.8, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				draw_cell(pdf_page, col_x[1], y, col_w[1], h, "Mvt", fontsize=7.8, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				lx, lw = span_x(2, 3)
+				draw_cell(pdf_page, lx, y, lw, h, "Libellé écriture", fontsize=7.8, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				draw_cell(pdf_page, col_x[4], y, col_w[4], h, "Jrn", fontsize=7.8, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				draw_cell(pdf_page, col_x[5], y, col_w[5], h, "Réf.", fontsize=7.8, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				draw_cell(pdf_page, col_x[6], y, col_w[6], h, "Débit", fontsize=7.8, color=navy, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+				draw_cell(pdf_page, col_x[7], y, col_w[7], h, "Crédit", fontsize=7.8, color=navy, align=fitz.TEXT_ALIGN_CENTER, fill=header_fill)
+			elif kind == "entry":
+				draw_cell(pdf_page, col_x[0], y, col_w[0], h, row.get("date") or "", fontsize=7.0, align=fitz.TEXT_ALIGN_CENTER)
+				draw_cell(pdf_page, col_x[1], y, col_w[1], h, str(row.get("mvt") or ""), fontsize=7.0, align=fitz.TEXT_ALIGN_CENTER)
+				lx, lw = span_x(2, 3)
+				draw_cell(pdf_page, lx, y, lw, h, row.get("libelle") or "", fontsize=7.0, align=fitz.TEXT_ALIGN_LEFT)
+				draw_cell(pdf_page, col_x[4], y, col_w[4], h, row.get("jrn") or "", fontsize=7.0, align=fitz.TEXT_ALIGN_CENTER)
+				draw_cell(pdf_page, col_x[5], y, col_w[5], h, row.get("ref") or "", fontsize=6.3, align=fitz.TEXT_ALIGN_LEFT)
+				draw_cell(pdf_page, col_x[6], y, col_w[6], h, _fmt_fr_num(row.get("debit")), fontsize=7.0, align=fitz.TEXT_ALIGN_RIGHT)
+				draw_cell(pdf_page, col_x[7], y, col_w[7], h, _fmt_fr_num(row.get("credit")), fontsize=7.0, align=fitz.TEXT_ALIGN_RIGHT)
+				draw_cell(pdf_page, col_x[8], y, col_w[8], h, _fmt_fr_num(row.get("solde")), fontsize=7.0, align=fitz.TEXT_ALIGN_RIGHT)
+			elif kind == "acc_total":
+				lx, lw = span_x(0, 5)
+				draw_cell(pdf_page, lx, y, lw, h, row.get("label") or "", fontsize=7.3, fontname="hebi", align=fitz.TEXT_ALIGN_LEFT)
+				draw_cell(pdf_page, col_x[6], y, col_w[6], h, _fmt_fr_num(row.get("debit")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT)
+				draw_cell(pdf_page, col_x[7], y, col_w[7], h, _fmt_fr_num(row.get("credit")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT)
+				draw_cell(pdf_page, col_x[8], y, col_w[8], h, _fmt_fr_num(row.get("solde")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT)
+
+			y += h
+			idx += 1
+
+		# Pin page footer near bottom of A4 sheet
+		rep_h = 18.0 * y_scale
+		ftr_h = 14.0 * y_scale
+		fy = page_h - margin_y - rep_h - 4.0 - ftr_h
+		for frow in footer_rows:
+			if frow.get("kind") == "reporter":
+				lx, lw = span_x(0, 5)
+				draw_cell(pdf_page, lx, fy, lw, rep_h, "A reporter", fontsize=7.5, fontname="hebi", fill=reporter_fill)
+				draw_cell(pdf_page, col_x[6], fy, col_w[6], rep_h, _fmt_fr_num(frow.get("debit")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT, fill=reporter_fill)
+				draw_cell(pdf_page, col_x[7], fy, col_w[7], rep_h, _fmt_fr_num(frow.get("credit")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT, fill=reporter_fill)
+				draw_cell(pdf_page, col_x[8], fy, col_w[8], rep_h, _fmt_fr_num(frow.get("solde")), fontsize=7.5, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT, fill=reporter_fill)
+			elif frow.get("kind") == "footer":
+				fy2 = fy + rep_h + 4.0
+				lx, lw = span_x(0, 4)
+				draw_cell(pdf_page, lx, fy2, lw, ftr_h, f"Date de tirage {frow.get('generated_at') or ''}", fontsize=7.0, border=False)
+				px, pw = span_x(7, 8)
+				draw_cell(pdf_page, px, fy2, pw, ftr_h, f"Page {frow.get('page_num', 1)}/{frow.get('total_pages', 1)}", fontsize=7.2, fontname="hebo", align=fitz.TEXT_ALIGN_RIGHT, border=False)
+
+	pdf_bytes = doc.tobytes(deflate=True)
+	doc.close()
+
+	period = payload.get("period") or {}
+	f_dt = (period.get("from_date") or "").replace("/", "-")
+	t_dt = (period.get("to_date") or "").replace("/", "-")
+	label = (payload.get("context_label") or "Grand Livre").replace("/", "_")
+	filename = f"Grand Livre {label} {f_dt} - {t_dt}.pdf".strip()
+	return {
+		"filename": filename,
+		"content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+	}
