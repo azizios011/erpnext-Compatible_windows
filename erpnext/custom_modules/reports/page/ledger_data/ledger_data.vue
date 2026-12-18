@@ -86,8 +86,10 @@ function context_obj() {
 	return window.axeane?.context?.get?.() || frappe.boot?.axeane_context || null;
 }
 
+const current_context = ref(context_obj());
+
 function default_month_for_context() {
-	const ctx = context_obj() || {};
+	const ctx = current_context.value || context_obj() || {};
 	if (!ctx.date_debut) return MONTHS[new Date().getMonth()];
 	const today = frappe.datetime.str_to_obj(frappe.datetime.get_today());
 	const debut = frappe.datetime.str_to_obj(ctx.date_debut);
@@ -96,9 +98,9 @@ function default_month_for_context() {
 	return MONTHS[inside ? today.getMonth() : debut.getMonth()];
 }
 
-const has_context = computed(() => Boolean(context_obj()?.has_context));
+const has_context = computed(() => Boolean(current_context.value?.has_context));
 const context_headline = computed(() => {
-	const ctx = context_obj() || {};
+	const ctx = current_context.value || {};
 	return [ctx.entreprise_label || ctx.entreprise, ctx.exercice_label || ctx.exercice].filter(Boolean).join(" · ");
 });
 
@@ -768,6 +770,7 @@ function update_title() {
 }
 
 async function init_page() {
+	current_context.value = context_obj();
 	update_title();
 	if (!has_context.value) return;
 	filters.month = default_month_for_context();
@@ -775,7 +778,8 @@ async function init_page() {
 	await load_rows();
 }
 
-function on_context_changed() {
+function on_context_changed(_event, ctx) {
+	current_context.value = ctx || context_obj();
 	filters.account = "";
 	filters.from_account = "";
 	filters.to_account = "";
