@@ -11,7 +11,7 @@ from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate
+from frappe.utils import cint, flt, getdate, now_datetime
 
 from erpnext.custom_modules.organization.context import require_context
 from erpnext.custom_modules.reports.grand_livre_logic import (
@@ -21,6 +21,7 @@ from erpnext.custom_modules.reports.grand_livre_logic import (
 	PAGE_SIZES,
 	SORT_COLUMN_SQL,
 	apply_running_balance,
+	build_grand_livre_sheet_pages,
 	match_extract_accounts,
 	normalize_visible_columns,
 	round3,
@@ -628,3 +629,250 @@ def get_ledger_data(
 		"period": {"from_date": str(from_date), "to_date": str(to_date)},
 		"exercice_closed": exercice_closed,
 	}
+
+
+def _sheet_company_info(entreprise: str) -> dict[str, str]:
+	doc = frappe.db.get_value(
+		"Entreprise",
+		entreprise,
+		[
+			"raison_sociale",
+			"matricule_fiscal",
+			"numero",
+			"rue",
+			"code_postal",
+			"ville",
+			"pays_adresse",
+			"pays",
+		],
+		as_dict=True,
+	)
+	if not doc:
+		return {"name": entreprise, "address": "", "country": "", "tax_id": ""}
+	address_parts = [
+		part
+		for part in (
+			doc.numero,
+			doc.rue,
+			" ".join(part for part in (doc.code_postal, doc.ville) if part),
+		)
+		if part
+	]
+	return {
+		"name": doc.raison_sociale or entreprise,
+		"address": ", ".join(address_parts),
+		"country": doc.pays_adresse or doc.pays or "",
+		"tax_id": doc.matricule_fiscal or "",
+	}
+
+
+def _sheet_extract_label(filters: dict[str, Any]) -> str:
+	extract_type = filters.get("extract_type") or "Tous les comptes"
+	if extract_type == "Compte":
+		target = (filters.get("account") or "").strip()
+		if not target:
+			return ""
+		num = target.split(" · ")[0].split(" - ")[0].strip() if (" · " in target or " - " in target) else ""
+		if not num:
+			num = frappe.db.get_value("Chart of Account", target, "account_number") or target
+		return f"Compte {num}"
+	if extract_type == "Intervalle des comptes":
+		fr = (filters.get("from_account") or "").strip()
+		to = (filters.get("to_account") or "").strip()
+		fr = fr.split(" · ")[0].split(" - ")[0].strip() if (" · " in fr or " - " in fr) else fr
+		to = to.split(" · ")[0].split(" - ")[0].strip() if (" · " in to or " - " in to) else to
+		parts = []
+		if fr:
+			parts.append(f"Du {fr}")
+		if to:
+			parts.append(f"au {to}")
+		return " ".join(parts)
+	if extract_type == "Saisie libre":
+		raw = (filters.get("saisie_libre") or "").strip()
+		return f"Saisie libre: {raw}" if raw else ""
+	return ""
+
+
+@frappe.whitelist()
+def get_grand_livre_sheet(
+	filters: str = "{}",
+	column_query: str = "{}",
+	sheet_page: int = 1,
+	pages_per_view: int = 10,
+) -> dict[str, Any]:
+	"""Return structured openpyxl-compatible Grand Livre sheet pages for the native Island Sheet Grid."""
+	check_ledger_read_permission()
+	context = require_context()
+	can_see_audit = _can_see_audit()
+	parsed_filters = _parse_json_arg(filters, {})
+	parsed_query = _parse_json_arg(column_query, {})
+
+	from_date, to_date = resolve_period(parsed_filters, context)
+	where_sql, params, empty_early = _build_where(
+		parsed_filters,
+		parsed_query,
+		context,
+		from_date,
+		to_date,
+		can_see_audit,
+	)
+
+	joins_sql = """
+		FROM `tabEcriture Comptable` ec
+		LEFT JOIN `tabChart of Account` ca ON ca.name = ec.account
+		LEFT JOIN `tabOperation Tresorerie` ot ON ot.name = ec.tresorerie
+	"""
+
+	rows = []
+	if not empty_early:
+		extract_type = parsed_filters.get("extract_type") or "Tous les comptes"
+		if extract_type == "Comptes non soldes":
+			unsettled = frappe.db.sql(
+				f"""
+				SELECT ec.account
+				{joins_sql}
+				WHERE {where_sql}
+				GROUP BY ec.account
+				HAVING ABS(coalesce(SUM(ec.debit), 0) - coalesce(SUM(ec.credit), 0)) > %(tol)s
+				""",
+				{**params, "tol": BALANCE_TOLERANCE},
+				pluck="account",
+			)
+			if unsettled:
+				where_sql = f"{where_sql} AND ec.account IN %(unsettled_accounts)s"
+				params["unsettled_accounts"] = tuple(unsettled)
+			else:
+				empty_early = True
+
+		if not empty_early:
+			rows = frappe.db.sql(
+				f"""
+				SELECT
+					ec.posting_date,
+					ec.mvt,
+					ec.account,
+					ca.account_number,
+					ca.account_name,
+					ec.libelle,
+					ec.journal,
+					ec.ref_doc,
+					ec.debit,
+					ec.credit,
+					ec.source_entry_doctype,
+					ec.source_entry
+				{joins_sql}
+				WHERE {where_sql}
+				ORDER BY coalesce(ca.account_number, ec.account) ASC, ec.posting_date ASC, ec.mvt ASC, ec.creation ASC
+				""",
+				params,
+				as_dict=True,
+			)
+
+	exercice_debut = getdate(context["date_debut"]) if context.get("date_debut") else None
+	openings: dict[str, float] = {}
+	if exercice_debut and from_date > exercice_debut:
+		opening_until = from_date - timedelta(days=1)
+		opening_rows = frappe.db.sql(
+			"""
+			SELECT account, coalesce(SUM(debit) - SUM(credit), 0) AS balance
+			FROM `tabEcriture Comptable`
+			WHERE entreprise = %(entreprise)s
+			  AND exercice = %(exercice)s
+			  AND posting_date >= %(debut)s
+			  AND posting_date <= %(until)s
+			GROUP BY account
+			""",
+			{
+				"entreprise": context["entreprise"],
+				"exercice": context["exercice"],
+				"debut": exercice_debut,
+				"until": opening_until,
+			},
+			as_dict=True,
+		)
+		for r in opening_rows:
+			openings[r.account] = round3(r.balance)
+
+	accounts_map: dict[str, dict[str, Any]] = {}
+	for r in rows:
+		acc_id = r.account
+		code = r.account_number or acc_id
+		name = r.account_name or acc_id
+		acc = accounts_map.get(acc_id)
+		if acc is None:
+			acc = {
+				"account": acc_id,
+				"code": code,
+				"name": name,
+				"opening_solde": openings.get(acc_id, 0.0),
+				"entries": [],
+			}
+			accounts_map[acc_id] = acc
+		acc["entries"].append(
+			{
+				"date": getdate(r.posting_date).strftime("%d/%m/%Y") if r.posting_date else "",
+				"mvt": r.mvt or "",
+				"libelle": r.libelle or "",
+				"jrn": r.journal or "",
+				"ref": r.ref_doc or "",
+				"debit": round3(r.debit),
+				"credit": round3(r.credit),
+				"source_entry_doctype": r.source_entry_doctype or "",
+				"source_entry": r.source_entry or "",
+			}
+		)
+
+	# Include accounts with non-zero opening balance and no period rows (when no quick text filter is active)
+	has_quick_query = any(str(v or "").strip() for v in parsed_query.values())
+	extract_type = parsed_filters.get("extract_type") or "Tous les comptes"
+	if openings and not has_quick_query and extract_type != "Comptes non soldes":
+		scoped_accounts = _resolve_account_scope(parsed_filters, context["entreprise"])
+		scoped_set = set(scoped_accounts) if scoped_accounts is not None else None
+		missing_ids = [
+			acc_id
+			for acc_id, bal in openings.items()
+			if acc_id not in accounts_map
+			and (scoped_set is None or acc_id in scoped_set)
+			and abs(bal) > BALANCE_TOLERANCE
+		]
+		if missing_ids:
+			coa_info = {
+				a.name: a
+				for a in frappe.get_all(
+					"Chart of Account",
+					filters={"name": ("in", missing_ids)},
+					fields=["name", "account_number", "account_name"],
+				)
+			}
+			for acc_id in missing_ids:
+				info = coa_info.get(acc_id) or {}
+				accounts_map[acc_id] = {
+					"account": acc_id,
+					"code": info.get("account_number") or acc_id,
+					"name": info.get("account_name") or acc_id,
+					"opening_solde": openings[acc_id],
+					"entries": [],
+				}
+
+	accounts = sorted(accounts_map.values(), key=lambda a: (a["code"], a["account"]))
+	company_info = _sheet_company_info(context["entreprise"])
+	period_fmt = {
+		"from_date": getdate(from_date).strftime("%d/%m/%Y"),
+		"to_date": getdate(to_date).strftime("%d/%m/%Y"),
+	}
+	extract_label = _sheet_extract_label(parsed_filters)
+	generated_at = now_datetime().strftime("%d/%m/%Y à %H:%M:%S")
+
+	result = build_grand_livre_sheet_pages(
+		company_info=company_info,
+		period=period_fmt,
+		accounts=accounts,
+		generated_at=generated_at,
+		extract_label=extract_label,
+		sheet_page=max(cint(sheet_page), 1),
+		pages_per_view=max(min(cint(pages_per_view) or 10, 25), 1),
+	)
+	result["company"] = company_info
+	result["period"] = period_fmt
+	result["extract_label"] = extract_label
+	return result

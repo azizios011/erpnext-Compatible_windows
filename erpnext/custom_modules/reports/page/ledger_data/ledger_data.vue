@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } 
 import { Badge, Button } from "frappe-ui";
 
 import LedgerDocView from "./ledger_doc_view.vue";
+import LedgerSheetGrid from "./ledger_sheet_grid.vue";
 
 const frappe = window.frappe;
 const __ = window.__;
@@ -60,20 +61,20 @@ const SORTABLE_COLUMNS = new Set([
 const NUMERIC_COLUMNS = new Set(["debit", "credit", "solde_progressif"]);
 
 const COLUMN_DEFS = {
-	mvt: { label: "Mvt", placeholder: "Mvt...", minWidth: "105px" },
-	journal: { label: "Jrn", placeholder: "Jrn...", minWidth: "70px" },
-	account: { label: "Compte Comptable", placeholder: "Compte...", minWidth: "220px" },
-	posting_date: { label: "Date", placeholder: "jj/mm/aaaa", minWidth: "105px" },
-	libelle: { label: "Libelle", placeholder: "Libelle...", minWidth: "230px" },
-	tresorerie: { label: "Tresorerie", placeholder: "Tresorerie...", minWidth: "135px" },
-	debit: { label: "Debit", placeholder: "Debit...", minWidth: "120px" },
-	credit: { label: "Credit", placeholder: "Credit...", minWidth: "120px" },
-	solde_progressif: { label: "Solde Prog.", placeholder: "", minWidth: "125px" },
-	lettrage: { label: "Lettrage", placeholder: "Lettrage...", minWidth: "90px" },
-	ref_doc: { label: "N° Doc", placeholder: "N° Doc...", minWidth: "115px" },
-	source_name: { label: "Piece", placeholder: "", minWidth: "130px" },
-	owner: { label: "Cree par", placeholder: "Cree par...", minWidth: "120px" },
-	modified_by: { label: "Modifie par", placeholder: "Modifie par...", minWidth: "120px" },
+	mvt: { label: "Mvt", placeholder: "Mvt...", weight: 6.0 },
+	journal: { label: "Jrn", placeholder: "Jrn...", weight: 4.8 },
+	account: { label: "Compte Comptable", placeholder: "Compte...", weight: 15.0 },
+	posting_date: { label: "Date", placeholder: "jj/mm/aaaa", weight: 8.2 },
+	libelle: { label: "Libelle", placeholder: "Libelle...", weight: 18.0 },
+	tresorerie: { label: "Tresorerie", placeholder: "Tresorerie...", weight: 8.5 },
+	debit: { label: "Debit", placeholder: "Debit...", weight: 9.0 },
+	credit: { label: "Credit", placeholder: "Credit...", weight: 9.0 },
+	solde_progressif: { label: "Solde Prog.", placeholder: "", weight: 9.0 },
+	lettrage: { label: "Lettrage", placeholder: "Lettrage...", weight: 5.6 },
+	ref_doc: { label: "N° Doc", placeholder: "N° Doc...", weight: 7.5 },
+	source_name: { label: "Piece", placeholder: "", weight: 8.2 },
+	owner: { label: "Cree par", placeholder: "Cree par...", weight: 8.0 },
+	modified_by: { label: "Modifie par", placeholder: "Modifie par...", weight: 8.0 },
 };
 
 const render_error = ref(null);
@@ -178,7 +179,6 @@ const selected_currency_idx = ref(0);
 const journal_menu_open = ref(false);
 const journal_search = ref("");
 const columns_menu_open = ref(false);
-const import_menu_open = ref(false);
 const active_account_picker = ref(""); // "account" | "from_account" | "to_account" | ""
 
 const can_manage_import = computed(() => {
@@ -196,6 +196,17 @@ const rendered_columns = computed(() => {
 		else base.push("solde_progressif");
 	}
 	return base;
+});
+
+const column_widths = computed(() => {
+	const cols = rendered_columns.value;
+	const total = cols.reduce((sum, col) => sum + (COLUMN_DEFS[col]?.weight || 8), 0) || 100;
+	const out = {};
+	for (const col of cols) {
+		const fraction = (COLUMN_DEFS[col]?.weight || 8) / total;
+		out[col] = `calc((100% - 96px) * ${fraction.toFixed(6)})`;
+	}
+	return out;
 });
 
 const active_currency_kpi = computed(() => {
@@ -593,7 +604,6 @@ function download_document(kind) {
 
 // ── Grand Livre XLSX Import & Materialization ────────────────────────────────
 function open_import_dialog() {
-	import_menu_open.value = false;
 	const ctx = context_obj() || {};
 	const dialog = new frappe.ui.Dialog({
 		title: [__("Importer Grand Livre"), ctx.entreprise_label, ctx.exercice_label].filter(Boolean).join(" · "),
@@ -702,7 +712,6 @@ function open_import_dialog() {
 }
 
 function open_materialize_dialog() {
-	import_menu_open.value = false;
 	frappe
 		.call({
 			method: `${GL_MATERIALIZE_METHOD}.materialize_imported_entries`,
@@ -742,7 +751,6 @@ function open_materialize_dialog() {
 }
 
 function delete_import_rows() {
-	import_menu_open.value = false;
 	const ctx = context_obj() || {};
 	frappe.confirm(
 		__("Supprimer les lignes importees du contexte {0} · {1} ?", [
@@ -798,7 +806,6 @@ function on_document_click(ev) {
 	if (!target.closest(".gl-popover-anchor")) {
 		journal_menu_open.value = false;
 		columns_menu_open.value = false;
-		import_menu_open.value = false;
 		active_account_picker.value = "";
 	}
 }
@@ -864,7 +871,7 @@ onBeforeUnmount(() => {
 						</button>
 					</div>
 
-					<Button variant="subtle" size="sm" @click="filters_open = !filters_open">
+					<Button v-if="active_view !== 'xlsx'" variant="subtle" size="sm" @click="filters_open = !filters_open">
 						{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}
 						<Badge v-if="active_filter_count" variant="subtle" theme="blue" class="ml-1">
 							{{ active_filter_count }}
@@ -877,36 +884,14 @@ onBeforeUnmount(() => {
 				</div>
 
 				<div class="gl-toolbar-right">
-					<Button variant="subtle" size="sm" @click="download_document('xlsx')">{{ __("Telecharger .xlsx") }}</Button>
-					<Button variant="subtle" size="sm" @click="download_document('pdf')">{{ __("Telecharger .pdf") }}</Button>
-
-					<div v-if="can_manage_import" class="gl-popover-anchor gl-rel">
-						<Button variant="subtle" size="sm" @click.stop="import_menu_open = !import_menu_open">
-							{{ __("Import") }} &#9662;
-						</Button>
-						<div v-if="import_menu_open" class="gl-popover gl-popover-right">
-							<button type="button" class="gl-menu-item" @click="open_import_dialog">
-								{{ __("Importer Grand Livre") }}
-							</button>
-							<button type="button" class="gl-menu-item" @click="open_materialize_dialog">
-								{{ __("Generer les ecritures de l'import") }}
-							</button>
-							<div class="gl-menu-divider"></div>
-							<button type="button" class="gl-menu-item gl-menu-danger" @click="delete_import_rows">
-								{{ __("Supprimer l'import") }}
-							</button>
-						</div>
-					</div>
-
-					<Button variant="subtle" size="sm" @click="reset_filters">{{ __("Retirer filtres") }}</Button>
-					<Button v-if="active_view === 'list'" variant="subtle" size="sm" @click="reset_sort">
-						{{ __("Reinit. tri") }}
+					<Button v-if="can_manage_import" variant="subtle" size="sm" @click="open_import_dialog">
+						{{ __("Importer Grand Livre") }}
 					</Button>
 				</div>
 			</div>
 
 			<!-- ── Collapsible Filter Panel ─────────────────────────────────────── -->
-			<div v-show="filters_open" class="gl-filters-card">
+			<div v-show="filters_open && active_view !== 'xlsx'" class="gl-filters-card">
 				<div class="gl-filters-grid">
 					<div class="gl-field">
 						<label>{{ __("Type grand livre") }}</label>
@@ -1134,12 +1119,19 @@ onBeforeUnmount(() => {
 				<div class="gl-table-card">
 					<div class="gl-table-scroll">
 						<table class="gl-table">
+							<colgroup>
+								<col
+									v-for="col in rendered_columns"
+									:key="col"
+									:style="{ width: column_widths[col] }"
+								/>
+								<col class="gl-col-actions" />
+							</colgroup>
 							<thead>
 								<tr>
 									<th
 										v-for="col in rendered_columns"
 										:key="col"
-										:style="{ minWidth: COLUMN_DEFS[col]?.minWidth || '100px' }"
 										:class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }"
 									>
 										<div class="gl-th-top">
@@ -1481,9 +1473,18 @@ onBeforeUnmount(() => {
 			</template>
 
 			<!-- ── Embedded PDF / XLSX Document Views ─────────────────────────── -->
+			<LedgerSheetGrid
+				v-else-if="active_view === 'xlsx'"
+				:filters="filters"
+				:column-query="column_query"
+				:reload-token="doc_reload_token"
+				@download-xlsx="download_document('xlsx')"
+				@open-entry="open_entry"
+			/>
+
 			<LedgerDocView
 				v-else
-				:kind="active_view"
+				kind="pdf"
 				:filters="filters"
 				:reload-token="doc_reload_token"
 			/>
@@ -1722,12 +1723,17 @@ onBeforeUnmount(() => {
 }
 .gl-table-scroll {
 	flex: 1 1 auto;
-	overflow: auto;
+	overflow-y: auto;
+	overflow-x: hidden;
 }
 .gl-table {
 	width: 100%;
+	table-layout: fixed;
 	border-collapse: collapse;
-	font-size: 12px;
+	font-size: 11.5px;
+}
+.gl-col-actions {
+	width: 96px;
 }
 .gl-table thead th {
 	position: sticky;
@@ -1735,10 +1741,11 @@ onBeforeUnmount(() => {
 	z-index: 10;
 	background: var(--control-bg);
 	border-bottom: 1px solid var(--border-color);
-	padding: 5px 7px;
+	padding: 5px 4px;
 	text-align: left;
 	vertical-align: top;
 	font-weight: 600;
+	overflow: hidden;
 }
 .gl-th-top {
 	display: flex;
@@ -1759,8 +1766,16 @@ onBeforeUnmount(() => {
 	color: var(--text-color);
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 3px;
 	cursor: pointer;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.gl-th-label {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .gl-sort-btn.active {
 	color: var(--primary, #2490ef);
@@ -1801,9 +1816,10 @@ onBeforeUnmount(() => {
 	padding: 0 2px;
 }
 .gl-th-actions {
-	width: 115px;
+	width: 96px;
 	text-align: right !important;
 	vertical-align: middle !important;
+	overflow: visible !important;
 }
 .gl-col-btn {
 	border: 1px solid var(--border-color);
@@ -1818,9 +1834,11 @@ onBeforeUnmount(() => {
 
 .gl-table tbody td {
 	border-bottom: 1px solid var(--border-color);
-	padding: 5px 7px;
+	padding: 5px 4px;
 	vertical-align: middle;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .gl-row:hover {
 	background: var(--control-bg);
@@ -1843,16 +1861,17 @@ onBeforeUnmount(() => {
 	font-variant-numeric: tabular-nums;
 }
 .gl-cell-text {
-	display: inline-block;
-	max-width: 240px;
+	display: block;
+	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	vertical-align: middle;
+	white-space: nowrap;
 }
 .gl-cell-wrap {
-	display: inline-block;
-	max-width: 300px;
+	display: block;
+	max-width: 100%;
 	white-space: normal;
+	word-break: break-word;
 	line-height: 1.3;
 }
 .gl-jrn-pill {
@@ -1885,14 +1904,14 @@ onBeforeUnmount(() => {
 .gl-row-actions {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 2px;
 }
 .gl-icon-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 24px;
-	height: 24px;
+	width: 21px;
+	height: 21px;
 	border: 1px solid var(--border-color);
 	border-radius: 5px;
 	background: var(--card-bg);
@@ -1918,11 +1937,11 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 10px;
+	gap: 12px;
 	background: var(--card-bg);
 	border: 1px solid var(--border-color);
 	border-radius: 8px;
-	padding: 7px 12px;
+	padding: 10px 14px;
 	font-size: 12px;
 }
 .gl-pagination-group,
@@ -1970,31 +1989,57 @@ onBeforeUnmount(() => {
 
 .gl-kpi-pill {
 	display: flex;
-	align-items: center;
-	gap: 6px;
-	padding: 3px 9px;
-	border-radius: 6px;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 2px;
+	min-width: 170px;
+	padding: 8px 16px;
+	border-radius: 8px;
 	border: 1px solid var(--border-color);
+	border-left-width: 4px;
 	background: var(--control-bg);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .gl-kpi-lbl {
 	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
 	color: var(--text-muted);
 }
 .gl-kpi-val {
-	font-weight: 600;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.25;
 	font-variant-numeric: tabular-nums;
 }
 .gl-kpi-debit {
-	border-left: 3px solid var(--green-500, #16a34a);
+	border-left-color: var(--green-600, #16a34a);
+	background: rgba(22, 163, 74, 0.07);
+}
+.gl-kpi-debit .gl-kpi-val {
+	color: var(--green-700, #15803d);
 }
 .gl-kpi-credit {
-	border-left: 3px solid var(--red-500, #dc2626);
+	border-left-color: var(--red-600, #dc2626);
+	background: rgba(220, 38, 38, 0.07);
+}
+.gl-kpi-credit .gl-kpi-val {
+	color: var(--red-700, #b91c1c);
 }
 .gl-kpi-ok {
-	border-left: 3px solid var(--blue-500, #2563eb);
+	border-left-color: var(--blue-600, #2563eb);
+	background: rgba(37, 99, 235, 0.08);
+}
+.gl-kpi-ok .gl-kpi-val {
+	color: var(--blue-700, #1d4ed8);
 }
 .gl-kpi-warn {
-	border-left: 3px solid var(--orange-500, #ea580c);
+	border-left-color: var(--orange-600, #ea580c);
+	background: rgba(234, 88, 12, 0.09);
+}
+.gl-kpi-warn .gl-kpi-val {
+	color: var(--orange-700, #c2410c);
 }
 </style>
