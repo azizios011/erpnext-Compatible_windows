@@ -256,6 +256,11 @@ function run_import(frm) {
 		error() {
 			$spinner.hide();
 			$btn.prop("disabled", false);
+			render_progress_box(frm, {
+				status: "error",
+				pct: 100,
+				message: __("Erreur lors du lancement de l'importation (voir détails ci-dessus ou Error Log)."),
+			});
 		},
 	});
 }

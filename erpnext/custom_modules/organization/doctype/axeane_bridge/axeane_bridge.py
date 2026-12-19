@@ -558,7 +558,7 @@ def run_bridge_import(
 	_check_permissions()
 	token = cstr(jwt_token or "").strip()
 	if not token:
-		cached_token, _ = _read_local_cached_token()
+		cached_token, _cached_info = _read_local_cached_token()
 		token = cached_token
 	if not token:
 		frappe.throw(_("Veuillez fournir un jeton JWT Axeane valide."))
