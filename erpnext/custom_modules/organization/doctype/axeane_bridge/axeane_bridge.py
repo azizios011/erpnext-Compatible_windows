@@ -12,7 +12,7 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -177,7 +177,8 @@ def _fetch_axeane_json(
 		resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
 	else:
 		resp = requests.get(url, headers=headers, timeout=timeout)
-	resp.raise_for_status()
+	if resp.status_code >= 400:
+		frappe.throw(_("Erreur API Axeane ({0}) sur {1}: {2}").format(resp.status_code, url, (resp.text or "")[:300]))
 	if resp.text:
 		return resp.json()
 	return None
@@ -371,16 +372,44 @@ def run_bridge_import(
 			annee = cint(ex.get("annee"))
 			gl_rows: list[dict[str, Any]] = []
 
-			# Paginated GL fetch (read query)
+			tunis_tz = timezone(timedelta(hours=1))
+			yr = annee or datetime.now(tunis_tz).year
+			start_ms = ex.get("dateDebut")
+			end_ms = ex.get("dateFin")
+			if start_ms is None:
+				start_ms = int(datetime(yr, 1, 1, 0, 0, 0, tzinfo=tunis_tz).timestamp() * 1000)
+			if end_ms is None:
+				end_ms = int(datetime(yr, 12, 31, 23, 59, 59, 999000, tzinfo=tunis_tz).timestamp() * 1000)
+
+			# Paginated GL fetch (read query, exact Axeane Grand Livre filter contract)
 			page = 0
 			max_pages = 250
 			while page < max_pages:
 				url = f"{base_url}/grandLivre/getGrandLivreWithPagination?page={page}&size=200&sort=datePiece,asc"
 				payload = {
-					"exerciceId": ex_id,
+					"dateDebut": str(start_ms),
+					"dateFin": str(end_ms),
+					"comptes": ["0"],
+					"startDernierCompte": None,
+					"endDernierCompte": None,
+					"deviseObj": ["TND"],
+					"typeExtractGrandLivre": "GRAND_LIVRE",
+					"mois": {"libelle": "Janvier", "code": "JANVIER", "value": 0},
+					"typePeriode": {"type": "Exercice", "value": "E"},
+					"typeGL": {"code": "GENERALE", "libelle": "Général"},
+					"typeRapportGl": "SIMPLE",
 					"typeGrandLivre": "GENERALE",
 					"typeTier": "TOUT",
-					"order": "datePiece,asc",
+					"journaux": [],
+					"extraitComptes": [],
+					"exerciceId": int(ex_id),
+					"conversion": {
+						"code": "SANS_CONVERSION",
+						"value": "Sans conversion",
+						"isWithConversion": "false",
+					},
+					"searchBarCriteria": {},
+					"conversionDevise": "false",
 				}
 				data = _fetch_axeane_json(url, token, method="POST", payload=payload)
 				rows = data if isinstance(data, list) else (data.get("content") or []) if isinstance(data, dict) else []
