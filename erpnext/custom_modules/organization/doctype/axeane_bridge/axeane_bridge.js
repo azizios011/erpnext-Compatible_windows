@@ -222,6 +222,13 @@ function run_import(frm) {
 	$spinner.show();
 	$btn.prop("disabled", true);
 
+	if (frm._ab_poll_timer) {
+		clearInterval(frm._ab_poll_timer);
+		frm._ab_poll_timer = null;
+	}
+
+	render_progress_box(frm, { status: "queued", pct: 2, message: __("Démarrage de la tâche d'importation...") });
+
 	frappe.call({
 		method: "erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.run_bridge_import",
 		args: {
@@ -231,19 +238,78 @@ function run_import(frm) {
 			exercice_ids: JSON.stringify(selected_ex_ids),
 			options: JSON.stringify(options),
 		},
-		freeze: true,
-		freeze_message: __("Extraction Axeane et intégration ERPNext en cours..."),
 		callback(r) {
-			$spinner.hide();
-			$btn.prop("disabled", false);
-			if (!r || !r.message) return;
-			render_import_results(frm, r.message);
+			const msg = r && r.message;
+			if (!msg) {
+				$spinner.hide();
+				$btn.prop("disabled", false);
+				return;
+			}
+			if (msg.queued && msg.job_id) {
+				start_job_polling(frm, msg.job_id, $spinner, $btn);
+			} else {
+				$spinner.hide();
+				$btn.prop("disabled", false);
+				render_import_results(frm, msg);
+			}
 		},
 		error() {
 			$spinner.hide();
 			$btn.prop("disabled", false);
 		},
 	});
+}
+
+
+function render_progress_box(frm, state) {
+	const $res = $(frm.fields_dict.results_html.wrapper);
+	const pct = Math.max(0, Math.min(100, parseInt(state.pct || 0, 10)));
+	const is_err = state.status === "error";
+	$res.html(`
+		<div style="background:#ffffff; border:1px solid ${is_err ? '#fca5a5' : '#bae6fd'}; border-radius:8px; padding:16px; margin-top:12px;">
+			<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+				<div style="font-weight:700; font-size:13px; color:${is_err ? '#991b1b' : '#0c4a6e'};">
+					${is_err ? '<i class="fa fa-times-circle" style="margin-right:6px;"></i>Échec de l’importation' : '<i class="fa fa-spinner fa-spin" style="margin-right:6px;"></i>Importation en cours (arrière-plan)...'}
+				</div>
+				<span style="font-family:monospace; font-weight:700; font-size:12px; color:#0284c7;">${pct}%</span>
+			</div>
+			<div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-bottom:8px;">
+				<div style="height:100%; width:${pct}%; background:${is_err ? '#ef4444' : '#2490ef'}; transition:width 0.3s ease;"></div>
+			</div>
+			<div style="font-size:12px; color:#475569;">${frappe.utils.escape_html(state.message || "")}</div>
+			${is_err && state.error ? `<pre style="margin-top:10px; background:#fef2f2; border:1px solid #fecaca; padding:10px; border-radius:6px; font-size:11px; color:#991b1b; white-space:pre-wrap;">${frappe.utils.escape_html(state.error)}</pre>` : ""}
+		</div>
+	`);
+}
+
+function start_job_polling(frm, job_id, $spinner, $btn) {
+	const poll = () => {
+		frappe.call({
+			method: "erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.get_import_job_status",
+			args: { job_id },
+			callback(r) {
+				const state = r && r.message;
+				if (!state) return;
+				if (state.status === "done" && state.result) {
+					clearInterval(frm._ab_poll_timer);
+					frm._ab_poll_timer = null;
+					$spinner.hide();
+					$btn.prop("disabled", false);
+					render_import_results(frm, state.result);
+				} else if (state.status === "error" || state.status === "unknown") {
+					clearInterval(frm._ab_poll_timer);
+					frm._ab_poll_timer = null;
+					$spinner.hide();
+					$btn.prop("disabled", false);
+					render_progress_box(frm, state);
+				} else {
+					render_progress_box(frm, state);
+				}
+			},
+		});
+	};
+	poll();
+	frm._ab_poll_timer = setInterval(poll, 1500);
 }
 
 function render_import_results(frm, res) {
