@@ -155,32 +155,60 @@ def _read_local_cached_token() -> tuple[str, dict[str, Any]]:
 	return token, info
 
 
+def _make_axeane_session(token: str) -> requests.Session:
+	sess = requests.Session()
+	sess.headers.update(
+		{
+			"Authorization": f"Bearer {token}",
+			"Accept": "application/json, text/plain, */*",
+			"Content-Type": "application/json;charset=UTF-8",
+			"Origin": "https://kompta.axeane.com",
+			"Referer": "https://kompta.axeane.com/",
+			"X-DOMAIN-NAME": "https://kompta.axeane.com/",
+			"X-CLIENT-HOST": "kompta.axeane.com",
+			"X-Timezone": "Africa/Tunis",
+			"User-Agent": "axeane-erpnext-bridge/1.0",
+		}
+	)
+	return sess
+
+
 def _fetch_axeane_json(
 	url: str,
 	token: str,
 	method: str = "GET",
 	payload: Any = None,
-	timeout: float = 35.0,
+	timeout: float = 45.0,
+	session: requests.Session | None = None,
+	max_retries: int = 4,
 ) -> Any:
-	headers = {
-		"Authorization": f"Bearer {token}",
-		"Accept": "application/json, text/plain, */*",
-		"Content-Type": "application/json;charset=UTF-8",
-		"Origin": "https://kompta.axeane.com",
-		"Referer": "https://kompta.axeane.com/",
-		"X-DOMAIN-NAME": "https://kompta.axeane.com/",
-		"X-CLIENT-HOST": "kompta.axeane.com",
-		"X-Timezone": "Africa/Tunis",
-		"User-Agent": "axeane-erpnext-bridge/1.0",
-	}
-	if method.upper() == "POST":
-		resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
-	else:
-		resp = requests.get(url, headers=headers, timeout=timeout)
-	if resp.status_code >= 400:
-		frappe.throw(_("Erreur API Axeane ({0}) sur {1}: {2}").format(resp.status_code, url, (resp.text or "")[:300]))
-	if resp.text:
-		return resp.json()
+	sess = session or _make_axeane_session(token)
+	backoffs = (6, 12, 22, 35)
+	last_resp = None
+	for attempt in range(max_retries + 1):
+		if method.upper() == "POST":
+			resp = sess.post(url, json=payload, timeout=timeout)
+		else:
+			resp = sess.get(url, timeout=timeout)
+		last_resp = resp
+		if resp.status_code in (429, 502, 503, 504) and attempt < max_retries:
+			retry_after = resp.headers.get("Retry-After")
+			wait_s = backoffs[min(attempt, len(backoffs) - 1)]
+			if retry_after and retry_after.strip().isdigit():
+				wait_s = max(wait_s, min(60, int(retry_after.strip())))
+			time.sleep(wait_s)
+			continue
+		break
+
+	assert last_resp is not None
+	if last_resp.status_code >= 400:
+		frappe.throw(
+			_("Erreur API Axeane ({0}) sur {1}: {2}").format(
+				last_resp.status_code, url, (last_resp.text or "")[:300]
+			)
+		)
+	if last_resp.text:
+		return last_resp.json()
 	return None
 
 
@@ -338,25 +366,27 @@ def run_bridge_import(
 	elif isinstance(exercice_ids, list):
 		selected_ex_ids = [cint(x) for x in exercice_ids if cint(x)]
 
+	axeane_sess = _make_axeane_session(token)
+
 	# ── Fetch raw Axeane records via read-only queries ────────────────────────
 	# 1. Company details
-	raw_company = _fetch_axeane_json(f"{base_url}/entreprise/getById/{eid}", token, method="GET") or {}
+	raw_company = _fetch_axeane_json(f"{base_url}/entreprise/getById/{eid}", token, method="GET", session=axeane_sess) or {}
 
 	# 2. Exercices
-	raw_exercices = _fetch_axeane_json(f"{base_url}/exercice/navigation/{eid}", token, method="GET") or []
+	raw_exercices = _fetch_axeane_json(f"{base_url}/exercice/navigation/{eid}", token, method="GET", session=axeane_sess) or []
 
 	# 3. Journals
 	raw_journals = []
 	if do_journals or do_transactions:
-		raw_journals = _fetch_axeane_json(f"{base_url}/configJournaux/list/entrepriseJournaux/{eid}", token, method="GET") or []
+		raw_journals = _fetch_axeane_json(f"{base_url}/configJournaux/list/entrepriseJournaux/{eid}", token, method="GET", session=axeane_sess) or []
 
 	# 4. Chart of accounts
 	raw_accounts = []
 	if do_coa or do_tiers or do_transactions:
-		raw_accounts = _fetch_axeane_json(f"{base_url}/configComptesComptable/list/comptesWithAllInfo/{eid}", token, method="GET") or []
+		raw_accounts = _fetch_axeane_json(f"{base_url}/configComptesComptable/list/comptesWithAllInfo/{eid}", token, method="GET", session=axeane_sess) or []
 
 	# 5. Treasury Operations
-	raw_treso = _fetch_axeane_json(f"{base_url}/configFluxTresorerie/tresorerieOperationsByEntreprise/{eid}", token, method="GET") or []
+	raw_treso = _fetch_axeane_json(f"{base_url}/configFluxTresorerie/tresorerieOperationsByEntreprise/{eid}", token, method="GET", session=axeane_sess) or []
 
 	# 6. Grand Livre for selected exercices
 	filtered_exercices = []
@@ -383,9 +413,12 @@ def run_bridge_import(
 
 			# Paginated GL fetch (read query, exact Axeane Grand Livre filter contract)
 			page = 0
+			page_size = 500
 			max_pages = 250
 			while page < max_pages:
-				url = f"{base_url}/grandLivre/getGrandLivreWithPagination?page={page}&size=200&sort=datePiece,asc"
+				if page > 0:
+					time.sleep(0.35)
+				url = f"{base_url}/grandLivre/getGrandLivreWithPagination?page={page}&size={page_size}&sort=datePiece,asc"
 				payload = {
 					"dateDebut": str(start_ms),
 					"dateFin": str(end_ms),
@@ -411,14 +444,18 @@ def run_bridge_import(
 					"searchBarCriteria": {},
 					"conversionDevise": "false",
 				}
-				data = _fetch_axeane_json(url, token, method="POST", payload=payload)
+				data = _fetch_axeane_json(url, token, method="POST", payload=payload, session=axeane_sess)
 				rows = data if isinstance(data, list) else (data.get("content") or []) if isinstance(data, dict) else []
 				for r in rows:
 					if isinstance(r, dict):
 						gl_rows.append(r)
-				if isinstance(data, dict) and (data.get("last") is True or page + 1 >= cint(data.get("totalPages", 1))):
+				if not rows:
 					break
-				if not rows or len(rows) < 200:
+				if isinstance(data, dict):
+					total_pages = data.get("totalPages")
+					if data.get("last") is True or (total_pages is not None and page + 1 >= cint(total_pages)):
+						break
+				elif len(rows) < page_size:
 					break
 				page += 1
 
@@ -444,6 +481,12 @@ def run_bridge_import(
 		"dm_rubriques": [],
 		"exercice_data": exercice_data,
 	}
+
+	# Reconnect MariaDB if long Axeane HTTP fetches exceeded wait_timeout
+	try:
+		frappe.db.sql("SELECT 1")
+	except Exception:
+		frappe.db.connect()
 
 	# Run the server-side sync & materialization engine
 	result = sync_axeane_bundle(

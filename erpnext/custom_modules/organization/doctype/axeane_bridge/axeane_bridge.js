@@ -137,17 +137,27 @@ function render_companies_discovery(frm, res) {
 				<div class="exercices-row" id="ex_container_${c.entreprise_id}" style="margin-top:8px; margin-left:22px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
 		`;
 
+		let checked_one = false;
 		(c.exercices || []).forEach((ex) => {
 			const ex_label = ex.annee || ex.libelle;
 			const is_open = !ex.closed;
+			const default_checked = is_open && !checked_one;
+			if (default_checked) checked_one = true;
 			html += `
 				<label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; background:${is_open ? "#eff6ff" : "#f1f5f9"}; border:1px solid ${is_open ? "#bfdbfe" : "#cbd5e1"}; padding:3px 8px; border-radius:4px; margin:0; cursor:pointer;">
-					<input type="checkbox" class="ex-check-${c.entreprise_id}" value="${ex.exercice_id}" ${is_open ? "checked" : ""}>
+					<input type="checkbox" class="ex-check-${c.entreprise_id}" value="${ex.exercice_id}" ${default_checked ? "checked" : ""}>
 					<strong>${ex_label}</strong>
 					<span style="color:${is_open ? "#2563eb" : "#64748b"}; font-size:10px;">(${is_open ? "Ouvert" : "Clôturé"})</span>
 				</label>
 			`;
 		});
+		if ((c.exercices || []).length > 1) {
+			html += `
+				<button type="button" class="btn btn-xs btn-default btn-toggle-ex" data-eid="${c.entreprise_id}" style="font-size:10px; padding:2px 6px;">
+					Tout cocher / décocher
+				</button>
+			`;
+		}
 
 		if (!c.exercices?.length) {
 			html += `<span style="font-size:11px; color:#94a3b8;">Aucun exercice configuré</span>`;
@@ -161,6 +171,12 @@ function render_companies_discovery(frm, res) {
 
 	html += `</div>`;
 	$discovery.html(html);
+	$discovery.find(".btn-toggle-ex").on("click", function () {
+		const eid = $(this).data("eid");
+		const boxes = $discovery.find(`.ex-check-${eid}`);
+		const any_unchecked = boxes.toArray().some((b) => !b.checked);
+		boxes.prop("checked", any_unchecked);
+	});
 }
 
 function run_import(frm) {
