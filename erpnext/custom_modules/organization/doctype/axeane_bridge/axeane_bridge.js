@@ -1,0 +1,317 @@
+// Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
+// For license information, please see license.txt
+
+frappe.ui.form.on("Axeane Bridge", {
+	refresh(frm) {
+		frm.disable_save();
+		frm.page.set_title(__("Pont Axeane Kompta → ERPNext"));
+
+		render_routing_rules(frm);
+		render_actions_bar(frm);
+
+		if (!frm._ab_initialized) {
+			frm._ab_initialized = true;
+			inspect_token(frm);
+		}
+	},
+});
+
+function render_routing_rules(frm) {
+	const $info = $(frm.fields_dict.transaction_routing_info.wrapper);
+	$info.html(`
+		<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 14px; font-size:12px; color:#334155; margin-top:8px;">
+			<div style="font-weight:700; margin-bottom:6px; color:#1e293b;">Règles d'affectation automatique dans les modules :</div>
+			<ul style="margin:0; padding-left:18px; line-height:1.6;">
+				<li><strong>Compte 401* (Fournisseur)</strong> → Matérialisé dans <code>Payable Transaction</code> (Journal AC)</li>
+				<li><strong>Compte 411* (Client)</strong> → Matérialisé dans <code>Receivable Transaction</code> (Journal VT)</li>
+				<li><strong>Comptes 5* / OD</strong> → Matérialisé dans <code>Treasury Transaction</code> (Journaux BQ / OD)</li>
+				<li><strong>Comptes auxiliaires détectés</strong> → Crée automatiquement la fiche <code>Client</code> pour chaque <code>411xxx</code> et <code>Fournisseur</code> pour chaque <code>401xxx</code></li>
+			</ul>
+		</div>
+	`);
+}
+
+function render_actions_bar(frm) {
+	const $actions = $(frm.fields_dict.actions_html.wrapper);
+	$actions.html(`
+		<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0;">
+			<button type="button" class="btn btn-default btn-sm" id="btn-inspect-jwt" style="font-weight:600;">
+				<i class="fa fa-search" style="margin-right:6px;"></i>1. Analyser le JWT
+			</button>
+			<button type="button" class="btn btn-primary btn-sm" id="btn-run-bridge-import" style="font-weight:700; background:#2490ef; border-color:#2490ef;">
+				<i class="fa fa-cloud-download" style="margin-right:6px;"></i>2. Lancer l'importation vers ERPNext
+			</button>
+			<span id="bridge-spinner" style="display:none; font-size:12px; color:#64748b;">
+				<i class="fa fa-spinner fa-spin" style="margin-right:6px;"></i>Importation et matérialisation en cours...
+			</span>
+		</div>
+	`);
+
+	$actions.find("#btn-inspect-jwt").on("click", () => inspect_token(frm));
+	$actions.find("#btn-run-bridge-import").on("click", () => run_import(frm));
+}
+
+function inspect_token(frm) {
+	const jwt_token = (frm.doc.jwt_token || "").trim();
+	const base_url = (frm.doc.base_url || "").trim();
+
+	frappe.call({
+		method: "erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.get_cached_or_inspect_token",
+		args: { jwt_token, base_url },
+		freeze: true,
+		freeze_message: __("Analyse du jeton Axeane..."),
+		callback(r) {
+			if (!r || !r.message) return;
+			const res = r.message;
+
+			// If token was auto-discovered from local secrets, populate it in the field
+			if (res.token && !frm.doc.jwt_token) {
+				frm.set_value("jwt_token", res.token);
+			}
+
+			render_token_status(frm, res);
+			render_companies_discovery(frm, res);
+		},
+	});
+}
+
+function render_token_status(frm, res) {
+	const $status = $(frm.fields_dict.token_status_html.wrapper);
+	if (!res.has_token) {
+		$status.html(`
+			<div style="padding:10px; border-radius:6px; background:#fff1f2; border:1px solid #fecdd3; color:#9f1239; font-size:12px;">
+				<i class="fa fa-exclamation-circle" style="margin-right:6px;"></i>${res.message || __("Aucun jeton JWT détecté. Collez votre token.")}
+			</div>
+		`);
+		return;
+	}
+
+	const badge_bg = res.valid ? "#ecfdf5" : "#fff1f2";
+	const badge_border = res.valid ? "#a7f3d0" : "#fecdd3";
+	const badge_color = res.valid ? "#065f46" : "#9f1239";
+	const icon = res.valid ? "fa-check-circle" : "fa-times-circle";
+
+	$status.html(`
+		<div style="padding:10px 14px; border-radius:6px; background:${badge_bg}; border:1px solid ${badge_border}; color:${badge_color}; font-size:12px;">
+			<div style="font-weight:700; display:flex; align-items:center; gap:6px;">
+				<i class="fa ${icon}"></i> Jeton Axeane : ${res.expires_in}
+			</div>
+			<div style="margin-top:4px; font-size:11px; color:#475569;">
+				Utilisateur : <strong>${res.user || "Inconnu"}</strong> (Acteur ID : ${res.acteur_id || "N/A"}) · Rôles : ${res.roles?.length || 0}
+			</div>
+		</div>
+	`);
+}
+
+function render_companies_discovery(frm, res) {
+	const $discovery = $(frm.fields_dict.discovery_html.wrapper);
+	const companies = res.companies || [];
+
+	if (!companies.length) {
+		$discovery.html(`
+			<div style="padding:14px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; font-size:12px; color:#64748b; text-align:center;">
+				${__("Aucune entreprise découverte avec ce token. Vérifiez la validité du JWT.")}
+			</div>
+		`);
+		return;
+	}
+
+	let html = `
+		<div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
+			<div style="font-size:12px; font-weight:600; color:#334155;">
+				Choisissez l'Entreprise à importer et ses Exercices :
+			</div>
+	`;
+
+	companies.forEach((c, idx) => {
+		const is_first = idx === 0;
+		html += `
+			<div class="company-card" style="border:1px solid #cbd5e1; border-radius:6px; padding:12px; background:#ffffff; transition:all 0.15s ease;">
+				<div style="display:flex; align-items:baseline; gap:8px;">
+					<input type="radio" name="selected_axeane_company" id="comp_${c.entreprise_id}" value="${c.entreprise_id}" ${is_first ? "checked" : ""}>
+					<label for="comp_${c.entreprise_id}" style="font-weight:700; font-size:13px; color:#1e293b; cursor:pointer; margin:0;">
+						[${c.code}] ${c.raison_sociale || c.code}
+					</label>
+					<span style="font-size:11px; color:#64748b;">(ID: ${c.entreprise_id}${c.mat_fiscal ? ` · MF: ${c.mat_fiscal}` : ""})</span>
+				</div>
+				<div class="exercices-row" id="ex_container_${c.entreprise_id}" style="margin-top:8px; margin-left:22px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+		`;
+
+		(c.exercices || []).forEach((ex) => {
+			const ex_label = ex.annee || ex.libelle;
+			const is_open = !ex.closed;
+			html += `
+				<label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; background:${is_open ? "#eff6ff" : "#f1f5f9"}; border:1px solid ${is_open ? "#bfdbfe" : "#cbd5e1"}; padding:3px 8px; border-radius:4px; margin:0; cursor:pointer;">
+					<input type="checkbox" class="ex-check-${c.entreprise_id}" value="${ex.exercice_id}" ${is_open ? "checked" : ""}>
+					<strong>${ex_label}</strong>
+					<span style="color:${is_open ? "#2563eb" : "#64748b"}; font-size:10px;">(${is_open ? "Ouvert" : "Clôturé"})</span>
+				</label>
+			`;
+		});
+
+		if (!c.exercices?.length) {
+			html += `<span style="font-size:11px; color:#94a3b8;">Aucun exercice configuré</span>`;
+		}
+
+		html += `
+				</div>
+			</div>
+		`;
+	});
+
+	html += `</div>`;
+	$discovery.html(html);
+}
+
+function run_import(frm) {
+	const jwt_token = (frm.doc.jwt_token || "").trim();
+	const base_url = (frm.doc.base_url || "").trim();
+
+	const selected_company_el = document.querySelector('input[name="selected_axeane_company"]:checked');
+	if (!selected_company_el) {
+		frappe.msgprint({
+			title: __("Sélection requise"),
+			message: __("Veuillez sélectionner une entreprise à importer."),
+			indicator: "orange",
+		});
+		return;
+	}
+
+	const entreprise_id = parseInt(selected_company_el.value, 10);
+	const ex_boxes = document.querySelectorAll(`.ex-check-${entreprise_id}:checked`);
+	const selected_ex_ids = Array.from(ex_boxes).map((cb) => parseInt(cb.value, 10));
+
+	if (!selected_ex_ids.length && frm.doc.import_transactions) {
+		frappe.msgprint({
+			title: __("Exercice requis"),
+			message: __("Veuillez cocher au moins un exercice pour importer les transactions."),
+			indicator: "orange",
+		});
+		return;
+	}
+
+	const options = {
+		import_master_data: frm.doc.import_master_data ? 1 : 0,
+		import_exercices: frm.doc.import_exercices ? 1 : 0,
+		import_chart_of_accounts: frm.doc.import_chart_of_accounts ? 1 : 0,
+		create_clients_suppliers: frm.doc.create_clients_suppliers ? 1 : 0,
+		import_journals: frm.doc.import_journals ? 1 : 0,
+		import_transactions: frm.doc.import_transactions ? 1 : 0,
+		replace_existing_ledger: frm.doc.replace_existing_ledger ? 1 : 0,
+		dry_run: frm.doc.dry_run ? 1 : 0,
+	};
+
+	const $spinner = $("#bridge-spinner");
+	const $btn = $("#btn-run-bridge-import");
+	$spinner.show();
+	$btn.prop("disabled", true);
+
+	frappe.call({
+		method: "erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.run_bridge_import",
+		args: {
+			jwt_token,
+			base_url,
+			entreprise_id,
+			exercice_ids: JSON.stringify(selected_ex_ids),
+			options: JSON.stringify(options),
+		},
+		freeze: true,
+		freeze_message: __("Extraction Axeane et intégration ERPNext en cours..."),
+		callback(r) {
+			$spinner.hide();
+			$btn.prop("disabled", false);
+			if (!r || !r.message) return;
+			render_import_results(frm, r.message);
+		},
+		error() {
+			$spinner.hide();
+			$btn.prop("disabled", false);
+		},
+	});
+}
+
+function render_import_results(frm, res) {
+	const $res = $(frm.fields_dict.results_html.wrapper);
+	const is_dry = Boolean(res.dry_run);
+
+	let mat_vt = 0;
+	let mat_ac = 0;
+	let mat_bq = 0;
+	let total_gl_rows = 0;
+
+	(res.ledger || []).forEach((item) => {
+		total_gl_rows += item.rows_inserted || 0;
+		const created = item.materialized?.created || {};
+		mat_ac += created["Payable Transaction"] || 0;
+		mat_vt += created["Receivable Transaction"] || 0;
+		mat_bq += created["Treasury Transaction"] || 0;
+	});
+
+	let html = `
+		<div style="background:#ffffff; border:1px solid ${is_dry ? '#f59e0b' : '#10b981'}; border-radius:8px; padding:16px; margin-top:12px; box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+			<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding-bottom:10px; margin-bottom:12px;">
+				<h4 style="margin:0; font-weight:700; color:#1e293b;">
+					${is_dry ? "Rapport de Simulation (Dry Run)" : "Importation Réussie"} : Entreprise ${res.entreprise}
+				</h4>
+				<span class="badge" style="background:${is_dry ? '#fef3c7' : '#dcfce7'}; color:${is_dry ? '#b45309' : '#15803d'}; font-size:12px; padding:4px 8px;">
+					${is_dry ? "SIMULATION" : "SUCCÈS"}
+				</span>
+			</div>
+
+			<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:16px;">
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Plan Comptable</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.accounts_inserted || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">comptes</span></div>
+				</div>
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Clients (411xxx)</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.clients_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
+				</div>
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Fournisseurs (401xxx)</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.fournisseurs_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
+				</div>
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Journaux & Exercices</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.journals_created || 0} Jrn · ${res.exercices || 0} Ex</div>
+				</div>
+			</div>
+
+			<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px;">
+				<div style="font-weight:700; font-size:13px; color:#1e293b; margin-bottom:8px;">
+					Transactions Affectées dans les Modules (${total_gl_rows} lignes GL) :
+				</div>
+				<div style="display:flex; flex-wrap:wrap; gap:16px;">
+					<a href="/app/payable" target="_blank" style="text-decoration:none;">
+						<span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #cbd5e1; padding:6px 12px; border-radius:4px; font-size:12px; color:#1e293b; font-weight:600;">
+							<span style="color:#2563eb;">●</span> Payable Transactions : <strong>${mat_ac}</strong> <i class="fa fa-external-link" style="font-size:10px; color:#94a3b8;"></i>
+						</span>
+					</a>
+					<a href="/app/receivable" target="_blank" style="text-decoration:none;">
+						<span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #cbd5e1; padding:6px 12px; border-radius:4px; font-size:12px; color:#1e293b; font-weight:600;">
+							<span style="color:#16a34a;">●</span> Receivable Transactions : <strong>${mat_vt}</strong> <i class="fa fa-external-link" style="font-size:10px; color:#94a3b8;"></i>
+						</span>
+					</a>
+					<a href="/app/treasury-transaction" target="_blank" style="text-decoration:none;">
+						<span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #cbd5e1; padding:6px 12px; border-radius:4px; font-size:12px; color:#1e293b; font-weight:600;">
+							<span style="color:#d97706;">●</span> Treasury Transactions : <strong>${mat_bq}</strong> <i class="fa fa-external-link" style="font-size:10px; color:#94a3b8;"></i>
+						</span>
+					</a>
+				</div>
+			</div>
+	`;
+
+	if (res.warnings?.length) {
+		html += `
+			<div style="margin-top:12px; padding:10px 12px; background:#fffbeb; border:1px solid #fef3c7; border-radius:6px; font-size:11px; color:#92400e;">
+				<strong>Avertissements :</strong>
+				<ul style="margin:4px 0 0 16px; padding:0;">
+					${res.warnings.map((w) => `<li>${w}</li>`).join("")}
+				</ul>
+			</div>
+		`;
+	}
+
+	html += `</div>`;
+	$res.html(html);
+}
