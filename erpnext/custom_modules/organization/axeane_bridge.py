@@ -52,6 +52,13 @@ from erpnext.custom_modules.reports.imported_entries import (
 	delete_imported_entries,
 	flagged_linked_rows,
 )
+from erpnext.custom_modules.reports.imported_entries_logic import (
+	PAYABLE_DOCTYPE,
+	RECEIVABLE_DOCTYPE,
+	TREASURY_DOCTYPE,
+	classify_group,
+	group_imported_rows,
+)
 
 LEDGER_DOCTYPE = "Ecriture Comptable"
 ALLOWED_ROLES = ("Accounts Manager", "System Manager")
@@ -203,12 +210,19 @@ def _ensure_convention(raw_val: Any) -> str:
 	return doc.name
 
 
-def _sync_entreprise(company_payload: dict[str, Any], warnings: list[str], dry_run: bool) -> tuple[str, str]:
+def _sync_entreprise(
+	company_payload: dict[str, Any],
+	warnings: list[str],
+	dry_run: bool,
+	sync_master: bool = True,
+) -> tuple[str, str]:
 	raw_code = cstr(company_payload.get("code") or "").strip().upper()
 	if not raw_code:
 		frappe.throw(_("Le bundle Axeane ne contient pas de code Entreprise."))
 
 	exists = bool(frappe.db.exists("Entreprise", raw_code))
+	if exists and not sync_master:
+		return raw_code, "kept"
 	mf_raw = re.sub(r"[\s/-]+", "", cstr(company_payload.get("matricule_fiscal") or "")).upper()
 	if not MATRICULE_FISCAL_PATTERN.match(mf_raw):
 		warnings.append(
@@ -507,55 +521,72 @@ def _sync_tiers(
 	accounts_raw: list[dict[str, Any]],
 	account_by_number: dict[str, str],
 	dry_run: bool,
+	sync_tiers: bool = True,
 ) -> dict[str, int]:
 	counts = {"clients": 0, "fournisseurs": 0}
-	if dry_run:
+	if not sync_tiers:
 		return counts
 
+	meta_by_code: dict[str, dict[str, str]] = {}
 	for acc in accounts_raw or []:
-		code = re.sub(r"\s+", "", cstr(acc.get("dernierCompte") or ""))
-		if not code or len(code) <= 3:
+		code = re.sub(r"\s+", "", cstr(acc.get("dernierCompte") or acc.get("account_number") or ""))
+		if code:
+			meta_by_code[code] = {
+				"label": cstr(acc.get("libelle") or acc.get("dernierCompteLibelle") or code).strip()[:140],
+				"tax_id": cstr(acc.get("matriculeFiscale") or "").strip()[:140],
+			}
+
+	all_codes = sorted(account_by_number.keys())
+	for code in all_codes:
+		if len(code) <= 3 or not code.startswith(("411", "401")):
 			continue
-		coa_name = account_by_number.get(code)
-		if not coa_name:
-			continue
-		coa_meta = frappe.db.get_value(
-			"Chart of Account", coa_name, ["is_group", "is_standard"], as_dict=True
-		)
-		if not coa_meta or cint(coa_meta.is_group) or cint(coa_meta.is_standard):
+		if any(other != code and other.startswith(code) for other in all_codes):
 			continue
 
-		label = cstr(acc.get("libelle") or acc.get("dernierCompteLibelle") or code).strip()[:140]
-		tax_id = cstr(acc.get("matriculeFiscale") or "").strip()[:140]
+		coa_name = account_by_number[code]
+		if not dry_run:
+			coa_meta = frappe.db.get_value(
+				"Chart of Account", coa_name, ["account_name", "is_group", "is_standard"], as_dict=True
+			)
+			if not coa_meta or cint(coa_meta.is_group) or cint(coa_meta.is_standard):
+				continue
+			default_label = coa_meta.account_name or code
+		else:
+			default_label = code
+
+		info = meta_by_code.get(code) or {}
+		label = (info.get("label") or default_label).strip()[:140] or code
+		tax_id = info.get("tax_id") or ""
 
 		if code.startswith("411"):
 			if not frappe.db.exists("Client", {"account": coa_name}):
-				# Ensure unique client_name
-				cname = label
-				if frappe.db.exists("Client", {"client_name": cname}):
-					cname = f"{label[:120]} ({code})"
-				frappe.get_doc(
-					{
-						"doctype": "Client",
-						"account": coa_name,
-						"client_name": cname,
-						"tax_id": tax_id,
-					}
-				).insert(ignore_permissions=True)
+				if not dry_run:
+					cname = label
+					if frappe.db.exists("Client", {"client_name": cname}):
+						cname = f"{label[:120]} ({code})"
+					frappe.get_doc(
+						{
+							"doctype": "Client",
+							"account": coa_name,
+							"client_name": cname,
+							"tax_id": tax_id,
+						}
+					).insert(ignore_permissions=True)
 				counts["clients"] += 1
 		elif code.startswith("401"):
 			if not frappe.db.exists("Fournisseur", {"account": coa_name}):
-				fname = label
-				if frappe.db.exists("Fournisseur", {"fournisseur_name": fname}):
-					fname = f"{label[:120]} ({code})"
-				frappe.get_doc(
-					{
-						"doctype": "Fournisseur",
-						"account": coa_name,
-						"fournisseur_name": fname,
-						"tax_id": tax_id,
-					}
-				).insert(ignore_permissions=True)
+				if not dry_run:
+					fname = label
+					if frappe.db.exists("Fournisseur", {"fournisseur_name": fname}):
+						fname = f"{label[:120]} ({code})"
+					frappe.get_doc(
+						{
+							"doctype": "Fournisseur",
+							"account": coa_name,
+							"fournisseur_name": fname,
+							"tax_id": tax_id,
+						}
+					).insert(ignore_permissions=True)
 				counts["fournisseurs"] += 1
 
 	return counts
@@ -970,7 +1001,23 @@ def _sync_exercice_ledger(
 		warnings.append(f"Exercice {annee}: {skipped} ligne(s) GL ignorée(s) (compte ou date manquant).")
 
 	if dry_run:
-		return {"rows_inserted": len(values), "materialized": {"dry_run": 1, "rows_total": len(values)}}
+		preview_rows = []
+		for index, row in enumerate(gl_rows, start=1):
+			acc_code = re.sub(r"\s+", "", cstr(row.get("dernierCompte") or row.get("compte") or ""))
+			if acc_code not in account_by_number:
+				continue
+			p_date_str = _to_iso_date(row.get("datePiece") or row.get("dateOperation") or row.get("date"))
+			if not p_date_str:
+				continue
+			j = cstr(row.get("journalCode") or row.get("journal") or "OD").strip()
+			m = cstr(row.get("numMvt") or row.get("mvt") or f"{j}-{p_date_str[:4]}-{index:05d}").strip()
+			preview_rows.append({"journal": j, "mvt": m, "account_number": acc_code})
+		j_types = {j.journal_code: j.journal_type for j in frappe.get_all("Journal", fields=["journal_code", "journal_type"])}
+		created_preview = {PAYABLE_DOCTYPE: 0, RECEIVABLE_DOCTYPE: 0, TREASURY_DOCTYPE: 0}
+		for (j, _m), grp in group_imported_rows(preview_rows).items():
+			dt = classify_group(j_types.get(j, ""), grp)
+			created_preview[dt] = created_preview.get(dt, 0) + 1
+		return {"rows_inserted": len(values), "materialized": {"dry_run": 1, "rows_total": len(values), "created": created_preview}}
 
 	if values:
 		frappe.db.bulk_insert(LEDGER_DOCTYPE, fields=fields, values=values, chunk_size=1000)
@@ -996,6 +1043,8 @@ def sync_axeane_bundle(
 	replace_ledger: int = 1,
 	materialize: int = 1,
 	dry_run: int = 0,
+	sync_master: int = 1,
+	sync_tiers: int = 1,
 ) -> dict[str, Any]:
 	"""Idempotently import a complete Axeane company bundle into ERPNext."""
 	_check_permissions()
@@ -1009,7 +1058,7 @@ def sync_axeane_bundle(
 	warnings: list[str] = []
 
 	company_payload = data.get("company") or {}
-	entreprise, ent_action = _sync_entreprise(company_payload, warnings, dry)
+	entreprise, ent_action = _sync_entreprise(company_payload, warnings, dry, sync_master=bool(cint(sync_master)))
 
 	exercices_raw = data.get("exercices") or []
 	ex_map, to_close = _sync_exercices(entreprise, exercices_raw, dry)
@@ -1043,7 +1092,7 @@ def sync_axeane_bundle(
 			if to_close:
 				frappe.defaults.set_user_default(EXERCICE_DEFAULT, to_close[0][0])
 
-		tiers_counts = _sync_tiers(entreprise, accounts_raw, account_by_number, dry)
+		tiers_counts = _sync_tiers(entreprise, accounts_raw, account_by_number, dry, sync_tiers=bool(cint(sync_tiers)))
 		journals_created = _sync_journals(data.get("journals") or [], extra_journals, dry)
 		treso_lookup, treso_created = _sync_treasury_ops(entreprise, data.get("treasury_ops") or [], dry)
 		dm_stats = _sync_dm_config(

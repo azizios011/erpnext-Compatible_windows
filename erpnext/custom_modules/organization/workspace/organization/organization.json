@@ -142,6 +142,17 @@
    "indent": 0,
    "collapsible": 1,
    "keep_closed": 0
+  },
+  {
+   "type": "Link",
+   "label": "Axeane Bridge (JWT)",
+   "link_type": "DocType",
+   "link_to": "Axeane Bridge",
+   "icon": "download",
+   "child": 1,
+   "indent": 0,
+   "collapsible": 1,
+   "keep_closed": 0
   }
  ],
  "title": "Organization"

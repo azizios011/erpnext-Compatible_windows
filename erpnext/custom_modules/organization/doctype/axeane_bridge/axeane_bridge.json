@@ -1,0 +1,175 @@
+{
+ "actions": [],
+ "creation": "2026-12-18 18:00:00.000000",
+ "default_view": "List",
+ "doctype": "DocType",
+ "document_type": "Other",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_jwt",
+  "jwt_token",
+  "base_url",
+  "col_break_jwt",
+  "token_status_html",
+  "section_discovery",
+  "discovery_html",
+  "section_options",
+  "import_master_data",
+  "import_exercices",
+  "import_chart_of_accounts",
+  "create_clients_suppliers",
+  "import_journals",
+  "col_break_options",
+  "import_transactions",
+  "replace_existing_ledger",
+  "dry_run",
+  "transaction_routing_info",
+  "section_actions",
+  "actions_html",
+  "section_results",
+  "results_html"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_jwt",
+   "fieldtype": "Section Break",
+   "label": "Jeton d'authentification Axeane (JWT)"
+  },
+  {
+   "description": "Collez votre token JWT Axeane. Si le pont local token_bridge est actif, le dernier jeton capturé est proposé automatiquement.",
+   "fieldname": "jwt_token",
+   "fieldtype": "Small Text",
+   "label": "Token JWT Axeane"
+  },
+  {
+   "default": "https://axeaneapi.ch/service",
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "URL de l'API Axeane"
+  },
+  {
+   "fieldname": "col_break_jwt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "token_status_html",
+   "fieldtype": "HTML",
+   "label": "Statut du Jeton"
+  },
+  {
+   "fieldname": "section_discovery",
+   "fieldtype": "Section Break",
+   "label": "Contenu du JWT & Entreprises Découvertes"
+  },
+  {
+   "fieldname": "discovery_html",
+   "fieldtype": "HTML",
+   "label": "Entreprises et Exercices Détectés"
+  },
+  {
+   "fieldname": "section_options",
+   "fieldtype": "Section Break",
+   "label": "Périmètre d'importation (Filtres Stricts)"
+  },
+  {
+   "default": "1",
+   "description": "Crée/met à jour l'Entreprise avec son matricule fiscal, adresse, activité, forme juridique et convention collective.",
+   "fieldname": "import_master_data",
+   "fieldtype": "Check",
+   "label": "1. Master Data (Entreprise & Paramètres légaux)"
+  },
+  {
+   "default": "1",
+   "description": "Crée les exercices fiscaux (dates début/fin) nécessaires pour loger les écritures.",
+   "fieldname": "import_exercices",
+   "fieldtype": "Check",
+   "label": "2. Exercices Comptables"
+  },
+  {
+   "default": "1",
+   "description": "Crée l'arborescence complète du Plan Comptable (classes 1 à 7, regroupements, et comptes de détail).",
+   "fieldname": "import_chart_of_accounts",
+   "fieldtype": "Check",
+   "label": "3. Plan Comptable (Chart of Accounts)"
+  },
+  {
+   "default": "1",
+   "description": "Génère un enregistrement Client pour chaque compte auxiliaire 411xxx et un Fournisseur pour chaque compte 401xxx.",
+   "fieldname": "create_clients_suppliers",
+   "fieldtype": "Check",
+   "label": "4. Créer Clients (411xxx) et Fournisseurs (401xxx) depuis le Plan Comptable"
+  },
+  {
+   "default": "1",
+   "description": "Crée les codes journaux (AC, VT, BQ, OD, RS...) nécessaires pour classifier les écritures.",
+   "fieldname": "import_journals",
+   "fieldtype": "Check",
+   "label": "5. Journaux Comptables"
+  },
+  {
+   "fieldname": "col_break_options",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "description": "Importe les mouvements du Grand Livre et les matérialise directement dans vos écrans d'écritures.",
+   "fieldname": "import_transactions",
+   "fieldtype": "Check",
+   "label": "6. Transactions Comptables (Grand Livre)"
+  },
+  {
+   "default": "1",
+   "description": "Supprime les écritures du batch importé précédemment avant de réimporter (idempotent, sans doublon).",
+   "fieldname": "replace_existing_ledger",
+   "fieldtype": "Check",
+   "label": "Remplacer l'import précédent de cet exercice"
+  },
+  {
+   "default": "0",
+   "description": "Simule l'importation complète et calcule tous les chiffres sans rien écrire dans la base de données.",
+   "fieldname": "dry_run",
+   "fieldtype": "Check",
+   "label": "Mode Simulation (Dry Run)"
+  },
+  {
+   "fieldname": "transaction_routing_info",
+   "fieldtype": "HTML",
+   "label": "Règles d'affectation automatique"
+  },
+  {
+   "fieldname": "section_actions",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "actions_html",
+   "fieldtype": "HTML",
+   "label": "Boutons d'action"
+  },
+  {
+   "fieldname": "section_results",
+   "fieldtype": "Section Break",
+   "label": "Résultats de l'Importation"
+  },
+  {
+   "fieldname": "results_html",
+   "fieldtype": "HTML",
+   "label": "Rapport d'exécution"
+  }
+ ],
+ "hide_toolbar": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-18 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Organization",
+ "name": "Axeane Bridge",
+ "owner": "Administrator",
+ "permissions": [
+  {"read": 1, "write": 1, "role": "Accounts Manager"},
+  {"read": 1, "write": 1, "role": "System Manager"}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}
