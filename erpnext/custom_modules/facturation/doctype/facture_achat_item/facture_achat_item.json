@@ -1,0 +1,103 @@
+{
+ "actions": [],
+ "creation": "2026-12-22 13:30:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "ref",
+  "designation",
+  "unit",
+  "qty",
+  "pu_brut",
+  "rem_pct",
+  "net_ht",
+  "dc_pct",
+  "tva_pct",
+  "total_ttc"
+ ],
+ "fields": [
+  {
+   "fieldname": "ref",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "R\u00e9f."
+  },
+  {
+   "fieldname": "designation",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "D\u00e9signation",
+   "reqd": 1
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Un."
+  },
+  {
+   "default": "1",
+   "fieldname": "qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qt\u00e9"
+  },
+  {
+   "default": "0",
+   "fieldname": "pu_brut",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "PU Brut HT",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "rem_pct",
+   "fieldtype": "Percent",
+   "label": "Rem%"
+  },
+  {
+   "default": "0",
+   "fieldname": "net_ht",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Net HT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "dc_pct",
+   "fieldtype": "Percent",
+   "label": "DC%"
+  },
+  {
+   "default": "19",
+   "fieldname": "tva_pct",
+   "fieldtype": "Percent",
+   "label": "TVA%"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_ttc",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Total TTC",
+   "precision": "3",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-22 13:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Facturation",
+ "name": "Facture Achat Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

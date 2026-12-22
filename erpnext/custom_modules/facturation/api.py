@@ -542,3 +542,87 @@ def verify_mensuelle(name: str) -> dict:
 	doc.checked_at = now_datetime()
 	doc.save()
 	return {"status": result["status"], "controls": result["controls"]}
+
+
+@frappe.whitelist()
+def get_facture_achat_schema() -> dict:
+	"""Return the canonical Facture Achat validator schema and attachment/OCR
+	metadata helpers used by the facture-achat Frappe UI island."""
+	from erpnext.custom_modules.facturation.template_validators.facture_achat import (
+		FactureAchatValidator,
+	)
+
+	return {
+		"doctype": "Facture Achat",
+		"canonical": FactureAchatValidator.CANONICAL,
+	}
+
+
+@frappe.whitelist()
+def get_attachment_preview_info(file_url: str) -> dict:
+	"""Return preview metadata for a File URL (works for both saved and unsaved
+	Facture Achat records in the split-view island viewer)."""
+	if not file_url:
+		return {"url": "", "kind": "none", "page_count": 0, "filename": ""}
+
+	clean_url = file_url.split("?", 1)[0]
+	filename = os.path.basename(clean_url) or file_url
+	ext = os.path.splitext(clean_url)[1].lower()
+	file_path = ""
+	try:
+		file_path = _resolve_local_path(file_url)
+	except Exception:
+		file_path = ""
+
+	if ext == ".pdf":
+		page_count = 0
+		if file_path and os.path.isfile(file_path):
+			try:
+				import fitz
+
+				pdf_doc = fitz.open(file_path)
+				try:
+					page_count = len(pdf_doc)
+				finally:
+					pdf_doc.close()
+			except Exception:
+				page_count = 0
+		return {"url": file_url, "kind": "pdf", "page_count": page_count, "filename": filename}
+
+	if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"):
+		return {"url": file_url, "kind": "image", "page_count": 1, "filename": filename}
+
+	return {"url": file_url, "kind": "other", "page_count": 0, "filename": filename}
+
+
+@frappe.whitelist()
+def render_attachment_pdf_page(file_url: str, page: int = 1, dpi: int = 160) -> dict:
+	"""Render a single page of an uploaded PDF file_url to a PNG data URL."""
+	import base64
+
+	if not file_url:
+		frappe.throw(_("Aucun fichier PDF fourni."))
+	file_path = _resolve_local_path(file_url)
+	if not file_path or not os.path.isfile(file_path):
+		frappe.throw(_("Le fichier source est introuvable sur le serveur."))
+
+	import fitz
+
+	safe_dpi = max(72, min(int(dpi or 160), 240))
+	pdf_doc = fitz.open(file_path)
+	try:
+		page_count = len(pdf_doc)
+		if page_count <= 0:
+			frappe.throw(_("Le document PDF ne contient aucune page."))
+		page_num = max(1, min(int(page or 1), page_count))
+		pix = pdf_doc.load_page(page_num - 1).get_pixmap(dpi=safe_dpi, alpha=False)
+		b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+		return {
+			"page": page_num,
+			"page_count": page_count,
+			"width": pix.width,
+			"height": pix.height,
+			"data_url": f"data:image/png;base64,{b64}",
+		}
+	finally:
+		pdf_doc.close()
