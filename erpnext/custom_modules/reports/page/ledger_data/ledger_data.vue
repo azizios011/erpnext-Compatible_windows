@@ -1484,7 +1484,7 @@ onBeforeUnmount(() => {
 													type="button"
 													class="gl-icon-btn gl-icon-ghost"
 													:disabled="!row.lock?.can_inspect"
-													:title="__('Inspecter l'ecriture')"
+													:title="__('Inspecter l\'ecriture')"
 													@click="open_entry(row, 'inspect')"
 												>
 													<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
