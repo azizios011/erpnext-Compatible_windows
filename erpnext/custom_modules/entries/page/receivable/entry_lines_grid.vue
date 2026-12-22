@@ -29,7 +29,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["add-row", "remove-row"]);
 
-const EXPECTED_CLASSES = "border-amber-300 bg-amber-50/70";
+const EXPECTED_CLASSES = "et-expected-input";
 
 // ── Compte picker: server search over the context Entreprise's accounts ──────
 const account_options = ref([]);
@@ -231,52 +231,49 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 
 <template>
 	<div ref="grid_root">
-		<div class="overflow-hidden rounded border border-[#d1d8dd] bg-white">
+		<div class="et-grid-card overflow-hidden rounded-xl">
 			<div class="overflow-x-auto">
 				<table class="entry-grid-table w-full border-collapse text-left">
 					<thead>
-						<tr class="border-b border-[#d1d8dd] bg-[#f4f5f7]">
-							<th class="w-11 border-r border-[#e2e6ea] px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
+						<tr class="et-grid-head">
+							<th class="w-12 px-2.5 py-2.5 text-center text-[10.5px] font-semibold uppercase tracking-wider">
 								{{ __("No") }}
 							</th>
-							<th class="min-w-[260px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
-								{{ __("Compte") }}
+							<th class="min-w-[260px] px-2.5 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">
+								{{ __("Compte") }} <span class="et-th-hint font-normal normal-case">(code · libellé)</span>
 							</th>
-							<th class="min-w-[200px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
+							<th class="min-w-[210px] px-2.5 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">
 								{{ __("Libelle") }}
 							</th>
 							<th
 								v-if="showTresorerie"
-								class="min-w-[170px] border-r border-[#e2e6ea] px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]"
+								class="min-w-[165px] px-2.5 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider"
 							>
 								{{ __("Trésorerie") }}
 							</th>
-							<th class="w-40 border-r border-[#e2e6ea] px-3 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
+							<th class="w-36 px-2.5 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">
 								{{ __("Debit") }}
 							</th>
-							<th
-								class="w-40 px-3 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]"
-								:class="{ 'border-r border-[#e2e6ea]': !readOnly }"
-							>
+							<th class="w-36 px-2.5 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">
 								{{ __("Credit") }}
 							</th>
-							<th v-if="!readOnly" class="w-16 bg-[#f4f5f7] px-1 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">
+							<th v-if="!readOnly" class="w-20 px-2 py-2.5 text-center text-[10.5px] font-semibold uppercase tracking-wider">
 								{{ __("Actions") }}
 							</th>
 						</tr>
 					</thead>
 
-					<tbody class="divide-y divide-[#e5e9ed]">
+					<tbody class="et-grid-body">
 						<tr
 							v-for="(row, index) in lines"
 							:key="index"
 							:data-row-index="index"
-							class="group align-top transition-colors hover:bg-[#f9fafb]"
+							class="et-grid-row group align-top transition-colors"
 						>
-							<td class="border-r border-[#eef0f2] px-2 py-2.5 text-center font-mono text-[12px] text-[#8d99a6]">
+							<td class="et-row-no px-2.5 py-2.5 text-center font-mono text-[12px]">
 								{{ index + 1 }}
 							</td>
-							<td class="border-r border-[#eef0f2] px-1.5 py-1">
+							<td class="px-1.5 py-1.5">
 								<AccountAutocomplete
 									:model-value="row.account"
 									:placeholder="__('code · libellé')"
@@ -286,16 +283,16 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 									@update:model-value="(val) => { if (!val) set_account(row, index, null); }"
 								/>
 							</td>
-							<td class="border-r border-[#eef0f2] px-1.5 py-1">
+							<td class="px-1.5 py-1.5">
 								<input
 									v-model="row.libelle"
 									type="text"
 									:disabled="readOnly"
 									:placeholder="readOnly ? '' : __('Libellé de la ligne...')"
-									class="h-8 w-full rounded-[3px] border border-transparent bg-transparent px-2 text-[13px] text-[#1f272e] placeholder:text-[#b0b8c1] hover:bg-[#f8f9fa] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
+									class="et-cell-input h-[34px] w-full rounded-md px-2 text-[12.5px]"
 								/>
 							</td>
-							<td v-if="showTresorerie" class="border-r border-[#eef0f2] px-1.5 py-1">
+							<td v-if="showTresorerie" class="px-1.5 py-1.5">
 								<AccountAutocomplete
 									v-model="row.tresorerie"
 									:options="tresorerie_options"
@@ -306,7 +303,7 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 									:seamless="true"
 								/>
 							</td>
-							<td class="border-r border-[#eef0f2] px-1.5 py-1 text-end">
+							<td class="px-1.5 py-1.5 text-end">
 								<div class="flex flex-col items-end gap-1">
 									<input
 										v-model="row.debit"
@@ -316,20 +313,17 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 										placeholder="0.000"
 										data-side="Debit"
 										:disabled="readOnly"
-										class="h-8 w-full rounded-[3px] border px-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e] placeholder:text-[#c4cbd2] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
-										:class="expected_side(row) === 'Debit' ? EXPECTED_CLASSES : 'border-transparent bg-transparent hover:bg-[#f8f9fa]'"
+										class="et-cell-input h-[34px] w-full rounded-md px-2 text-end font-mono text-[12.5px] tabular-nums"
+										:class="[expected_side(row) === 'Debit' ? EXPECTED_CLASSES : '', Number(row.debit) > 0 ? 'font-semibold et-num-active' : '']"
 										@input="on_debit_input(row)"
 									/>
 									<Badge v-if="expected_side(row) === 'Debit'" variant="subtle" theme="orange" size="sm" :label="badge_text(row)" />
-									<div v-if="row_note(row, 'Debit')" class="px-1 text-start text-[11px] font-medium text-amber-700">
+									<div v-if="row_note(row, 'Debit')" class="et-note-warn px-1 text-start text-[11px] font-medium">
 										{{ row_note(row, "Debit") }}
 									</div>
 								</div>
 							</td>
-							<td
-								class="px-1.5 py-1 text-end"
-								:class="{ 'border-r border-[#eef0f2]': !readOnly }"
-							>
+							<td class="px-1.5 py-1.5 text-end">
 								<div class="flex flex-col items-end gap-1">
 									<input
 										v-model="row.credit"
@@ -339,25 +333,25 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 										placeholder="0.000"
 										data-side="Credit"
 										:disabled="readOnly"
-										class="h-8 w-full rounded-[3px] border px-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e] placeholder:text-[#c4cbd2] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#525c68]"
-										:class="expected_side(row) === 'Credit' ? EXPECTED_CLASSES : 'border-transparent bg-transparent hover:bg-[#f8f9fa]'"
+										class="et-cell-input h-[34px] w-full rounded-md px-2 text-end font-mono text-[12.5px] tabular-nums"
+										:class="[expected_side(row) === 'Credit' ? EXPECTED_CLASSES : '', Number(row.credit) > 0 ? 'font-semibold et-num-active' : '']"
 										@input="on_credit_input(row)"
 									/>
 									<Badge v-if="expected_side(row) === 'Credit'" variant="subtle" theme="orange" size="sm" :label="badge_text(row)" />
-									<div v-if="row_note(row, 'Credit')" class="px-1 text-start text-[11px] font-medium text-amber-700">
+									<div v-if="row_note(row, 'Credit')" class="et-note-warn px-1 text-start text-[11px] font-medium">
 										{{ row_note(row, "Credit") }}
 									</div>
 								</div>
 							</td>
-							<td v-if="!readOnly" class="px-1 py-1 text-center align-middle">
+							<td v-if="!readOnly" class="px-2 py-1.5 text-center align-middle">
 								<div class="inline-flex items-center gap-1">
 									<button
 										type="button"
-										class="inline-flex h-7 w-7 items-center justify-center rounded text-[#8d99a6] transition-all hover:bg-amber-50 hover:text-amber-700"
+										class="et-row-btn et-row-btn-swap inline-flex size-7 items-center justify-center rounded-md transition-colors"
 										:title="__('Équilibrer / Solder cette ligne')"
 										@click="equilibrer_row(row)"
 									>
-										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 											<path d="m16 3 4 4-4 4" />
 											<path d="M20 7H4" />
 											<path d="m8 21-4-4 4-4" />
@@ -366,11 +360,11 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 									</button>
 									<button
 										type="button"
-										class="inline-flex h-7 w-7 items-center justify-center rounded text-[#98a1ab] opacity-60 transition-all hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+										class="et-row-btn et-row-btn-del inline-flex size-7 items-center justify-center rounded-md transition-colors"
 										:title="__('Supprimer la ligne')"
 										@click="emit('remove-row', index)"
 									>
-										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M3 6h18" />
 											<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
 											<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -382,13 +376,13 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 					</tbody>
 
 					<tfoot>
-						<tr class="border-t-2 border-[#d1d8dd] bg-[#f8f9fa]">
-							<td :colspan="footer_label_colspan" class="border-r border-[#e2e6ea] px-3 py-2">
+						<tr class="et-grid-foot">
+							<td :colspan="footer_label_colspan" class="px-3.5 py-2.5">
 								<div class="flex flex-wrap items-center justify-between gap-3">
 									<button
 										v-if="!readOnly"
 										type="button"
-										class="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[13px] font-medium text-[#2490ef] transition-colors hover:bg-[#e8f3fe] hover:text-[#1474cc]"
+										class="et-add-row-btn inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold transition-colors"
 										@click="emit('add-row')"
 									>
 										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -397,31 +391,30 @@ const footer_label_colspan = computed(() => (props.showTresorerie ? 4 : 3));
 										</svg>
 										<span>{{ __("Ajouter une ligne") }}</span>
 									</button>
-									<span v-else class="text-[12px] font-medium text-[#68717a]">
+									<span v-else class="et-lbl text-[12px] font-medium">
 										{{ __("Total des lignes") }}
 									</span>
 
-									<div class="flex items-center gap-2 text-[12px] text-[#68717a]">
-										<span>{{ active_rows }} {{ active_rows > 1 ? __("lignes actives") : __("ligne active") }}</span>
-										<span v-if="active_rows > 0 && Math.abs(solde) >= 0.001" class="rounded bg-red-50 px-2 py-0.5 font-medium text-red-700">
+									<div class="flex items-center gap-2 text-[11.5px]">
+										<span class="et-lbl">{{ active_rows }} {{ active_rows > 1 ? __("lignes actives") : __("ligne active") }}</span>
+										<span v-if="active_rows > 0 && Math.abs(solde) >= 0.001" class="et-badge-err rounded-full px-2.5 py-0.5 font-semibold">
 											{{ __("Écart") }} : {{ fmt_amount(solde) }} {{ devise }}
 										</span>
-										<span v-else-if="active_rows > 0" class="rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
+										<span v-else-if="active_rows > 0" class="et-badge-ok rounded-full px-2.5 py-0.5 font-semibold">
 											✓ {{ __("Équilibrée") }}
 										</span>
 									</div>
 								</div>
 							</td>
-							<td class="border-r border-[#e2e6ea] px-3 py-2 text-end font-mono text-[13px] font-bold tabular-nums text-[#1f272e]">
-								{{ fmt_amount(total_debit) }}
+							<td class="px-2.5 py-2.5 text-end">
+								<div class="et-lbl text-[9.5px] font-semibold uppercase tracking-wider">{{ __("Total Débit") }}</div>
+								<div class="et-strong font-mono text-[13px] font-bold tabular-nums">{{ fmt_amount(total_debit) }}</div>
 							</td>
-							<td
-								class="px-3 py-2 text-end font-mono text-[13px] font-bold tabular-nums text-[#1f272e]"
-								:class="{ 'border-r border-[#e2e6ea]': !readOnly }"
-							>
-								{{ fmt_amount(total_credit) }}
+							<td class="px-2.5 py-2.5 text-end">
+								<div class="et-lbl text-[9.5px] font-semibold uppercase tracking-wider">{{ __("Total Crédit") }}</div>
+								<div class="et-strong font-mono text-[13px] font-bold tabular-nums">{{ fmt_amount(total_credit) }}</div>
 							</td>
-							<td v-if="!readOnly" class="px-1 py-2"></td>
+							<td v-if="!readOnly" class="px-2 py-2.5"></td>
 						</tr>
 					</tfoot>
 				</table>

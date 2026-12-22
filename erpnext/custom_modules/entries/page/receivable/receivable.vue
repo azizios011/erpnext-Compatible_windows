@@ -613,136 +613,246 @@ watch(
 	},
 	{ immediate: true }
 );
+
+const DARK_MODE_KEY = "gl_entries_dark_mode";
+function read_initial_dark_mode() {
+	try {
+		const saved = window.localStorage.getItem(DARK_MODE_KEY);
+		if (saved === "1") return true;
+		if (saved === "0") return false;
+	} catch {
+		// Ignore storage errors
+	}
+	return document.documentElement.getAttribute("data-theme") === "dark";
+}
+const dark_mode = ref(read_initial_dark_mode());
+function toggle_dark_mode() {
+	dark_mode.value = !dark_mode.value;
+	try {
+		window.localStorage.setItem(DARK_MODE_KEY, dark_mode.value ? "1" : "0");
+	} catch {
+		// Ignore storage errors
+	}
+}
+
+function journal_badge_class(code) {
+	const j = String(code || "").trim().toUpperCase();
+	if (["AC", "BQ", "ATB", "OD", "VT", "CA"].includes(j)) return `et-jrn-${j}`;
+	return "et-jrn-default";
+}
+
+const TN_FMT = new Intl.NumberFormat("fr-FR", {
+	minimumFractionDigits: 3,
+	maximumFractionDigits: 3,
+});
+function fmt_tn(val) {
+	return TN_FMT.format(flt(val));
+}
+
+const list_kpi_debit = computed(() =>
+	entries.value.reduce((sum, r) => sum + flt(r.total_debit), 0)
+);
+const list_kpi_credit = computed(() =>
+	entries.value.reduce((sum, r) => sum + flt(r.total_credit), 0)
+);
+const list_all_balanced = computed(() =>
+	entries.value.every((r) => Math.abs(flt(r.total_debit) - flt(r.total_credit)) < 0.001)
+);
 </script>
 
 <template>
 	<div
-		class="entries-island h-full bg-[#f4f5f7] text-[#1f272e]"
-		:class="[mode !== 'list' && show_split_viewer && is_desktop ? 'overflow-hidden' : 'overflow-y-auto', is_resizing ? 'select-none' : '']"
+		class="entries-island h-full"
+		:class="[
+			dark_mode ? 'entries-dark' : '',
+			mode !== 'list' && show_split_viewer && is_desktop ? 'overflow-hidden' : 'overflow-y-auto',
+			is_resizing ? 'select-none' : '',
+		]"
 	>
 		<!-- Render error captured within the island -->
-		<div v-if="render_error" class="mx-auto w-full max-w-[1280px] px-6 pt-4">
-			<pre class="whitespace-pre-wrap rounded border border-red-300 bg-red-50 p-3 text-[13px] text-red-700">{{ render_error }}</pre>
+		<div v-if="render_error" class="mx-auto w-full max-w-[1440px] px-5 pt-4">
+			<pre class="et-err-box whitespace-pre-wrap rounded-xl p-3.5 text-[13px]">{{ render_error }}</pre>
 		</div>
 
-		<!-- ══ List mode ══ -->
+		<!-- List mode -->
 		<div v-if="mode === 'list'" class="min-h-full">
-			<!-- Sticky Frappe-style control bar -->
-			<div class="sticky top-0 z-20 border-b border-[#d1d8dd] bg-white">
-				<div class="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-4 px-6 py-2.5">
+			<!-- Sticky top control bar -->
+			<header class="et-header sticky top-0 z-20">
+				<div class="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
 					<div class="flex min-w-0 items-center gap-3">
-						<div class="flex size-8 shrink-0 items-center justify-center rounded border border-[#d1d8dd] bg-[#f4f5f7] text-[#36414c]">
-							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<path d="M12 5v14" />
-								<path d="m19 12-7 7-7-7" />
+						<div class="et-brand-icon flex size-8 shrink-0 items-center justify-center rounded-lg">
+							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+								<polyline points="14 2 14 8 20 8" />
+								<line x1="8" y1="13" x2="16" y2="13" />
+								<line x1="8" y1="17" x2="14" y2="17" />
 							</svg>
 						</div>
-						<div class="min-w-0">
-							<div class="flex items-center gap-2">
-								<h1 class="truncate text-[16px] font-bold tracking-tight text-[#1f272e]">{{ __(TITLE) }}</h1>
-								<span
-									v-if="!entries_loading && total_rows > 0"
-									class="rounded-full border border-[#e2e6ea] bg-[#f4f5f7] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#525c68]"
-								>
-									{{ total_rows }}
-								</span>
-							</div>
-							<p v-if="context_headline()" class="truncate text-[11px] text-[#68717a]">
+						<div class="flex min-w-0 items-center gap-2 text-sm">
+							<h1 class="et-strong truncate text-[15px] font-semibold tracking-tight">{{ __(TITLE) }}</h1>
+							<span
+								v-if="!entries_loading && total_rows > 0"
+								class="et-pill-neutral rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold"
+							>
+								{{ total_rows }}
+							</span>
+							<span
+								v-if="context_headline()"
+								class="et-ctx-pill hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex"
+							>
+								<span class="size-1.5 rounded-full bg-emerald-500"></span>
 								{{ context_headline() }}
-							</p>
+							</span>
 						</div>
 					</div>
-					<Button variant="solid" :label="__('Nouvelle écriture')" @click="new_entry" />
+
+					<div class="flex shrink-0 items-center gap-2">
+						<button
+							type="button"
+							class="et-btn et-btn-outline et-btn-icon"
+							:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
+							:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
+							@click="toggle_dark_mode"
+						>
+							<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<circle cx="12" cy="12" r="4" />
+								<path d="M12 2v2" /><path d="M12 20v2" />
+								<path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+								<path d="M2 12h2" /><path d="M20 12h2" />
+								<path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+							</svg>
+							<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+							</svg>
+						</button>
+
+						<button type="button" class="et-btn et-btn-primary" @click="new_entry">
+							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
+								<line x1="12" y1="5" x2="12" y2="19" />
+								<line x1="5" y1="12" x2="19" y2="12" />
+							</svg>
+							<span>{{ __("Nouvelle écriture") }}</span>
+						</button>
+					</div>
 				</div>
-			</div>
+			</header>
 
 			<!-- Content area -->
-			<div class="mx-auto max-w-[1360px] space-y-3 px-6 py-4 pb-16">
+			<main class="mx-auto max-w-[1440px] space-y-4 px-4 py-5 pb-16 sm:px-6">
 				<!-- No context entreprise/exercice -->
-				<div v-if="!context_entreprise() || !context_exercice()" class="rounded-md border border-[#d1d8dd] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-					<div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-						<h3 class="text-[15px] font-semibold text-[#1f272e]">
-							{{ __("Choisissez une entreprise et un exercice dans le contexte comptable") }}
-						</h3>
-						<p class="mt-1 max-w-sm text-[13px] text-[#68717a]">
-							{{ __("Les ecritures suivent l'entreprise et l'exercice du contexte comptable.") }}
-						</p>
-					</div>
+				<div v-if="!context_entreprise() || !context_exercice()" class="et-card rounded-xl p-10 text-center">
+					<h3 class="et-strong text-[15px] font-semibold">
+						{{ __("Choisissez une entreprise et un exercice dans le contexte comptable") }}
+					</h3>
+					<p class="et-lbl mx-auto mt-1.5 max-w-sm text-[13px]">
+						{{ __("Les ecritures suivent l'entreprise et l'exercice du contexte comptable.") }}
+					</p>
 				</div>
 
 				<template v-else>
-					<!-- Frappe standard filter bar -->
-					<div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#d1d8dd] bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-						<div class="flex flex-wrap items-center gap-2.5">
-							<div class="relative">
-								<svg class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#8d99a6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+					<!-- KPI Strip -->
+					<div class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+						<div class="et-card rounded-xl p-4">
+							<div class="et-lbl text-[11px] font-medium">{{ __("Écritures affichées") }}</div>
+							<div class="et-strong mt-1 font-mono text-[20px] font-bold tabular-nums">{{ entries.length }}</div>
+							<div class="et-faint mt-0.5 text-[10.5px]">{{ __("sur") }} {{ total_rows }} {{ __("au total") }}</div>
+						</div>
+						<div class="et-card rounded-xl p-4">
+							<div class="et-lbl text-[11px] font-medium">{{ __("Total Débit (page)") }}</div>
+							<div class="et-debit mt-1 font-mono text-[20px] font-bold tabular-nums">{{ fmt_tn(list_kpi_debit) }}</div>
+							<div class="et-faint mt-0.5 text-[10.5px]">TND</div>
+						</div>
+						<div class="et-card rounded-xl p-4">
+							<div class="et-lbl text-[11px] font-medium">{{ __("Total Crédit (page)") }}</div>
+							<div class="et-credit mt-1 font-mono text-[20px] font-bold tabular-nums">{{ fmt_tn(list_kpi_credit) }}</div>
+							<div class="et-faint mt-0.5 text-[10.5px]">TND</div>
+						</div>
+						<div class="et-card rounded-xl p-4">
+							<div class="et-lbl text-[11px] font-medium">{{ __("Statut global") }}</div>
+							<div class="mt-1.5 flex items-center gap-1.5">
+								<span
+									class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+									:class="list_all_balanced ? 'et-badge-ok' : 'et-badge-warn'"
+								>
+									<span class="size-1.5 rounded-full" :class="list_all_balanced ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+									{{ list_all_balanced ? __("100% Équilibré") : __("À vérifier") }}
+								</span>
+							</div>
+							<div class="et-faint mt-1 text-[10.5px]">{{ list_all_balanced ? __("Aucun écart détecté") : __("Écart détecté sur la page") }}</div>
+						</div>
+					</div>
+
+					<!-- Filter Bar + Table Card -->
+					<div class="et-card overflow-hidden rounded-xl">
+						<div class="et-card-bar flex flex-wrap items-center gap-2.5 p-3.5">
+							<div class="relative min-w-[210px] flex-1">
+								<svg class="et-faint pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 									<circle cx="11" cy="11" r="8" />
 									<path d="m21 21-4.3-4.3" />
 								</svg>
 								<input
 									v-model="list_search"
 									type="search"
-									:placeholder="__('MVT, réf ou libellé...')"
-									class="h-8 w-60 rounded border border-[#d1d8dd] bg-[#f8f9fa] pl-8 pr-2.5 text-[13px] text-[#1f272e] placeholder:text-[#8d99a6] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									:placeholder="__('Rechercher MVT, réf ou libellé...')"
+									class="et-input w-full pl-9"
 									@input="on_search_input"
 								/>
 							</div>
-							<div class="w-44">
-								<FormControl
-									v-model="list_journal"
-									type="select"
-									:options="[{ label: __('Journal: tous'), value: 'all' }, ...journal_options]"
-									@update:model-value="on_list_filter_change"
-								/>
-							</div>
+
+							<select
+								v-model="list_journal"
+								class="et-input w-auto min-w-[155px]"
+								@change="on_list_filter_change"
+							>
+								<option value="all">{{ __("Journal : tous") }}</option>
+								<option v-for="j in journal_options" :key="j.value" :value="j.value">{{ j.label }}</option>
+							</select>
+
 							<div class="flex items-center gap-1.5">
 								<input
 									v-model="date_from"
 									type="date"
-									class="h-8 rounded border border-[#d1d8dd] bg-[#f8f9fa] px-2 text-[13px] text-[#1f272e] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									class="et-input w-[144px] font-mono text-[12px]"
 									@change="on_list_filter_change"
 								/>
-								<span class="text-xs text-[#8d99a6]">→</span>
+								<span class="et-faint">→</span>
 								<input
 									v-model="date_to"
 									type="date"
-									class="h-8 rounded border border-[#d1d8dd] bg-[#f8f9fa] px-2 text-[13px] text-[#1f272e] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30"
+									class="et-input w-[144px] font-mono text-[12px]"
 									@change="on_list_filter_change"
 								/>
 							</div>
+
+							<button
+								v-if="has_active_filters"
+								type="button"
+								class="et-btn-ghost h-9 rounded-lg px-3 text-[12px] font-medium transition-colors"
+								@click="clear_list_filters"
+							>
+								{{ __("Réinitialiser") }}
+							</button>
 						</div>
 
-						<button
-							v-if="has_active_filters"
-							type="button"
-							class="text-[12px] font-medium text-[#2490ef] hover:underline"
-							@click="clear_list_filters"
-						>
-							{{ __("Réinitialiser") }}
-						</button>
-					</div>
-
-					<!-- List sheet table -->
-					<div class="overflow-hidden rounded-md border border-[#d1d8dd] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
 						<div class="overflow-x-auto">
-							<table class="w-full border-collapse text-left">
+							<table class="w-full min-w-[780px] border-collapse text-left">
 								<thead>
-									<tr class="border-b border-[#d1d8dd] bg-[#f4f5f7]">
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("MVT") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Date Operation") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Journal") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Ref/N°doc") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Libelle") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Tot Debit") }}</th>
-										<th class="border-r border-[#e2e6ea] px-3.5 py-2 text-end text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Tot Credit") }}</th>
-										<th class="px-3.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#525c68]">{{ __("Status") }}</th>
+									<tr class="et-grid-head">
+										<th class="px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("MVT") }}</th>
+										<th class="px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Date Opération") }}</th>
+										<th class="px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Journal") }}</th>
+										<th class="px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Ref / N°doc") }}</th>
+										<th class="px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Libellé") }}</th>
+										<th class="px-3 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Tot Débit") }}</th>
+										<th class="px-3 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Tot Crédit") }}</th>
+										<th class="px-4 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Status") }}</th>
 									</tr>
 								</thead>
-								<tbody class="divide-y divide-[#eef0f2]">
+								<tbody class="et-grid-body text-[12.5px]">
 									<template v-if="entries_loading">
 										<tr v-for="i in 6" :key="i">
-											<td v-for="j in 8" :key="j" class="px-3.5 py-2.5">
-												<div class="h-4 w-3/4 animate-pulse rounded bg-[#eef0f2]" />
+											<td v-for="j in 8" :key="j" class="px-3.5 py-3">
+												<div class="et-skeleton h-4 w-3/4 animate-pulse rounded" />
 											</td>
 										</tr>
 									</template>
@@ -750,128 +860,199 @@ watch(
 										<tr
 											v-for="row in entries"
 											:key="row.name"
-											class="cursor-pointer transition-colors hover:bg-[#f5f9ff]"
+											class="et-grid-row cursor-pointer transition-colors"
 											@click="open_entry(row)"
 										>
-											<td class="whitespace-nowrap border-r border-[#f3f5f7] px-3.5 py-2 font-mono text-[13px] font-semibold text-[#2490ef]">
+											<td class="et-link whitespace-nowrap px-4 py-2.5 font-mono font-semibold">
 												{{ row.name }}
 											</td>
-											<td class="whitespace-nowrap border-r border-[#f3f5f7] px-3.5 py-2 font-mono text-[12px] text-[#36414c]">
+											<td class="et-lbl whitespace-nowrap px-3 py-2.5 font-mono text-[12px]">
 												{{ row.date_operation || "—" }}
 											</td>
-											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-[12px]">
-												<span v-if="row.journal" class="inline-block rounded border border-[#e2e6ea] bg-[#f4f5f7] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#36414c]">
+											<td class="px-3 py-2.5">
+												<span v-if="row.journal" class="et-jrn-badge" :class="journal_badge_class(row.journal)">
 													{{ row.journal }}
 												</span>
-												<span v-else class="text-[#98a1ab]">—</span>
+												<span v-else class="et-faint">—</span>
 											</td>
-											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-[13px] font-medium text-[#1f272e]">
+											<td class="et-strong px-3 py-2.5 font-mono font-medium">
 												{{ row.ref_doc || "—" }}
 											</td>
-											<td class="max-w-[320px] truncate border-r border-[#f3f5f7] px-3.5 py-2 text-[13px] text-[#525c68]">
+											<td class="et-lbl max-w-[300px] truncate px-3 py-2.5" :title="row.libelle || ''">
 												{{ row.libelle || "—" }}
 											</td>
-											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e]">
-												{{ flt(row.total_debit).toFixed(3) }}
+											<td class="et-strong px-3 py-2.5 text-end font-mono font-medium tabular-nums">
+												{{ fmt_tn(row.total_debit) }}
 											</td>
-											<td class="border-r border-[#f3f5f7] px-3.5 py-2 text-end font-mono text-[13px] tabular-nums text-[#1f272e]">
-												{{ flt(row.total_credit).toFixed(3) }}
+											<td class="et-strong px-3 py-2.5 text-end font-mono font-medium tabular-nums">
+												{{ fmt_tn(row.total_credit) }}
 											</td>
-											<td class="px-3.5 py-2 text-center">
-												<Badge variant="subtle" size="sm" :theme="status_theme_for(row.status)" :label="status_label_for(row.status)" />
+											<td class="px-4 py-2.5 text-end">
+												<span
+													class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+													:class="row.status === 'Comptabilise' ? 'et-badge-ok' : 'et-badge-warn'"
+												>
+													<span class="size-1.5 rounded-full" :class="row.status === 'Comptabilise' ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+													{{ status_label_for(row.status) }}
+												</span>
 											</td>
 										</tr>
 									</template>
 									<template v-else>
 										<tr>
-											<td colspan="8">
-												<div class="flex flex-col items-center justify-center px-6 py-12 text-center">
-													<p class="text-[14px] font-semibold text-[#36414c]">{{ __("Aucun résultat") }}</p>
-													<p class="mt-1 text-[12px] text-[#68717a]">{{ __("Aucune ecriture ne correspond aux filtres actifs.") }}</p>
-												</div>
+											<td colspan="8" class="px-6 py-12 text-center">
+												<p class="et-strong text-[13.5px] font-semibold">{{ __("Aucun résultat") }}</p>
+												<p class="et-lbl mt-1 text-[12px]">{{ __("Aucune écriture ne correspond aux filtres actifs.") }}</p>
 											</td>
 										</tr>
 									</template>
 								</tbody>
 							</table>
 						</div>
-						<div v-if="!entries_loading && total_rows > 0" class="flex items-center justify-between border-t border-[#d1d8dd] bg-[#f8f9fa] px-4 py-2">
-							<span class="text-[12px] text-[#525c68]">{{ range_label }}</span>
+
+						<div v-if="!entries_loading && total_rows > 0" class="et-card-foot flex items-center justify-between px-4 py-2.5">
+							<span class="et-lbl text-[12px]">{{ range_label }}</span>
 							<div class="flex items-center gap-1.5">
-								<Button variant="outline" size="sm" :label="__('Précédent')" :disabled="page <= 1" @click="go_to_page(page - 1)" />
-								<Button variant="outline" size="sm" :label="__('Suivant')" :disabled="page >= total_pages" @click="go_to_page(page + 1)" />
+								<button type="button" class="et-btn et-btn-outline h-7 px-2.5 text-[11.5px]" :disabled="page <= 1" @click="go_to_page(page - 1)">
+									{{ __("Précédent") }}
+								</button>
+								<button type="button" class="et-btn et-btn-outline h-7 px-2.5 text-[11.5px]" :disabled="page >= total_pages" @click="go_to_page(page + 1)">
+									{{ __("Suivant") }}
+								</button>
 							</div>
 						</div>
 					</div>
 				</template>
-			</div>
+			</main>
 		</div>
 
-		<!-- ══ Form modes (creation / modify / inspect) ══ -->
+		<!-- Form modes (creation / modify / inspect) -->
 		<div v-else class="flex flex-col" :class="show_split_viewer && is_desktop ? 'h-full overflow-hidden' : 'min-h-full'">
-			<!-- Sticky Frappe/Odoo Control Panel -->
-			<div class="sticky top-0 z-20 shrink-0 border-b border-[#d1d8dd] bg-white">
+			<!-- Sticky top control bar -->
+			<header class="et-header sticky top-0 z-20 shrink-0">
 				<div
-					class="mx-auto flex w-full flex-wrap items-center justify-between gap-3 px-6 py-2.5"
-					:class="show_split_viewer ? 'max-w-full' : 'max-w-[1280px]'"
+					class="mx-auto flex h-14 w-full flex-wrap items-center justify-between gap-3 px-4 sm:px-6"
+					:class="show_split_viewer ? 'max-w-full' : 'max-w-[1440px]'"
 				>
 					<!-- Breadcrumb -->
-					<div class="flex min-w-0 items-center gap-2 text-[14px]">
+					<div class="flex min-w-0 items-center gap-2 text-sm">
+						<div class="et-brand-icon flex size-8 shrink-0 items-center justify-center rounded-lg">
+							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+								<polyline points="14 2 14 8 20 8" />
+							</svg>
+						</div>
 						<button
 							type="button"
-							class="inline-flex items-center gap-1 font-medium text-[#2490ef] transition-colors hover:text-[#1474cc] hover:underline"
+							class="et-lbl hover:et-strong truncate font-medium transition-colors"
 							@click="go_back"
 						>
-							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-								<path d="m15 18-6-6 6-6" />
-							</svg>
-							<span>{{ __(TITLE) }}</span>
+							{{ __(TITLE) }}
 						</button>
-						<span class="text-[#b0b8c1]">/</span>
-						<h1 class="truncate font-mono text-[14px] font-bold text-[#1f272e]">{{ panel_title }}</h1>
-						<Badge v-if="mode !== 'creation'" variant="subtle" size="sm" :theme="status_theme" :label="status_label" />
+						<span class="et-faint">/</span>
+						<h1 class="et-strong truncate font-mono text-[13.5px] font-semibold">{{ panel_title }}</h1>
+						<span
+							v-if="context_headline()"
+							class="et-ctx-pill ml-1 hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium xl:inline-flex"
+						>
+							<span class="size-1.5 rounded-full bg-emerald-500"></span>
+							{{ context_headline() }}
+						</span>
 					</div>
 
 					<!-- Action Buttons -->
-					<div class="flex flex-wrap items-center gap-2">
-						<Button
+					<div class="flex shrink-0 flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="et-btn et-btn-outline et-btn-icon"
+							:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
+							:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
+							@click="toggle_dark_mode"
+						>
+							<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<circle cx="12" cy="12" r="4" />
+								<path d="M12 2v2" /><path d="M12 20v2" />
+								<path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+								<path d="M2 12h2" /><path d="M20 12h2" />
+								<path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+							</svg>
+							<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+							</svg>
+						</button>
+
+						<button
 							v-if="has_source && source_attachment && viewer_collapsed"
-							variant="outline"
-							:label="__('Afficher la pièce')"
+							type="button"
+							class="et-btn et-btn-outline"
 							@click="viewer_collapsed = false"
-						/>
+						>
+							{{ __("Afficher la pièce") }}
+						</button>
+
 						<template v-if="mode !== 'inspect'">
-							<Button variant="outline" :label="__('Appel Modele')" @click="model_dialogs_ref?.open_appel()" />
-							<Button variant="outline" :label="__('Enreg. Modele')" @click="model_dialogs_ref?.open_enreg()" />
-							<Button v-if="has_source" variant="ghost" :label="__('Modifier la ligne source')" @click="open_source" />
+							<button type="button" class="et-btn et-btn-outline" @click="model_dialogs_ref?.open_appel()">
+								<svg class="size-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<polygon points="12 2 2 7 12 12 22 7 12 2" />
+									<polyline points="2 17 12 22 22 17" />
+									<polyline points="2 12 12 17 22 12" />
+								</svg>
+								<span class="hidden md:inline">{{ __("Appel Modèle") }}</span>
+							</button>
+							<button type="button" class="et-btn et-btn-outline" @click="model_dialogs_ref?.open_enreg()">
+								<svg class="size-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+									<line x1="12" y1="7" x2="12" y2="13" />
+									<line x1="9" y1="10" x2="15" y2="10" />
+								</svg>
+								<span class="hidden md:inline">{{ __("Enreg. Modèle") }}</span>
+							</button>
+							<button v-if="has_source" type="button" class="et-btn et-btn-ghost" @click="open_source">
+								{{ __("Modifier la ligne source") }}
+							</button>
 						</template>
+
 						<template v-if="mode === 'modify'">
-							<div class="mx-0.5 h-4 w-px bg-[#d1d8dd]" />
-							<Button variant="subtle" :label="__('Consulter')" @click="frappe.set_route(PAGE, 'inspect', doc.name)" />
-							<Button variant="outline" theme="red" :label="__('Supprimer')" :loading="deleting" @click="delete_entry" />
+							<div class="et-divider mx-0.5 h-4 w-px" />
+							<button type="button" class="et-btn et-btn-outline" @click="frappe.set_route(PAGE, 'inspect', doc.name)">
+								{{ __("Consulter") }}
+							</button>
+							<button type="button" class="et-btn et-btn-danger" :disabled="deleting" @click="delete_entry">
+								{{ deleting ? __("Suppression...") : __("Supprimer") }}
+							</button>
 						</template>
-						<Button v-if="mode === 'inspect' && has_source" variant="outline" :label="__('Voir la source')" @click="open_source" />
-						<Button
+
+						<button v-if="mode === 'inspect' && has_source" type="button" class="et-btn et-btn-outline" @click="open_source">
+							{{ __("Voir la source") }}
+						</button>
+						<button
 							v-if="mode === 'inspect' && can_modify"
-							variant="solid"
-							:label="__('Modifier')"
+							type="button"
+							class="et-btn et-btn-primary"
 							@click="frappe.set_route(PAGE, 'modify', doc.name)"
-						/>
-						<Button v-if="mode !== 'inspect'" variant="solid" :label="__('Enregistrer')" :loading="saving" @click="save_entry" />
+						>
+							{{ __("Modifier") }}
+						</button>
+						<button v-if="mode !== 'inspect'" type="button" class="et-btn et-btn-primary" :disabled="saving" @click="save_entry">
+							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+								<polyline points="20 6 9 17 4 12" />
+							</svg>
+							<span>{{ saving ? __("Enregistrement...") : __("Enregistrer") }}</span>
+						</button>
 					</div>
 				</div>
-			</div>
+			</header>
 
-			<!-- Split Workspace (Left: Scanned Document Viewer, Right: Odoo Form Sheet) -->
+			<!-- Split Workspace -->
 			<div
 				ref="split_container_ref"
 				class="flex-1"
 				:class="show_split_viewer ? 'flex min-h-0 flex-col lg:flex-row overflow-hidden' : ''"
 			>
-				<!-- Left Pane: Embedded PDF / Image Viewer -->
+				<!-- Left Pane: Document Viewer -->
 				<aside
 					v-if="show_split_viewer"
-					class="h-[440px] shrink-0 border-b border-[#d1d8dd] lg:h-full lg:border-b-0 lg:border-r lg:border-[#d1d8dd]"
+					class="et-split-aside h-[440px] shrink-0 lg:h-full"
 					:style="is_desktop ? { width: `${split_pct}%` } : undefined"
 				>
 					<DocumentViewer
@@ -886,239 +1067,217 @@ watch(
 				<!-- Draggable Split Divider -->
 				<div
 					v-if="show_split_viewer && is_desktop"
-					class="group relative z-10 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[#e5e8ec] transition-colors hover:bg-[#2490ef]"
-					:class="is_resizing ? 'bg-[#2490ef]' : ''"
+					class="et-resizer group relative z-10 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center transition-colors"
+					:class="is_resizing ? 'is-resizing' : ''"
 					:title="__('Redimensionner les volets')"
 					@mousedown="start_resize"
 				>
 					<div class="flex flex-col gap-1">
-						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
-						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
-						<span class="size-1 rounded-full bg-[#98a1ab] group-hover:bg-white" />
+						<span class="size-1 rounded-full bg-current opacity-50" />
+						<span class="size-1 rounded-full bg-current opacity-50" />
+						<span class="size-1 rounded-full bg-current opacity-50" />
 					</div>
 				</div>
 
-				<!-- Right Pane: Paper Sheet Canvas (expands full width when no attachment) -->
+				<!-- Right Pane: Redesigned Form Cards -->
 				<div
 					class="min-w-0 flex-1"
 					:class="show_split_viewer && is_desktop ? 'h-full overflow-y-auto' : ''"
 				>
 					<div
-						class="mx-auto w-full"
-						:class="show_split_viewer ? 'max-w-full px-4 py-4 pb-8' : 'max-w-[1280px] px-6 py-5 pb-10'"
+						class="mx-auto w-full space-y-4"
+						:class="show_split_viewer ? 'max-w-full px-4 py-4 pb-10' : 'max-w-[1440px] px-4 py-5 pb-12 sm:px-6'"
 					>
-				<!-- Page-level error -->
-				<div v-if="page_error?.length" class="rounded-md border border-red-300 bg-red-50 p-4 shadow-xs">
-					<div class="flex items-center gap-2 text-[13px] font-semibold text-red-800">
-						<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-							<line x1="12" y1="9" x2="12" y2="13" />
-							<line x1="12" y1="17" x2="12.01" y2="17" />
-						</svg>
-						<span>{{ __("Vérifiez les points suivants") }}</span>
-					</div>
-					<ul class="mt-2 list-disc space-y-1 pl-5 text-[13px] text-red-700">
-						<li v-for="(message, index) in page_error" :key="index">{{ message }}</li>
-					</ul>
-				</div>
-
-				<template v-else>
-					<!-- Loading skeleton -->
-					<div v-if="loading_doc" class="rounded-md border border-[#d1d8dd] bg-white p-6 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-						<div class="h-10 w-64 animate-pulse rounded bg-[#eef0f2]" />
-						<div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-							<div v-for="i in 6" :key="i" class="h-9 animate-pulse rounded bg-[#eef0f2]" />
-						</div>
-						<div class="mt-6 h-36 animate-pulse rounded bg-[#eef0f2]" />
-					</div>
-
-					<!-- Odoo Form Sheet + Classic Frappe Sections -->
-					<div v-else-if="doc" class="overflow-hidden rounded-md border border-[#d1d8dd] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-						<!-- Odoo-style Statusbar -->
-						<div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e2e6ea] bg-[#f8f9fa] px-6 py-2">
-							<div class="flex flex-wrap items-center gap-2 text-[12px]">
-								<span
-									v-if="context_headline()"
-									class="inline-flex items-center gap-1.5 rounded border border-[#d1d8dd] bg-white px-2.5 py-0.5 font-medium text-[#36414c]"
-								>
-									<span class="size-1.5 rounded-full bg-[#2490ef]" />
-									{{ context_headline() }}
-								</span>
-								<button
-									v-if="has_source"
-									type="button"
-									class="inline-flex items-center gap-1 rounded border border-[#c7dff7] bg-[#eef6fe] px-2.5 py-0.5 font-medium text-[#1474cc] transition-colors hover:bg-[#dcecfc]"
-									@click="open_source"
-								>
-									<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-										<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-										<polyline points="15 3 21 3 21 9" />
-										<line x1="10" y1="14" x2="21" y2="3" />
-									</svg>
-									<span>{{ mode === 'inspect' ? __('Voir la source') : `${__(doc.source_doctype)} ${doc.source_name}` }}</span>
-								</button>
-								<button
-									v-if="has_source && source_attachment && viewer_collapsed"
-									type="button"
-									class="inline-flex items-center gap-1 rounded border border-[#d1d8dd] bg-white px-2.5 py-0.5 font-medium text-[#36414c] transition-colors hover:border-[#2490ef] hover:text-[#2490ef]"
-									@click="viewer_collapsed = false"
-								>
-									{{ __("Afficher la pièce") }}
-								</button>
-								<span
-									v-else-if="has_source && !source_attachment"
-									class="inline-flex items-center rounded border border-dashed border-[#d1d8dd] bg-white px-2 py-0.5 text-[11px] text-[#68717a]"
-								>
-									{{ __("Aucune pièce jointe") }}
-								</span>
+						<!-- Page-level error -->
+						<div v-if="page_error?.length" class="et-err-box rounded-xl p-4">
+							<div class="flex items-center gap-2 text-[13px] font-semibold">
+								<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+									<line x1="12" y1="9" x2="12" y2="13" />
+									<line x1="12" y1="17" x2="12.01" y2="17" />
+								</svg>
+								<span>{{ __("Vérifiez les points suivants") }}</span>
 							</div>
-
-							<!-- Status Chevron Pipeline -->
-							<div class="odoo-statusbar" role="status" :aria-label="status_label">
-								<span
-									class="odoo-stage"
-									:class="status !== 'Comptabilise' ? 'is-active is-draft' : 'is-done'"
-								>
-									{{ __("Brouillon") }}
-								</span>
-								<span
-									class="odoo-stage"
-									:class="status === 'Comptabilise' ? 'is-active is-posted' : ''"
-								>
-									{{ __("Comptabilisé") }}
-								</span>
-							</div>
-						</div>
-
-						<!-- Inline save / delete error banner -->
-						<div v-if="form_error?.length" class="mx-6 mt-4 rounded border border-red-300 bg-red-50 px-4 py-3 text-[13px] text-red-800">
-							<div class="font-semibold">{{ __("Impossible d'enregistrer l'écriture") }}</div>
-							<ul class="mt-1 list-disc space-y-0.5 pl-5 text-red-700">
-								<li v-for="(message, index) in form_error" :key="index">{{ message }}</li>
+							<ul class="mt-2 list-disc space-y-1 pl-5 text-[13px]">
+								<li v-for="(message, index) in page_error" :key="index">{{ message }}</li>
 							</ul>
 						</div>
 
-						<!-- Sheet Body -->
-						<div class="px-6 py-5">
-							<!-- Odoo oe_title block -->
-							<div class="mb-5 border-b border-[#eef0f2] pb-4">
-								<div class="text-[11px] font-semibold uppercase tracking-wider text-[#68717a]">
-									{{ __("Écriture Client") }} · {{ __("Journal") }} {{ doc.journal || DEFAULT_JOURNAL }}
+						<template v-else>
+							<!-- Loading skeleton -->
+							<div v-if="loading_doc" class="et-card rounded-xl p-6">
+								<div class="et-skeleton h-10 w-64 animate-pulse rounded-lg" />
+								<div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+									<div v-for="i in 6" :key="i" class="et-skeleton h-9 animate-pulse rounded-lg" />
 								</div>
-								<div class="mt-1 flex flex-wrap items-baseline gap-3">
-									<h2 class="font-mono text-[22px] font-bold tracking-tight text-[#1f272e]">
-										{{ doc.mvt || __("Nouvelle écriture") }}
-									</h2>
-									<span
-										v-if="!doc.mvt"
-										class="rounded border border-dashed border-[#d1d8dd] bg-[#f8f9fa] px-2 py-0.5 text-[11px] text-[#68717a]"
-									>
-										{{ __("N° MVT attribué à l'enregistrement") }}
-									</span>
-								</div>
+								<div class="et-skeleton mt-6 h-36 animate-pulse rounded-lg" />
 							</div>
 
-							<!-- Classic 2-Column Metadata Section -->
-							<div class="frappe-form-grid grid grid-cols-1 gap-x-10 gap-y-4 md:grid-cols-2">
-								<!-- Left Group -->
-								<div class="space-y-3.5">
-									<FormControl
-										v-model="doc.date_operation"
-										type="date"
-										:label="__('Date Operation')"
-										:required="true"
-										:disabled="is_inspect"
-									/>
-									<FormControl
-										v-model="doc.journal"
-										type="select"
-										:label="__('Journal')"
-										:required="true"
-										:options="journal_options"
-										:disabled="is_inspect"
-									/>
-									<FormControl
-										v-model="doc.ref_doc"
-										:label="__('Ref/N°doc')"
-										:required="true"
-										:disabled="is_inspect"
-									/>
-								</div>
+							<template v-else-if="doc">
+								<!-- Document Card Header & Form Fields -->
+								<section class="et-card overflow-hidden rounded-xl">
+									<div class="et-doc-head flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center">
+										<div class="flex min-w-0 items-start gap-3 sm:items-center">
+											<div class="et-doc-icon flex size-10 shrink-0 items-center justify-center rounded-xl">
+												<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+													<rect x="3" y="3" width="18" height="18" rx="2" />
+													<line x1="3" y1="9" x2="21" y2="9" />
+													<line x1="9" y1="21" x2="9" y2="9" />
+												</svg>
+											</div>
+											<div class="min-w-0">
+												<div class="flex flex-wrap items-center gap-2">
+													<span class="et-faint text-[11px] font-semibold uppercase tracking-wider">{{ __("Écriture Client") }}</span>
+													<span class="et-faint">·</span>
+													<span class="et-jrn-badge" :class="journal_badge_class(doc.journal || DEFAULT_JOURNAL)">
+														{{ __("Journal") }} {{ doc.journal || DEFAULT_JOURNAL }}
+													</span>
+													<span v-if="!doc.mvt" class="et-mvt-auto rounded-md px-2 py-0.5 font-mono text-[11px]">
+														{{ __("N° MVT attribué à l'enregistrement") }}
+													</span>
+													<button
+														v-if="has_source"
+														type="button"
+														class="et-source-chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
+														@click="open_source"
+													>
+														<span>{{ mode === 'inspect' ? __('Voir la source') : `${__(doc.source_doctype)} ${doc.source_name}` }}</span>
+													</button>
+												</div>
+												<h2 class="et-strong mt-0.5 font-mono text-[18px] font-bold tracking-tight">
+													{{ doc.mvt || __("Nouvelle écriture") }}
+												</h2>
+											</div>
+										</div>
 
-								<!-- Right Group -->
-								<div class="space-y-3.5">
-									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-										<FormControl
-											v-model="doc.devise"
-											type="select"
-											:label="__('Devise')"
-											:options="currency_options"
-											:disabled="is_inspect"
-										/>
-										<FormControl
-											v-model="doc.mvt"
-											:label="__('MVT')"
-											:placeholder="__('Auto')"
-											:disabled="true"
-										/>
+										<!-- Segmented Status Indicator -->
+										<div class="et-segmented inline-flex shrink-0 items-center self-start rounded-lg p-1 text-[12px] font-medium sm:self-center" role="status" :aria-label="status_label">
+											<span
+												class="inline-flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+												:class="status !== 'Comptabilise' ? 'et-badge-warn font-semibold shadow-sm' : 'et-faint'"
+											>
+												<span class="size-1.5 rounded-full" :class="status !== 'Comptabilise' ? 'bg-amber-500' : 'bg-current opacity-40'"></span>
+												{{ __("Brouillon") }}
+											</span>
+											<span
+												class="inline-flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors"
+												:class="status === 'Comptabilise' ? 'et-badge-ok font-semibold shadow-sm' : 'et-faint'"
+											>
+												<span class="size-1.5 rounded-full" :class="status === 'Comptabilise' ? 'bg-emerald-500' : 'bg-current opacity-40'"></span>
+												{{ __("Comptabilisé") }}
+											</span>
+										</div>
 									</div>
 
-									<div class="space-y-2">
-										<FormControl
-											v-model="doc.libelle"
-											:label="__('Libelle')"
-											:disabled="is_inspect"
-										/>
-										<div class="pt-0.5">
+									<!-- Inline save / delete error banner -->
+									<div v-if="form_error?.length" class="et-err-box mx-5 mt-4 rounded-xl px-4 py-3 text-[13px]">
+										<div class="font-semibold">{{ __("Impossible d'enregistrer l'écriture") }}</div>
+										<ul class="mt-1 list-disc space-y-0.5 pl-5">
+											<li v-for="(message, index) in form_error" :key="index">{{ message }}</li>
+										</ul>
+									</div>
+
+									<!-- Form Fields Grid -->
+									<div class="frappe-form-grid grid grid-cols-1 gap-4 p-5 md:grid-cols-12">
+										<div class="md:col-span-3">
+											<FormControl
+												v-model="doc.date_operation"
+												type="date"
+												:label="__('Date Opération')"
+												:required="true"
+												:disabled="is_inspect"
+											/>
+										</div>
+										<div class="md:col-span-2">
+											<FormControl
+												v-model="doc.journal"
+												type="select"
+												:label="__('Journal')"
+												:required="true"
+												:options="journal_options"
+												:disabled="is_inspect"
+											/>
+										</div>
+										<div class="md:col-span-3">
+											<FormControl
+												v-model="doc.ref_doc"
+												:label="__('Ref / N°doc')"
+												:required="true"
+												:disabled="is_inspect"
+											/>
+										</div>
+										<div class="md:col-span-2">
+											<FormControl
+												v-model="doc.devise"
+												type="select"
+												:label="__('Devise')"
+												:options="currency_options"
+												:disabled="is_inspect"
+											/>
+										</div>
+										<div class="md:col-span-2">
+											<FormControl
+												v-model="doc.mvt"
+												:label="__('MVT')"
+												:placeholder="__('Auto')"
+												:disabled="true"
+											/>
+										</div>
+
+										<div class="md:col-span-8">
+											<FormControl
+												v-model="doc.libelle"
+												:label="__('Libellé général')"
+												:disabled="is_inspect"
+											/>
+										</div>
+										<div class="flex items-end pb-2 md:col-span-4">
 											<FormControl
 												v-model="doc.apply_libelle_to_lines"
 												type="checkbox"
-												:label="__('Apply libelle to all lines')"
+												:label="__('Appliquer ce libellé à toutes les lignes')"
 												:disabled="is_inspect"
 											/>
 										</div>
 									</div>
-								</div>
-							</div>
+								</section>
 
-							<!-- Odoo Notebook Tab Header + Lines Section -->
-							<div class="mt-6">
-								<div class="flex flex-wrap items-end justify-between gap-2 border-b border-[#d1d8dd]">
-									<div class="-mb-px inline-flex items-center gap-2 rounded-t border border-b-white border-[#d1d8dd] bg-white px-4 py-2 text-[13px] font-semibold text-[#1f272e]">
-										<span>{{ __("Lignes d'écriture") }}</span>
-										<span class="rounded-full bg-[#f4f5f7] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#525c68]">
-											{{ doc.lines.length }}
+								<!-- Journal Entry Lines Card -->
+								<section class="et-card overflow-visible rounded-xl">
+									<div class="et-card-bar flex flex-wrap items-center justify-between gap-2 rounded-t-xl px-5 py-3">
+										<div class="flex items-center gap-2.5">
+											<h2 class="et-strong text-[13.5px] font-semibold">{{ __("Lignes d'écriture") }}</h2>
+											<span class="et-pill-neutral rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold">
+												{{ doc.lines.length }}
+											</span>
+										</div>
+
+										<span
+											v-if="party_rule?.prefix"
+											class="et-badge-warn inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+										>
+											<span class="size-1.5 rounded-full bg-amber-500"></span>
+											<span>
+												{{ __("Compte") }} {{ party_rule.prefix }}* ({{ party_rule.label }}) →
+												{{ party_rule.side === 'Credit' ? __('Crédit') : __('Débit') }}
+											</span>
 										</span>
 									</div>
 
-									<div
-										v-if="party_rule?.prefix"
-										class="mb-1.5 inline-flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800"
-									>
-										<span class="size-1.5 rounded-full bg-amber-500" />
-										<span>
-											{{ __("Compte") }} {{ party_rule.prefix }}* ({{ party_rule.label }}) →
-											{{ party_rule.side === 'Credit' ? __('Crédit') : __('Débit') }}
-										</span>
+									<div class="p-4">
+										<EntryLinesGrid
+											:lines="doc.lines"
+											:party-rule="party_rule"
+											:show-tresorerie="show_tresorerie"
+											:devise="doc.devise || 'TND'"
+											:read-only="is_inspect"
+											@add-row="doc.lines.push(empty_row())"
+											@remove-row="(index) => doc.lines.splice(index, 1)"
+										/>
 									</div>
-								</div>
-
-								<div class="pt-3">
-									<EntryLinesGrid
-										:lines="doc.lines"
-										:party-rule="party_rule"
-										:show-tresorerie="show_tresorerie"
-										:devise="doc.devise || 'TND'"
-										:read-only="is_inspect"
-										@add-row="doc.lines.push(empty_row())"
-										@remove-row="(index) => doc.lines.splice(index, 1)"
-									/>
-								</div>
-							</div>
-
-						</div>
-					</div>
-				</template>
+								</section>
+							</template>
+						</template>
 					</div>
 				</div>
 			</div>
@@ -1144,85 +1303,426 @@ watch(
 </template>
 
 <style scoped>
-/* Classic Frappe FormControl polish inside the sheet */
-.frappe-form-grid :deep(label),
-.frappe-form-grid :deep([data-slot="label"]) {
-	font-size: 12px !important;
-	font-weight: 500 !important;
-	color: #525c68 !important;
-	margin-bottom: 4px !important;
+/* ── Light Design Tokens ─────────────────────────────────────────────────── */
+.entries-island {
+	--et-canvas: #f5f6f8;
+	--et-surface: #ffffff;
+	--et-surface-alt: rgba(248, 250, 252, 0.72);
+	--et-surface-head: #f8fafc;
+	--et-surface-track: #f1f5f9;
+	--et-surface-hover: rgba(239, 246, 255, 0.45);
+	--et-border: #e2e8f0;
+	--et-border-input: #d1d5db;
+	--et-divider: #f1f5f9;
+	--et-text: #0f172a;
+	--et-text-secondary: #334155;
+	--et-text-muted: #64748b;
+	--et-text-faint: #94a3b8;
+	--et-primary-bg: #0f172a;
+	--et-primary-fg: #ffffff;
+	--et-primary-hover: #1e293b;
+	--et-link: #2563eb;
+	--et-debit: #047857;
+	--et-credit: #be123c;
+	--et-ok-bg: #ecfdf5;
+	--et-ok-fg: #047857;
+	--et-ok-bd: #a7f3d0;
+	--et-warn-bg: #fffbeb;
+	--et-warn-fg: #92400e;
+	--et-warn-bd: #fde68a;
+	--et-err-bg: #fef2f2;
+	--et-err-fg: #b91c1c;
+	--et-err-bd: #fecaca;
+	--et-brand-bg: #eff6ff;
+	--et-brand-fg: #1d4ed8;
+	--et-brand-bd: #bfdbfe;
+	--et-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	--et-viewer-bg: #eef0f3;
+	--et-skeleton: #e2e8f0;
+
+	background: var(--et-canvas);
+	color: var(--et-text);
+	font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	-webkit-font-smoothing: antialiased;
 }
 
+/* ── Exact Frappe Espresso Dark Mode Tokens (colors.css) ─────────────────── */
+.entries-island.entries-dark,
+:global([data-theme="dark"]) .entries-island {
+	--et-canvas: #171717;
+	--et-surface: #1f1f1f;
+	--et-surface-alt: #242424;
+	--et-surface-head: #242424;
+	--et-surface-track: #292929;
+	--et-surface-hover: #292929;
+	--et-border: #383838;
+	--et-border-input: #424242;
+	--et-divider: #292929;
+	--et-text: #f8f8f8;
+	--et-text-secondary: #d9d9d9;
+	--et-text-muted: #999999;
+	--et-text-faint: #7a7a7a;
+	--et-primary-bg: #f8f8f8;
+	--et-primary-fg: #171717;
+	--et-primary-hover: #d9d9d9;
+	--et-link: #76bef9;
+	--et-debit: #7edaa1;
+	--et-credit: #f79596;
+	--et-ok-bg: #0a3020;
+	--et-ok-fg: #7edaa1;
+	--et-ok-bd: #173b2c;
+	--et-warn-bg: #3d2c0a;
+	--et-warn-fg: #fcd34d;
+	--et-warn-bd: #5c4312;
+	--et-err-bg: #4c0d0d;
+	--et-err-fg: #f79596;
+	--et-err-bd: #6b1515;
+	--et-brand-bg: #0f233d;
+	--et-brand-fg: #76bef9;
+	--et-brand-bd: #063465;
+	--et-shadow: none;
+	--et-viewer-bg: #171717;
+	--et-skeleton: #292929;
+
+	color-scheme: dark;
+}
+
+/* Base Surface / Text Helpers */
+.et-header {
+	background: var(--et-surface);
+	border-bottom: 1px solid var(--et-border);
+}
+.et-card {
+	background: var(--et-surface);
+	border: 1px solid var(--et-border);
+	box-shadow: var(--et-shadow);
+}
+.et-card-bar {
+	background: var(--et-surface-alt);
+	border-bottom: 1px solid var(--et-border);
+}
+.et-card-foot {
+	background: var(--et-surface-alt);
+	border-top: 1px solid var(--et-border);
+}
+.et-doc-head {
+	border-bottom: 1px solid var(--et-divider);
+}
+.et-brand-icon,
+.et-doc-icon {
+	background: var(--et-brand-bg);
+	color: var(--et-brand-fg);
+	border: 1px solid var(--et-brand-bd);
+}
+.et-strong,
+.entries-island :deep(.et-strong) { color: var(--et-text); }
+.et-lbl,
+.entries-island :deep(.et-lbl) { color: var(--et-text-muted); }
+.et-faint { color: var(--et-text-faint); }
+.et-link { color: var(--et-link); }
+.et-debit { color: var(--et-debit); }
+.et-credit { color: var(--et-credit); }
+.et-divider,
+.entries-island :deep(.et-divider) { background: var(--et-border); }
+.et-skeleton { background: var(--et-skeleton); }
+
+/* Pills & Badges */
+.et-pill-neutral,
+.entries-island :deep(.et-pill-neutral) {
+	background: var(--et-surface-track);
+	border: 1px solid var(--et-border);
+	color: var(--et-text-secondary);
+}
+.et-ctx-pill {
+	background: var(--et-surface-track);
+	border: 1px solid var(--et-border);
+	color: var(--et-text-muted);
+}
+.et-segmented {
+	background: var(--et-surface-track);
+	border: 1px solid var(--et-border);
+}
+.et-badge-ok,
+.entries-island :deep(.et-badge-ok) {
+	background: var(--et-ok-bg);
+	color: var(--et-ok-fg);
+	border: 1px solid var(--et-ok-bd);
+}
+.et-badge-warn {
+	background: var(--et-warn-bg);
+	color: var(--et-warn-fg);
+	border: 1px solid var(--et-warn-bd);
+}
+.et-badge-err,
+.entries-island :deep(.et-badge-err) {
+	background: var(--et-err-bg);
+	color: var(--et-err-fg);
+	border: 1px solid var(--et-err-bd);
+}
+.et-mvt-auto {
+	background: var(--et-surface-alt);
+	border: 1px dashed var(--et-border-input);
+	color: var(--et-text-muted);
+}
+.et-source-chip {
+	background: var(--et-brand-bg);
+	border: 1px solid var(--et-brand-bd);
+	color: var(--et-brand-fg);
+}
+.et-err-box {
+	background: var(--et-err-bg);
+	border: 1px solid var(--et-err-bd);
+	color: var(--et-err-fg);
+}
+
+/* Journal Badges */
+.et-jrn-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 34px;
+	padding: 2px 7px;
+	border-radius: 6px;
+	font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+	font-size: 10.5px;
+	font-weight: 600;
+	border: 1px solid var(--et-border);
+}
+.et-jrn-OD, .et-jrn-default { background: var(--et-surface-track); color: var(--et-text-secondary); border-color: var(--et-border); }
+.et-jrn-AC { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.et-jrn-BQ { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.et-jrn-ATB { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.et-jrn-VT { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.et-jrn-CA { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+
+.entries-dark .et-jrn-AC, :global([data-theme="dark"]) .entries-island .et-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
+.entries-dark .et-jrn-BQ, :global([data-theme="dark"]) .entries-island .et-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
+.entries-dark .et-jrn-ATB, :global([data-theme="dark"]) .entries-island .et-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
+.entries-dark .et-jrn-VT, :global([data-theme="dark"]) .entries-island .et-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
+.entries-dark .et-jrn-CA, :global([data-theme="dark"]) .entries-island .et-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
+
+/* Buttons */
+.et-btn {
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 0 12px;
+	border-radius: 8px;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.et-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.et-btn-icon { width: 32px; padding: 0; }
+.et-btn-outline {
+	background: var(--et-surface);
+	border: 1px solid var(--et-border);
+	color: var(--et-text-secondary);
+}
+.et-btn-outline:hover:not(:disabled) {
+	background: var(--et-surface-track);
+	border-color: var(--et-border-input);
+	color: var(--et-text);
+}
+.et-btn-ghost {
+	background: transparent;
+	border: 1px solid transparent;
+	color: var(--et-text-muted);
+}
+.et-btn-ghost:hover:not(:disabled) {
+	background: var(--et-surface-track);
+	color: var(--et-text);
+}
+.et-btn-primary {
+	background: var(--et-primary-bg);
+	border: 1px solid var(--et-primary-bg);
+	color: var(--et-primary-fg);
+	font-weight: 600;
+	padding: 0 14px;
+}
+.et-btn-primary:hover:not(:disabled) {
+	background: var(--et-primary-hover);
+	border-color: var(--et-primary-hover);
+}
+.et-btn-danger {
+	background: var(--et-err-bg);
+	border: 1px solid var(--et-err-bd);
+	color: var(--et-err-fg);
+	font-weight: 600;
+}
+
+/* Inputs & Frappe FormControl styling */
+.et-input {
+	height: 36px;
+	background: var(--et-surface);
+	border: 1px solid var(--et-border-input);
+	border-radius: 8px;
+	padding: 0 11px;
+	font-size: 13px;
+	color: var(--et-text);
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.et-input::placeholder { color: var(--et-text-faint); }
+.et-input:focus {
+	outline: none;
+	border-color: var(--et-link);
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.entries-dark .et-input:focus,
+:global([data-theme="dark"]) .entries-island .et-input:focus {
+	border-color: #575757;
+	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
+}
+
+.frappe-form-grid :deep(label),
+.frappe-form-grid :deep([data-slot="label"]) {
+	font-size: 11.5px !important;
+	font-weight: 600 !important;
+	color: var(--et-text-secondary) !important;
+	margin-bottom: 5px !important;
+}
 .frappe-form-grid :deep(input:not([type="checkbox"])),
 .frappe-form-grid :deep(select),
 .frappe-form-grid :deep(button[role="combobox"]) {
-	height: 32px !important;
-	min-height: 32px !important;
-	border-radius: 4px !important;
-	border-color: #d1d8dd !important;
-	background-color: #f8f9fa !important;
+	height: 36px !important;
+	min-height: 36px !important;
+	border-radius: 8px !important;
+	border: 1px solid var(--et-border-input) !important;
+	background-color: var(--et-surface) !important;
 	font-size: 13px !important;
-	color: #1f272e !important;
-	transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+	color: var(--et-text) !important;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-
+.entries-dark .frappe-form-grid :deep(input:not([type="checkbox"])),
+.entries-dark .frappe-form-grid :deep(select),
+:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"])),
+:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select) {
+	background-color: #242424 !important;
+}
 .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
 .frappe-form-grid :deep(select:focus),
 .frappe-form-grid :deep(button[role="combobox"]:focus) {
-	background-color: #ffffff !important;
-	border-color: #2490ef !important;
-	box-shadow: 0 0 0 2px rgba(36, 144, 239, 0.15) !important;
+	border-color: #2563eb !important;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
 	outline: none !important;
 }
-
+.entries-dark .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
+.entries-dark .frappe-form-grid :deep(select:focus),
+:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
+:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select:focus) {
+	background-color: #171717 !important;
+	border-color: #575757 !important;
+	box-shadow: var(--focus-default, 0 0 0 3px #464646cc) !important;
+}
 .frappe-form-grid :deep(input:disabled),
 .frappe-form-grid :deep(select:disabled) {
-	background-color: #f4f5f7 !important;
-	color: #525c68 !important;
+	background-color: var(--et-surface-head) !important;
+	color: var(--et-text-muted) !important;
+	border-color: var(--et-border) !important;
 	opacity: 1 !important;
 }
 
-/* Odoo-style chevron status pipeline */
-.odoo-statusbar {
-	display: inline-flex;
-	align-items: stretch;
-	border: 1px solid #d1d8dd;
-	border-radius: 4px;
-	overflow: hidden;
-	background: #ffffff;
+/* Split Pane */
+.et-split-aside {
+	border-bottom: 1px solid var(--et-border);
+}
+@media (min-width: 1024px) {
+	.et-split-aside {
+		border-bottom: 0;
+		border-right: 1px solid var(--et-border);
+	}
+}
+.et-resizer {
+	background: var(--et-surface-track);
+	color: var(--et-text-faint);
+}
+.et-resizer:hover,
+.et-resizer.is-resizing {
+	background: var(--et-link);
+	color: #ffffff;
 }
 
-.odoo-stage {
-	position: relative;
-	padding: 4px 14px 4px 18px;
-	font-size: 12px;
-	font-weight: 600;
-	color: #8d99a6;
-	background: #ffffff;
-	line-height: 1.4;
-	user-select: none;
+/* Deep Styles for Shared Sub-components (EntryLinesGrid, TotalsFooter, DocumentViewer, Autocomplete) */
+.entries-island :deep(.et-grid-card) {
+	background: var(--et-surface);
+	border: 1px solid var(--et-border);
 }
-
-.odoo-stage:first-child {
-	padding-left: 12px;
+.entries-island :deep(.et-grid-head) {
+	background: var(--et-surface-head);
+	border-bottom: 1px solid var(--et-border);
+	color: var(--et-text-muted);
 }
-
-.odoo-stage + .odoo-stage {
-	border-left: 1px solid #d1d8dd;
+.entries-island :deep(.et-th-hint) { color: var(--et-text-faint); }
+.entries-island :deep(.et-grid-body) > tr + tr {
+	border-top: 1px solid var(--et-divider);
 }
-
-.odoo-stage.is-done {
-	color: #36414c;
-	background: #f4f5f7;
+.entries-island :deep(.et-grid-row:hover) {
+	background: var(--et-surface-hover);
 }
-
-.odoo-stage.is-active.is-draft {
-	color: #92400e;
-	background: #fef3c7;
+.entries-island :deep(.et-row-no) { color: var(--et-text-faint); }
+.entries-island :deep(.et-grid-foot) {
+	background: var(--et-surface-alt);
+	border-top: 1px solid var(--et-border);
 }
-
-.odoo-stage.is-active.is-posted {
-	color: #065f46;
-	background: #d1fae5;
+.entries-island :deep(.et-cell-input) {
+	background: transparent;
+	border: 1px solid transparent;
+	color: var(--et-text);
+	transition: all 0.12s ease;
+}
+.entries-island :deep(.et-cell-input::placeholder) { color: var(--et-text-faint); }
+.entries-island :deep(.et-cell-input:hover:not(:disabled)) {
+	background: var(--et-surface-head);
+	border-color: var(--et-border);
+}
+.entries-island :deep(.et-cell-input:focus) {
+	outline: none;
+	background: var(--et-surface);
+	border-color: var(--et-link);
+	box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+}
+.entries-island :deep(.et-expected-input) {
+	background: var(--et-warn-bg);
+	border-color: var(--et-warn-bd);
+}
+.entries-island :deep(.et-num-active) { color: var(--et-text); }
+.entries-island :deep(.et-note-warn) { color: var(--et-warn-fg); }
+.entries-island :deep(.et-row-btn) { color: var(--et-text-faint); }
+.entries-island :deep(.et-row-btn-swap:hover) { background: var(--et-brand-bg); color: var(--et-brand-fg); }
+.entries-island :deep(.et-row-btn-del:hover) { background: var(--et-err-bg); color: var(--et-err-fg); }
+.entries-island :deep(.et-add-row-btn) {
+	background: var(--et-surface);
+	border: 1px solid var(--et-border);
+	color: var(--et-text-secondary);
+}
+.entries-island :deep(.et-add-row-btn:hover) {
+	background: var(--et-brand-bg);
+	border-color: var(--et-brand-bd);
+	color: var(--et-brand-fg);
+}
+.entries-island :deep(.et-totals-bar) {
+	background: var(--et-surface);
+	border-top: 1px solid var(--et-border);
+	box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.04);
+}
+.entries-island :deep(.et-solde-ok) { color: var(--et-debit); }
+.entries-island :deep(.et-solde-err) { color: var(--et-credit); }
+.entries-island :deep(.et-viewer-root) { background: var(--et-viewer-bg); }
+.entries-island :deep(.et-viewer-bar) {
+	background: var(--et-surface);
+	border-bottom: 1px solid var(--et-border);
+}
+.entries-island :deep(.et-viewer-icon),
+.entries-island :deep(.et-viewer-group) {
+	background: var(--et-surface-track);
+	border: 1px solid var(--et-border);
+	color: var(--et-text-secondary);
+}
+.entries-island :deep(.et-viewer-sep) {
+	border-left: 1px solid var(--et-border);
+	border-right: 1px solid var(--et-border);
 }
 </style>
