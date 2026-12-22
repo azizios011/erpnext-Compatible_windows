@@ -17,7 +17,7 @@ import { Badge, Button } from "frappe-ui";
 import FacturePdfViewer from "./facture_pdf_viewer.vue";
 
 const DOCTYPE = "Facture Achat";
-const PAGE = "facture-achat";
+const PAGE = "facture-achat-view";
 const TITLE = "Facture Achat";
 const FACT_API = "erpnext.custom_modules.facturation.api";
 const PAGE_SIZE = 50;
@@ -733,6 +733,117 @@ async function delete_doc() {
 	});
 }
 
+// ── right-side Print Designer PDF Preview drawer ────────────────────────────
+const preview_open = ref(false);
+const preview_loading = ref(false);
+const preview_error = ref("");
+const preview_view = ref("pdf"); // "pdf" | "html"
+const preview_template = ref("");
+const preview_templates = ref([]);
+const preview_engine = ref("");
+const preview_filename = ref("facture-achat.pdf");
+const preview_html = ref("");
+const preview_pdf_url = ref("");
+
+function revoke_preview_url() {
+	if (preview_pdf_url.value) {
+		URL.revokeObjectURL(preview_pdf_url.value);
+		preview_pdf_url.value = "";
+	}
+}
+
+async function refresh_preview(tpl = "") {
+	preview_loading.value = true;
+	preview_error.value = "";
+	try {
+		const c = calc.value;
+		const doc_obj = {
+			name: doc.name || "",
+			mvt: doc.mvt || "",
+			journal: doc.journal || "AC",
+			posting_date: doc.posting_date,
+			due_date: doc.due_date || "",
+			reference_number: doc.reference_number || "",
+			doc_subtype: doc.doc_subtype || "",
+			order_ref: doc.order_ref || "",
+			internal_stamp: doc.internal_stamp || "",
+			truck_code: doc.truck_code || "",
+			status: doc.status || "Pending",
+			supplier: doc.supplier || "",
+			supplier_name_ocr: doc.supplier_name_ocr || "",
+			supplier_mf: doc.supplier_mf || "",
+			supplier_ets: doc.supplier_ets || "",
+			supplier_address: doc.supplier_address || "",
+			client_name: doc.client_name || "",
+			client_mf: doc.client_mf || "",
+			client_code: doc.client_code || "",
+			client_address: doc.client_address || "",
+			payment_mode: doc.payment_mode || "",
+			amount_words: doc.amount_words || "",
+			total_brut_ht: c.brut,
+			total_remise: c.remise,
+			total_net_ht: c.netHt,
+			total_dc: c.dc,
+			total_tva_base: c.tvaBase,
+			total_tva: c.tva,
+			timbre_fiscal: c.timbre,
+			total_ttc: c.ttc,
+			description: doc.description || "",
+			items: doc.items.map((r, i) => ({
+				ref: r.ref || "",
+				designation: r.designation || "",
+				unit: r.unit || "",
+				qty: flt(r.qty),
+				pu_brut: round3(r.pu_brut),
+				rem_pct: flt(r.rem_pct),
+				net_ht: round3(c.computedRows[i]?.rNet ?? 0),
+				dc_pct: flt(r.dc_pct),
+				tva_pct: flt(r.tva_pct),
+				total_ttc: round3(c.computedRows[i]?.rTtc ?? 0),
+			})),
+			taxes: c.tvaRows,
+		};
+		const res = await frappe.xcall(`${FACT_API}.render_facture_achat_pdf`, {
+			doc_json: JSON.stringify(doc_obj),
+			template: tpl || preview_template.value || "",
+		});
+		preview_html.value = res.html || "";
+		preview_engine.value = res.engine || "";
+		preview_filename.value = res.filename || "facture-achat.pdf";
+		preview_templates.value = res.available_templates || [];
+		if (res.template_name && !preview_template.value) {
+			preview_template.value = res.template_name;
+		}
+		revoke_preview_url();
+		if (res.pdf_base64) {
+			const bin = atob(res.pdf_base64);
+			const bytes = new Uint8Array(bin.length);
+			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+			const blob = new Blob([bytes], { type: "application/pdf" });
+			preview_pdf_url.value = URL.createObjectURL(blob);
+		}
+	} catch (err) {
+		preview_error.value = extract_error(err);
+	} finally {
+		preview_loading.value = false;
+	}
+}
+
+function open_preview_pane() {
+	preview_open.value = true;
+	refresh_preview();
+}
+
+function download_preview_pdf() {
+	if (!preview_pdf_url.value) return;
+	const a = document.createElement("a");
+	a.href = preview_pdf_url.value;
+	a.download = preview_filename.value;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+}
+
 // ── JSON & VLM prompt ───────────────────────────────────────────────────────
 const json_payload = computed(() => {
 	const c = calc.value;
@@ -923,6 +1034,7 @@ onBeforeUnmount(() => {
 	clearTimeout(supplier_timer);
 	window.$(document).off("axeane-context-changed.fa-island");
 	window.removeEventListener("resize", update_island_height);
+	revoke_preview_url();
 });
 
 function status_theme(st) {
@@ -1143,6 +1255,13 @@ function status_theme(st) {
 						@click="open_entry_action(doc.name)"
 					>
 						{{ __("Saisie écriture") }}
+					</button>
+					<button
+						type="button"
+						class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+						@click="open_preview_pane"
+					>
+						{{ __("Preview") }}
 					</button>
 					<button
 						v-if="doc.entry && doc.entry_doctype"
@@ -1724,6 +1843,80 @@ function status_theme(st) {
 				</section>
 			</main>
 		</template>
+
+		<!-- ═══ RIGHT-SIDE PDF ENGINE PREVIEW PANE (Print Designer) ═══ -->
+		<div v-if="preview_open" class="fixed inset-0 z-[1050] flex justify-end">
+			<div class="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]" @click="preview_open = false"></div>
+			<aside class="relative z-10 w-full max-w-[760px] h-full bg-white shadow-2xl border-l border-gray-300 flex flex-col">
+				<div class="px-4 py-3 bg-white border-b border-gray-200 flex items-center justify-between gap-2 shrink-0">
+					<div class="min-w-0">
+						<div class="text-sm font-semibold text-gray-900 truncate">{{ __("Aperçu PDF — Print Designer") }}</div>
+						<div class="text-[11px] text-gray-500 truncate">{{ preview_engine || preview_filename }}</div>
+					</div>
+					<div class="flex items-center gap-1.5 shrink-0">
+						<select
+							v-if="preview_templates.length"
+							v-model="preview_template"
+							class="text-xs bg-gray-100 border border-gray-200 rounded-md px-2 py-1 max-w-[180px]"
+							@change="refresh_preview(preview_template)"
+						>
+							<option v-for="t in preview_templates" :key="t.name" :value="t.name">{{ t.label }}</option>
+						</select>
+						<button
+							type="button"
+							class="text-[11px] font-medium px-2 py-1 rounded border transition"
+							:class="preview_view === 'pdf' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200'"
+							@click="preview_view = 'pdf'"
+						>PDF</button>
+						<button
+							type="button"
+							class="text-[11px] font-medium px-2 py-1 rounded border transition"
+							:class="preview_view === 'html' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200'"
+							@click="preview_view = 'html'"
+						>HTML</button>
+						<button
+							type="button"
+							class="text-xs font-medium px-2 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+							:disabled="preview_loading"
+							@click="refresh_preview()"
+						>{{ __("Actualiser") }}</button>
+						<button
+							v-if="preview_pdf_url"
+							type="button"
+							class="text-xs font-medium px-2.5 py-1 rounded bg-[#2490ef] hover:bg-blue-600 text-white"
+							@click="download_preview_pdf"
+						>{{ __("Télécharger") }}</button>
+						<button
+							type="button"
+							class="p-1.5 rounded hover:bg-gray-100 text-gray-500 text-sm leading-none"
+							:title="__('Fermer')"
+							@click="preview_open = false"
+						>✕</button>
+					</div>
+				</div>
+
+				<div class="flex-1 min-h-0 bg-[#e5e7eb] p-3 flex flex-col">
+					<div v-if="preview_loading" class="m-auto bg-white border border-gray-200 rounded-lg px-5 py-3 text-xs text-gray-600 shadow-sm">
+						{{ __("Génération du PDF via Print Designer...") }}
+					</div>
+					<div v-else-if="preview_error" class="m-auto max-w-md bg-red-50 border border-red-200 rounded-lg p-4 text-xs text-red-700">
+						{{ preview_error }}
+					</div>
+					<iframe
+						v-else-if="preview_view === 'pdf' && preview_pdf_url"
+						:src="preview_pdf_url"
+						class="w-full h-full bg-white rounded-md shadow border border-gray-300"
+						title="PDF Preview"
+					></iframe>
+					<iframe
+						v-else-if="preview_html"
+						:srcdoc="preview_html"
+						class="w-full h-full bg-white rounded-md shadow border border-gray-300"
+						title="HTML Preview"
+					></iframe>
+				</div>
+			</aside>
+		</div>
 	</div>
 </template>
 
