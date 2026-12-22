@@ -740,6 +740,56 @@ function save_new_field_rule() {
 	toast(__('Règle ajoutée : "{0}"', [fn]));
 }
 
+// ── native Frappe Desk page-head buttons ────────────────────────────────────
+function get_desk_page() {
+	return window.cur_page?.page || null;
+}
+function clear_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+function sync_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	clear_desk_buttons();
+	if (!has_context.value) return;
+
+	if (mode.value === "list") {
+		p.add_inner_button(__("Actualiser"), () => load_list());
+		p.set_primary_action(__("Nouveau RS Achat"), () => open_new());
+		return;
+	}
+
+	p.add_inner_button(__("← Liste"), () => back_to_list());
+	p.add_inner_button(show_viewer.value ? __("Masquer PDF") : __("Afficher PDF"), () => {
+		show_viewer.value = !show_viewer.value;
+	});
+	p.add_inner_button(__("Verify RS Math"), () => verify_math());
+	if (doc.name) {
+		p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
+	}
+	if (doc.entry && doc.entry_doctype) {
+		p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
+	}
+	p.add_inner_button(__("Export JSON"), () => export_json());
+	if (!is_readonly.value && doc.name) {
+		p.add_inner_button(__("Supprimer"), () => delete_doc());
+	}
+	if (is_readonly.value && doc.name) {
+		p.set_primary_action(__("Modifier"), () => frappe.set_route(PAGE, "modify", doc.name));
+	} else if (!is_readonly.value) {
+		p.set_primary_action(__("Save"), () => save_doc());
+	}
+}
+
+watch(
+	[mode, has_context, show_viewer, () => doc.name, () => doc.entry, is_readonly],
+	() => { nextTick(sync_desk_buttons); },
+	{ immediate: true }
+);
+
 // ── lifecycle ───────────────────────────────────────────────────────────────
 function sync_route() {
 	const r = props.route || [];
@@ -765,6 +815,7 @@ onMounted(() => {
 	load_validator_schema();
 	sync_route();
 	nextTick(update_island_height);
+	setTimeout(sync_desk_buttons, 60);
 });
 onBeforeUnmount(() => {
 	clearTimeout(supplier_timer);
@@ -772,6 +823,7 @@ onBeforeUnmount(() => {
 	window.$(document).off("axeane-context-changed.rs-island");
 	window.removeEventListener("resize", update_island_height);
 	revoke_preview_url();
+	clear_desk_buttons();
 });
 
 function status_theme(st) {
@@ -793,20 +845,6 @@ function status_theme(st) {
 
 		<!-- ═══ LIST MODE ═══ -->
 		<template v-else-if="mode === 'list'">
-			<div class="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0 flex-wrap">
-				<div class="flex items-center gap-2.5">
-					<div class="w-8 h-8 rounded-lg bg-[#2490ef] text-white flex items-center justify-center font-bold text-sm shadow-sm">RS</div>
-					<div>
-						<div class="text-sm font-semibold text-gray-900">{{ __("RS Achat — Certificats Retenue à la Source") }}</div>
-						<div class="text-[11px] text-gray-500">{{ context_headline }} · {{ total_rows }} {{ __("certificat(s)") }}</div>
-					</div>
-				</div>
-				<div class="flex items-center gap-2">
-					<Button variant="subtle" :label="__('Actualiser')" @click="load_list" />
-					<Button variant="solid" :label="__('Nouveau RS Achat')" @click="open_new" />
-				</div>
-			</div>
-
 			<div class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-2 flex-wrap shrink-0 text-xs">
 				<input v-model="list_search" type="text" class="rs-input !w-60 !py-1.5" :placeholder="__('Rechercher MVT, N° décl., UUID, fournisseur...')" @keyup.enter="page = 1; load_list()" />
 				<select v-model="list_status" class="rs-input !w-36 !py-1.5" @change="page = 1; load_list()">
@@ -887,52 +925,6 @@ function status_theme(st) {
 
 		<!-- ═══ STUDIO EDITOR MODE ═══ -->
 		<template v-else>
-			<header class="bg-white border-b border-gray-200 px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2 shrink-0">
-				<div class="flex items-center gap-2.5 min-w-0">
-					<button type="button" class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 shrink-0" @click="back_to_list">←</button>
-					<div class="w-8 h-8 rounded-lg bg-[#2490ef] text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm">E</div>
-					<div class="min-w-0">
-						<div class="flex items-center gap-1.5 text-sm font-semibold text-gray-900 truncate">
-							<span class="text-gray-400 font-medium hidden sm:inline">RS Achat /</span>
-							<span>Certificat de Retenue à la Source</span>
-							<span class="text-gray-300 hidden md:inline">/</span>
-							<span class="font-mono text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded hidden md:inline">
-								{{ doc.reference_number || doc.mvt || __("Nouveau") }}
-							</span>
-						</div>
-						<div class="flex items-center gap-1.5 text-[10.5px] text-gray-500 mt-0.5">
-							<span class="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-1.5 rounded-full font-medium hidden sm:inline-flex">{{ context_headline }}</span>
-							<span class="inline-flex items-center gap-1 px-1.5 rounded-full border font-medium" :class="logic_ok ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-amber-700 bg-amber-50 border-amber-200'">
-								{{ logic_ok ? "✓ RS Math Valid" : "⚠ Check RS Values" }}
-							</span>
-							<span class="hidden md:inline text-gray-300">•</span>
-							<span class="hidden md:inline">S. OCR: {{ doc.ocr_status || "Non traite" }}</span>
-						</div>
-					</div>
-				</div>
-
-				<div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-					<button type="button" class="hidden md:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700" @click="show_viewer = !show_viewer">
-						{{ show_viewer ? __("Masquer PDF") : __("Afficher PDF") }}
-					</button>
-					<button type="button" class="hidden sm:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700" @click="verify_math">
-						<span class="text-emerald-600">✓</span> Verify RS Math
-					</button>
-					<button v-if="doc.name" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700" @click="open_entry_action(doc.name)">
-						{{ __("Saisie écriture") }}
-					</button>
-					<button v-if="doc.entry && doc.entry_doctype" type="button" class="hidden lg:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700" @click="view_entry_action">
-						{{ __("Voir l'écriture") }}
-					</button>
-					<button type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md bg-gray-900 hover:bg-gray-800 text-white" @click="export_json">
-						{ } <span class="hidden sm:inline">Export JSON</span>
-					</button>
-					<Button v-if="is_readonly && doc.name" variant="solid" :label="__('Modifier')" @click="frappe.set_route(PAGE, 'modify', doc.name)" />
-					<Button v-if="!is_readonly && doc.name" variant="subtle" theme="red" :loading="deleting" :label="__('Supprimer')" @click="delete_doc" />
-					<Button v-if="!is_readonly" variant="solid" :loading="saving" :label="__('Enregistrer')" @click="save_doc" />
-				</div>
-			</header>
-
 			<div v-if="page_error" class="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{{ page_error }}</div>
 			<div v-else-if="doc_loading" class="flex-1 flex items-center justify-center text-sm text-gray-500">{{ __("Chargement du certificat RS Achat...") }}</div>
 
@@ -959,7 +951,13 @@ function status_theme(st) {
 							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'schema' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'schema'">Structure & VLM Rules</button>
 							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'json' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'json'">JSON & Prompt</button>
 						</div>
-						<span v-if="doc.mvt" class="text-[10.5px] font-mono text-gray-400 shrink-0 hidden sm:inline">{{ doc.mvt }}</span>
+						<div class="flex items-center gap-1.5 text-[10.5px] shrink-0">
+							<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-medium" :class="logic_ok ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-amber-700 bg-amber-50 border-amber-200'">
+								{{ logic_ok ? "✓ RS Math Valid" : "⚠ Check RS Values" }}
+							</span>
+							<span class="hidden sm:inline text-gray-500">OCR: {{ doc.ocr_status || "Non traite" }}</span>
+							<span v-if="doc.mvt" class="font-mono text-gray-400 hidden md:inline">{{ doc.mvt }}</span>
+						</div>
 					</div>
 
 					<div class="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-4">
