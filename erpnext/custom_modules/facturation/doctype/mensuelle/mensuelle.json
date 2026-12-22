@@ -42,7 +42,9 @@
   "lignes_section",
   "lignes",
   "tab_controles",
-  "controles"
+  "controles",
+  "declaration_code",
+  "dm_values_json"
  ],
  "fields": [
   {
@@ -249,10 +251,23 @@
    "fieldtype": "Table",
    "label": "Controles",
    "options": "Mensuelle Controle"
+  },
+  {
+   "default": "0",
+   "fieldname": "declaration_code",
+   "fieldtype": "Select",
+   "label": "Code Déclaration",
+   "options": "0\n1"
+  },
+  {
+   "fieldname": "dm_values_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "DM Values JSON"
   }
  ],
  "links": [],
- "modified": "2026-11-28 12:00:00.000000",
+ "modified": "2026-12-22 14:40:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Mensuelle",
