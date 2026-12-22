@@ -758,6 +758,54 @@ function on_context_changed() {
 	if (mode.value === "list") { page.value = 1; load_list(); }
 	emit("title", [__(TITLE), context_headline.value].filter(Boolean).join(" · "));
 }
+// Native Frappe Desk page-head buttons
+function get_desk_page() {
+	return window.cur_page?.page || null;
+}
+function clear_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+function sync_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	clear_desk_buttons();
+	if (!has_context.value) return;
+
+	if (mode.value === "list") {
+		p.add_inner_button(__("Actualiser"), () => load_list());
+		p.set_primary_action(__("Nouveau RS Achat"), () => open_new());
+		return;
+	}
+
+	p.add_inner_button(__("← Liste"), () => back_to_list());
+	p.add_inner_button(show_viewer.value ? __("Masquer PDF") : __("Afficher PDF"), () => {
+		show_viewer.value = !show_viewer.value;
+	});
+	p.add_inner_button(__("Verify RS Math"), () => verify_math());
+	if (doc.name) {
+		p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
+	}
+	if (doc.entry && doc.entry_doctype) {
+		p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
+	}
+	p.add_inner_button(__("Export JSON"), () => export_json());
+	if (!is_readonly.value && doc.name) {
+		p.add_inner_button(__("Supprimer"), () => delete_doc());
+	}
+	if (is_readonly.value && doc.name) {
+		p.set_primary_action(__("Modifier"), () => frappe.set_route(PAGE, "modify", doc.name));
+	} else if (!is_readonly.value) {
+		p.set_primary_action(__("Save"), () => save_doc());
+	}
+}
+watch(
+	[mode, has_context, show_viewer, () => doc.name, () => doc.entry, is_readonly],
+	() => { nextTick(sync_desk_buttons); }
+);
+
 watch(() => props.route, sync_route, { deep: true });
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.rs-island", on_context_changed);
@@ -765,11 +813,13 @@ onMounted(() => {
 	load_validator_schema();
 	sync_route();
 	nextTick(update_island_height);
+	setTimeout(sync_desk_buttons, 60);
 });
 onBeforeUnmount(() => {
 	clearTimeout(supplier_timer);
 	clearTimeout(inv_timer);
 	window.$(document).off("axeane-context-changed.rs-island");
+	clear_desk_buttons();
 	window.removeEventListener("resize", update_island_height);
 	revoke_preview_url();
 });
@@ -793,26 +843,6 @@ function status_theme(st) {
 
 		<!-- ═══ LIST MODE ═══ -->
 		<template v-else-if="mode === 'list'">
-			<div class="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0 flex-wrap">
-				<div class="flex items-center gap-2.5">
-					<div class="w-8 h-8 rounded-lg bg-[#2490ef] text-white flex items-center justify-center font-bold text-sm shadow-sm">
-						RS
-					</div>
-					<div>
-						<div class="flex items-center gap-2">
-							<h1 class="text-sm font-semibold text-gray-900">{{ __("RS Achat — Certificats Retenue à la Source") }}</h1>
-							<span v-if="total_rows > 0" class="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.2 font-mono text-[11px] font-semibold text-gray-600">
-								{{ total_rows }}
-							</span>
-						</div>
-						<div class="text-[11px] text-gray-500">{{ context_headline }}</div>
-					</div>
-				</div>
-				<div class="flex items-center gap-2">
-					<Button variant="subtle" :label="__('Actualiser')" @click="load_list" />
-					<Button variant="solid" :label="__('Nouveau RS Achat')" @click="open_new" />
-				</div>
-			</div>
 			<div class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-2 flex-wrap shrink-0 text-xs">
 				<input v-model="list_search" type="text" class="rs-input !w-60 !py-1.5" :placeholder="__('Rechercher MVT, N° décl., UUID, fournisseur...')" @keyup.enter="page = 1; load_list()" />
 				<select v-model="list_status" class="rs-input !w-36 !py-1.5" @change="page = 1; load_list()">
@@ -893,93 +923,6 @@ function status_theme(st) {
 
 		<!-- ═══ STUDIO EDITOR MODE ═══ -->
 		<template v-else>
-			<div class="bg-white border-b border-gray-200 px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2 shrink-0">
-				<div class="flex items-center gap-2 min-w-0">
-					<button
-						type="button"
-						class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 shrink-0 text-xs font-medium"
-						:title="__('Retour à la liste')"
-						@click="back_to_list"
-					>
-						← {{ __("Liste") }}
-					</button>
-					<div class="w-8 h-8 rounded-lg bg-[#2490ef] text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm">
-						RS
-					</div>
-					<div class="min-w-0">
-						<div class="flex items-center gap-1.5 text-sm font-semibold text-gray-900 truncate">
-							<span class="text-gray-400 font-medium hidden sm:inline">RS Achat /</span>
-							<span>Certificat de Retenue à la Source</span>
-							<span class="text-gray-300 hidden md:inline">/</span>
-							<span class="font-mono text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded hidden md:inline">
-								{{ doc.reference_number || doc.mvt || __("Nouveau") }}
-							</span>
-						</div>
-					</div>
-				</div>
-
-				<div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-					<button
-						type="button"
-						class="hidden md:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-						@click="show_viewer = !show_viewer"
-					>
-						{{ show_viewer ? __("Masquer PDF") : __("Afficher PDF") }}
-					</button>
-					<button
-						type="button"
-						class="hidden sm:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-						@click="verify_math"
-					>
-						<span class="text-emerald-600">✓</span>
-						{{ __("Verify RS Math") }}
-					</button>
-					<button
-						v-if="doc.name"
-						type="button"
-						class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700"
-						@click="open_entry_action(doc.name)"
-					>
-						{{ __("Saisie écriture") }}
-					</button>
-					<button
-						v-if="doc.entry && doc.entry_doctype"
-						type="button"
-						class="hidden lg:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-						@click="view_entry_action"
-					>
-						{{ __("Voir l'écriture") }}
-					</button>
-					<button
-						type="button"
-						class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md bg-gray-900 hover:bg-gray-800 text-white"
-						@click="export_json"
-					>
-						{ } <span class="hidden sm:inline">Export JSON</span>
-					</button>
-					<Button
-						v-if="is_readonly && doc.name"
-						variant="solid"
-						:label="__('Modifier')"
-						@click="frappe.set_route(PAGE, 'modify', doc.name)"
-					/>
-					<Button
-						v-if="!is_readonly && doc.name"
-						variant="subtle"
-						theme="red"
-						:loading="deleting"
-						:label="__('Supprimer')"
-						@click="delete_doc"
-					/>
-					<Button
-						v-if="!is_readonly"
-						variant="solid"
-						:loading="saving"
-						:label="__('Save')"
-						@click="save_doc"
-					/>
-				</div>
-			</div>
 			<div v-if="page_error" class="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{{ page_error }}</div>
 			<div v-else-if="doc_loading" class="flex-1 flex items-center justify-center text-sm text-gray-500">{{ __("Chargement du certificat RS Achat...") }}</div>
 
@@ -1344,4 +1287,49 @@ function status_theme(st) {
 .rs-field-card.is-active { border-color: #2490ef !important; background: #f0f7ff !important; box-shadow: 0 0 0 2px rgba(36, 144, 239, 0.15); }
 .rs-cell-inp { width: 100%; background: transparent; border-radius: 4px; padding: 3px 5px; font-size: 11px; color: #111827; border: 1px solid transparent; }
 .rs-cell-inp:focus { outline: none; background: #fff; border-color: #2490ef; }
+
+:global([data-theme="dark"]) .rs-island {
+	background: #171717 !important;
+	color: #f8f8f8 !important;
+	color-scheme: dark;
+}
+:global([data-theme="dark"]) .rs-island .bg-white {
+	background-color: #1f1f1f !important;
+}
+:global([data-theme="dark"]) .rs-island .bg-gray-50,
+:global([data-theme="dark"]) .rs-island .bg-\[\#f8f9fb\],
+:global([data-theme="dark"]) .rs-island .bg-\[\#f4f5f7\],
+:global([data-theme="dark"]) .rs-island .bg-\[\#f5f6f8\] {
+	background-color: #242424 !important;
+}
+:global([data-theme="dark"]) .rs-island .bg-gray-100 {
+	background-color: #292929 !important;
+}
+:global([data-theme="dark"]) .rs-island .border-gray-200,
+:global([data-theme="dark"]) .rs-island .border-gray-100 {
+	border-color: #383838 !important;
+}
+:global([data-theme="dark"]) .rs-island .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+	border-color: #292929 !important;
+}
+:global([data-theme="dark"]) .rs-island .text-gray-900,
+:global([data-theme="dark"]) .rs-island .text-gray-800 {
+	color: #f8f8f8 !important;
+}
+:global([data-theme="dark"]) .rs-island .text-gray-700,
+:global([data-theme="dark"]) .rs-island .text-gray-600 {
+	color: #d9d9d9 !important;
+}
+:global([data-theme="dark"]) .rs-island .text-gray-500,
+:global([data-theme="dark"]) .rs-island .text-gray-400 {
+	color: #999999 !important;
+}
+:global([data-theme="dark"]) .rs-island input,
+:global([data-theme="dark"]) .rs-island select,
+:global([data-theme="dark"]) .rs-island textarea {
+	background-color: #242424 !important;
+	border-color: #424242 !important;
+	color: #f8f8f8 !important;
+	color-scheme: dark;
+}
 </style>

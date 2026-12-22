@@ -3,7 +3,7 @@
      reports/grand_livre_api.py while keeping ledger_data.py + Print-Designer
      PDF/XLSX document views and Grand Livre XLSX import/materialize workflows. -->
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref, watch } from "vue";
 
 import LedgerPdfView from "./ledger_pdf_view.vue";
 import LedgerSheetGrid from "./ledger_sheet_grid.vue";
@@ -106,26 +106,6 @@ const context_headline = computed(() => {
 
 const island_ref = ref(null);
 const island_height = ref("");
-const DARK_MODE_KEY = "gl_ledger_dark_mode";
-function read_initial_dark_mode() {
-	try {
-		const saved = window.localStorage.getItem(DARK_MODE_KEY);
-		if (saved === "1") return true;
-		if (saved === "0") return false;
-	} catch {
-		// Ignore storage errors
-	}
-	return document.documentElement.getAttribute("data-theme") === "dark";
-}
-const dark_mode = ref(read_initial_dark_mode());
-function toggle_dark_mode() {
-	dark_mode.value = !dark_mode.value;
-	try {
-		window.localStorage.setItem(DARK_MODE_KEY, dark_mode.value ? "1" : "0");
-	} catch {
-		// Ignore storage errors
-	}
-}
 const active_view = ref("list"); // "list" | "pdf" | "xlsx"
 const doc_reload_token = ref(0);
 const filters_open = ref(true);
@@ -871,6 +851,71 @@ function on_materialize_event(event) {
 	}
 }
 
+// Native Frappe Desk page-head buttons
+function get_desk_page() {
+	return window.cur_page?.page || null;
+}
+
+function clear_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+
+function mark_active_btn($btn, active) {
+	if (!$btn || !active) return;
+	$btn.addClass("active").css({ "font-weight": "600" });
+}
+
+function sync_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	clear_desk_buttons();
+	if (!has_context.value) return;
+
+	const b_list = p.add_inner_button(__("Liste"), () => {
+		active_view.value = "list";
+		load_rows();
+	});
+	mark_active_btn(b_list, active_view.value === "list");
+
+	const b_pdf = p.add_inner_button(__("PDF"), () => {
+		active_view.value = "pdf";
+	});
+	mark_active_btn(b_pdf, active_view.value === "pdf");
+
+	const b_xlsx = p.add_inner_button(__("XLSX"), () => {
+		active_view.value = "xlsx";
+	});
+	mark_active_btn(b_xlsx, active_view.value === "xlsx");
+
+	if (active_view.value === "list") {
+		const flt_label = active_filter_count.value
+			? `${filters_open.value ? __("Cacher filtres") : __("Afficher filtres")} (${active_filter_count.value})`
+			: filters_open.value
+				? __("Cacher filtres")
+				: __("Afficher filtres");
+		p.add_inner_button(flt_label, () => {
+			filters_open.value = !filters_open.value;
+			nextTick(update_island_height);
+		});
+	}
+
+	if (can_manage_import.value) {
+		p.add_inner_button(__("Importer Grand Livre"), () => open_import_dialog());
+	}
+
+	p.set_primary_action(__("Afficher"), () => refresh_active_view(false));
+}
+
+watch(
+	[active_view, filters_open, active_filter_count, has_context, can_manage_import],
+	() => {
+		nextTick(sync_desk_buttons);
+	}
+);
+
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.gl-island", on_context_changed);
 	document.addEventListener("click", on_document_click);
@@ -878,6 +923,7 @@ onMounted(() => {
 	frappe.realtime.on(GL_MATERIALIZE_EVENT, on_materialize_event);
 	nextTick(update_island_height);
 	init_page();
+	setTimeout(sync_desk_buttons, 60);
 });
 
 onBeforeUnmount(() => {
@@ -886,11 +932,12 @@ onBeforeUnmount(() => {
 	document.removeEventListener("click", on_document_click);
 	window.removeEventListener("resize", update_island_height);
 	frappe.realtime.off(GL_MATERIALIZE_EVENT, on_materialize_event);
+	clear_desk_buttons();
 });
 </script>
 
 <template>
-	<div ref="island_ref" class="gl-island" :class="{ 'gl-dark': dark_mode }" :style="island_height ? { height: island_height } : undefined">
+	<div ref="island_ref" class="gl-island" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="gl-empty-context">
@@ -906,142 +953,6 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-else>
-			<!-- ── Top Toolbar ─────────────────────────────────────────────────── -->
-			<div class="gl-toolbar">
-				<div class="gl-toolbar-left">
-					<div class="gl-segmented" role="tablist">
-						<button
-							type="button"
-							class="gl-seg-btn"
-							:class="{ active: active_view === 'list' }"
-							@click="active_view = 'list'; load_rows()"
-						>
-							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18" />
-							</svg>
-							<span>{{ __("Liste") }}</span>
-						</button>
-						<button
-							type="button"
-							class="gl-seg-btn"
-							:class="{ active: active_view === 'pdf' }"
-							@click="active_view = 'pdf'"
-						>
-							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-								<polyline points="14 2 14 8 20 8" />
-								<line x1="8" y1="13" x2="16" y2="13" />
-								<line x1="8" y1="17" x2="14" y2="17" />
-							</svg>
-							<span>{{ __("PDF") }}</span>
-						</button>
-						<button
-							type="button"
-							class="gl-seg-btn"
-							:class="{ active: active_view === 'xlsx' }"
-							@click="active_view = 'xlsx'"
-						>
-							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<rect x="3" y="3" width="18" height="18" rx="2" />
-								<line x1="3" y1="9" x2="21" y2="9" />
-								<line x1="3" y1="15" x2="21" y2="15" />
-								<line x1="9" y1="3" x2="9" y2="21" />
-							</svg>
-							<span>{{ __("XLSX") }}</span>
-						</button>
-					</div>
-
-					<span v-if="context_headline" class="gl-ctx-badge">
-						<span class="gl-ctx-dot"></span>
-						<span>{{ context_headline }}</span>
-					</span>
-				</div>
-
-				<div class="gl-toolbar-right">
-					<button
-						type="button"
-						class="gl-btn gl-btn-outline gl-btn-icon-only"
-						:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
-						:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
-						@click="toggle_dark_mode"
-					>
-						<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<circle cx="12" cy="12" r="4" />
-							<path d="M12 2v2" />
-							<path d="M12 20v2" />
-							<path d="m4.93 4.93 1.41 1.41" />
-							<path d="m17.66 17.66 1.41 1.41" />
-							<path d="M2 12h2" />
-							<path d="M20 12h2" />
-							<path d="m6.34 17.66-1.41 1.41" />
-							<path d="m19.07 4.93-1.41 1.41" />
-						</svg>
-						<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-						</svg>
-					</button>
-
-					<button
-						v-if="active_view === 'list'"
-						type="button"
-						class="gl-btn gl-btn-outline"
-						@click="filters_open = !filters_open"
-					>
-						<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gl-btn-icon-muted">
-							<line x1="21" y1="4" x2="14" y2="4" />
-							<line x1="10" y1="4" x2="3" y2="4" />
-							<line x1="21" y1="12" x2="12" y2="12" />
-							<line x1="8" y1="12" x2="3" y2="12" />
-							<line x1="21" y1="20" x2="16" y2="20" />
-							<line x1="12" y1="20" x2="3" y2="20" />
-							<line x1="14" y1="2" x2="14" y2="6" />
-							<line x1="8" y1="10" x2="8" y2="14" />
-							<line x1="16" y1="18" x2="16" y2="22" />
-						</svg>
-						<span>{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}</span>
-						<span v-if="active_filter_count" class="gl-filter-badge">{{ active_filter_count }}</span>
-					</button>
-
-					<button
-						type="button"
-						class="gl-btn gl-btn-primary"
-						:disabled="loading"
-						@click="refresh_active_view(false)"
-					>
-						<svg
-							viewBox="0 0 24 24"
-							width="13.5"
-							height="13.5"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							:class="{ 'gl-spin': loading }"
-						>
-							<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-							<path d="M3 3v5h5" />
-							<path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-							<path d="M16 16h5v5" />
-						</svg>
-						<span>{{ __("Afficher") }}</span>
-					</button>
-
-					<button
-						v-if="can_manage_import"
-						type="button"
-						class="gl-btn gl-btn-outline"
-						@click="open_import_dialog"
-					>
-						<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gl-btn-icon-muted">
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-							<polyline points="17 8 12 3 7 8" />
-							<line x1="12" y1="3" x2="12" y2="15" />
-						</svg>
-						<span>{{ __("Importer Grand Livre") }}</span>
-					</button>
-				</div>
-			</div>
 
 			<!-- ── Collapsible Filter Panel ─────────────────────────────────────── -->
 			<section v-show="filters_open && active_view === 'list'" class="gl-filters-card">
@@ -2779,7 +2690,6 @@ onBeforeUnmount(() => {
 	--gl-badge-xls-bd: #bbf7d0;
 }
 
-.gl-island.gl-dark,
 :global([data-theme="dark"]) .gl-island {
 	/* Exact Frappe Espresso dark neutrals (colors.css) */
 	--gl-canvas-bg: #171717;
@@ -2810,26 +2720,12 @@ onBeforeUnmount(() => {
 }
 
 /* Only add a dark backing box when dark mode is toggled manually inside a light Desk */
-.gl-island.gl-dark {
-	background: var(--gl-canvas-bg);
-	padding: 10px;
-	border-radius: 12px;
-}
 :global([data-theme="dark"]) .gl-island {
 	background: transparent;
 	padding: 2px 0 0;
 	border-radius: 0;
 }
 
-.gl-island.gl-dark .gl-toolbar,
-.gl-island.gl-dark .gl-filters-card,
-.gl-island.gl-dark .gl-table-card,
-.gl-island.gl-dark .gl-empty-context,
-.gl-island.gl-dark .gl-popover,
-:global([data-theme="dark"]) .gl-island .gl-toolbar,
-:global([data-theme="dark"]) .gl-island .gl-filters-card,
-:global([data-theme="dark"]) .gl-island .gl-table-card,
-:global([data-theme="dark"]) .gl-island .gl-empty-context,
 :global([data-theme="dark"]) .gl-island .gl-popover {
 	background: var(--gl-surface);
 	border-color: var(--gl-border);
@@ -2837,392 +2733,253 @@ onBeforeUnmount(() => {
 	box-shadow: none;
 }
 
-.gl-island.gl-dark .gl-popover,
 :global([data-theme="dark"]) .gl-island .gl-popover {
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-.gl-island.gl-dark .gl-bottom-bar,
 :global([data-theme="dark"]) .gl-island .gl-bottom-bar {
 	background: var(--gl-surface);
 	border-color: var(--gl-border);
 	box-shadow: none;
 }
 
-.gl-island.gl-dark .gl-segmented,
-.gl-island.gl-dark .gl-ctx-badge,
-.gl-island.gl-dark .gl-summary-pill,
-.gl-island.gl-dark .gl-count-pill,
-:global([data-theme="dark"]) .gl-island .gl-segmented,
-:global([data-theme="dark"]) .gl-island .gl-ctx-badge,
-:global([data-theme="dark"]) .gl-island .gl-summary-pill,
 :global([data-theme="dark"]) .gl-island .gl-count-pill {
 	background: var(--gl-surface-track);
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
-.gl-island.gl-dark .gl-seg-btn,
 :global([data-theme="dark"]) .gl-island .gl-seg-btn {
 	color: var(--gl-text-muted);
 }
-.gl-island.gl-dark .gl-seg-btn:hover,
 :global([data-theme="dark"]) .gl-island .gl-seg-btn:hover {
 	color: var(--gl-text);
 }
-.gl-island.gl-dark .gl-seg-btn.active,
 :global([data-theme="dark"]) .gl-island .gl-seg-btn.active {
 	background: #383838;
 	color: #f8f8f8;
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-.gl-island.gl-dark .gl-btn-outline,
-.gl-island.gl-dark .gl-col-btn,
-.gl-island.gl-dark .gl-page-btn,
-.gl-island.gl-dark .gl-icon-btn:not(.gl-icon-ghost),
-:global([data-theme="dark"]) .gl-island .gl-btn-outline,
-:global([data-theme="dark"]) .gl-island .gl-col-btn,
-:global([data-theme="dark"]) .gl-island .gl-page-btn,
 :global([data-theme="dark"]) .gl-island .gl-icon-btn:not(.gl-icon-ghost) {
 	background: #242424;
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
-.gl-island.gl-dark .gl-btn-outline:hover:not(:disabled),
-.gl-island.gl-dark .gl-col-btn:hover,
-.gl-island.gl-dark .gl-page-btn:hover:not(:disabled),
-.gl-island.gl-dark .gl-size-btn:hover,
-:global([data-theme="dark"]) .gl-island .gl-btn-outline:hover:not(:disabled),
-:global([data-theme="dark"]) .gl-island .gl-col-btn:hover,
-:global([data-theme="dark"]) .gl-island .gl-page-btn:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-size-btn:hover {
 	background: #383838;
 	border-color: #575757;
 	color: #f8f8f8;
 }
-.gl-island.gl-dark .gl-btn-icon-only,
-.gl-island.gl-dark .gl-btn-icon-muted,
-:global([data-theme="dark"]) .gl-island .gl-btn-icon-only,
 :global([data-theme="dark"]) .gl-island .gl-btn-icon-muted {
 	color: #d9d9d9;
 }
-.gl-island.gl-dark .gl-btn-primary,
-.gl-island.gl-dark .gl-size-btn.active,
-.gl-island.gl-dark .gl-page-btn.active,
-:global([data-theme="dark"]) .gl-island .gl-btn-primary,
-:global([data-theme="dark"]) .gl-island .gl-size-btn.active,
 :global([data-theme="dark"]) .gl-island .gl-page-btn.active {
 	background: #f8f8f8;
 	border-color: #f8f8f8;
 	color: #171717;
 }
-.gl-island.gl-dark .gl-btn-primary:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-btn-primary:hover:not(:disabled) {
 	background: #d9d9d9;
 	border-color: #d9d9d9;
 }
-.gl-island.gl-dark .gl-filter-badge,
-.gl-island.gl-dark .gl-date-pill,
-:global([data-theme="dark"]) .gl-island .gl-filter-badge,
 :global([data-theme="dark"]) .gl-island .gl-date-pill {
 	background: #0f233d;
 	border-color: #063465;
 	color: #76bef9;
 }
 
-.gl-island.gl-dark .gl-field label,
-.gl-island.gl-dark .gl-reset-link,
-.gl-island.gl-dark .gl-popover-title,
-.gl-island.gl-dark .gl-empty-sub,
-.gl-island.gl-dark .gl-status-meta,
-.gl-island.gl-dark .gl-showing,
-.gl-island.gl-dark .gl-muted-lbl,
-.gl-island.gl-dark .gl-cur-count,
-:global([data-theme="dark"]) .gl-island .gl-field label,
-:global([data-theme="dark"]) .gl-island .gl-reset-link,
-:global([data-theme="dark"]) .gl-island .gl-popover-title,
-:global([data-theme="dark"]) .gl-island .gl-empty-sub,
-:global([data-theme="dark"]) .gl-island .gl-status-meta,
-:global([data-theme="dark"]) .gl-island .gl-showing,
-:global([data-theme="dark"]) .gl-island .gl-muted-lbl,
 :global([data-theme="dark"]) .gl-island .gl-cur-count {
 	color: var(--gl-text-muted);
 }
-.gl-island.gl-dark .gl-reset-link:hover,
 :global([data-theme="dark"]) .gl-island .gl-reset-link:hover {
 	color: #f8f8f8;
 }
-.gl-island.gl-dark .gl-input,
-.gl-island.gl-dark .gl-filter-input,
-:global([data-theme="dark"]) .gl-island .gl-input,
 :global([data-theme="dark"]) .gl-island .gl-filter-input {
 	background: #242424;
 	border-color: var(--gl-border-input);
 	color: #f8f8f8;
 	color-scheme: dark;
 }
-.gl-island.gl-dark .gl-input:hover,
 :global([data-theme="dark"]) .gl-island .gl-input:hover {
 	border-color: #575757;
 }
-.gl-island.gl-dark .gl-input:focus,
-.gl-island.gl-dark .gl-filter-input:focus,
-:global([data-theme="dark"]) .gl-island .gl-input:focus,
 :global([data-theme="dark"]) .gl-island .gl-filter-input:focus {
 	background: #171717;
 	border-color: #575757;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
 }
-.gl-island.gl-dark .gl-filter-input::placeholder,
 :global([data-theme="dark"]) .gl-island .gl-filter-input::placeholder {
 	color: #7a7a7a;
 }
-.gl-island.gl-dark .gl-context-strip,
-.gl-island.gl-dark .gl-menu-divider,
-:global([data-theme="dark"]) .gl-island .gl-context-strip,
 :global([data-theme="dark"]) .gl-island .gl-menu-divider {
 	border-color: var(--gl-border);
 }
-.gl-island.gl-dark .gl-check-row,
-.gl-island.gl-dark .gl-menu-item,
-:global([data-theme="dark"]) .gl-island .gl-check-row,
 :global([data-theme="dark"]) .gl-island .gl-menu-item {
 	color: var(--gl-text-secondary);
 }
-.gl-island.gl-dark .gl-check-row:hover,
-.gl-island.gl-dark .gl-menu-item:hover,
-:global([data-theme="dark"]) .gl-island .gl-check-row:hover,
 :global([data-theme="dark"]) .gl-island .gl-menu-item:hover {
 	background: #292929;
 	color: #f8f8f8;
 }
 
-.gl-island.gl-dark .gl-table-topbar,
-.gl-island.gl-dark .gl-pagination-bar,
-:global([data-theme="dark"]) .gl-island .gl-table-topbar,
 :global([data-theme="dark"]) .gl-island .gl-pagination-bar {
 	background: var(--gl-surface-alt);
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
-.gl-island.gl-dark .gl-table-title,
-.gl-island.gl-dark .gl-empty-title,
-:global([data-theme="dark"]) .gl-island .gl-table-title,
 :global([data-theme="dark"]) .gl-island .gl-empty-title {
 	color: var(--gl-text);
 }
-.gl-island.gl-dark .gl-thead-labels th,
 :global([data-theme="dark"]) .gl-island .gl-thead-labels th {
 	background: #242424;
 	border-bottom-color: var(--gl-border);
 	color: #999999;
 }
-.gl-island.gl-dark .gl-thead-filters th,
 :global([data-theme="dark"]) .gl-island .gl-thead-filters th {
 	background: #1f1f1f;
 	border-bottom-color: var(--gl-border);
 }
-.gl-island.gl-dark .gl-sort-btn,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn {
 	color: #999999;
 }
-.gl-island.gl-dark .gl-sort-btn:hover,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn:hover {
 	color: #f8f8f8;
 }
-.gl-island.gl-dark .gl-sort-btn.active,
-.gl-island.gl-dark .gl-sort-btn.active .gl-sort-arrow,
-:global([data-theme="dark"]) .gl-island .gl-sort-btn.active,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn.active .gl-sort-arrow {
 	color: #76bef9;
 }
-.gl-island.gl-dark .gl-sort-arrow,
 :global([data-theme="dark"]) .gl-island .gl-sort-arrow {
 	color: #575757;
 }
 
-.gl-island.gl-dark .gl-table tbody td,
 :global([data-theme="dark"]) .gl-island .gl-table tbody td {
 	border-bottom-color: #292929;
 	color: #d9d9d9;
 }
-.gl-island.gl-dark .gl-row:hover,
 :global([data-theme="dark"]) .gl-island .gl-row:hover {
 	background: var(--gl-surface-hover);
 }
-.gl-island.gl-dark .gl-row-opening td,
 :global([data-theme="dark"]) .gl-island .gl-row-opening td {
 	background: #242424;
 	color: #999999;
 }
-.gl-island.gl-dark .gl-row-locked,
 :global([data-theme="dark"]) .gl-island .gl-row-locked {
 	background: rgba(245, 158, 11, 0.08);
 }
-.gl-island.gl-dark .gl-account,
-.gl-island.gl-dark .gl-mvt-text,
-:global([data-theme="dark"]) .gl-island .gl-account,
 :global([data-theme="dark"]) .gl-island .gl-mvt-text {
 	color: #f8f8f8;
 }
-.gl-island.gl-dark .gl-date,
-.gl-island.gl-dark .gl-libelle,
-.gl-island.gl-dark .gl-doc,
-:global([data-theme="dark"]) .gl-island .gl-date,
-:global([data-theme="dark"]) .gl-island .gl-libelle,
 :global([data-theme="dark"]) .gl-island .gl-doc {
 	color: #d9d9d9;
 }
-.gl-island.gl-dark .gl-dash,
 :global([data-theme="dark"]) .gl-island .gl-dash {
 	color: #575757;
 }
-.gl-island.gl-dark .gl-mvt-link,
 :global([data-theme="dark"]) .gl-island .gl-mvt-link {
 	color: #76bef9;
 }
-.gl-island.gl-dark .gl-debit,
 :global([data-theme="dark"]) .gl-island .gl-debit {
 	color: #7edaa1;
 }
-.gl-island.gl-dark .gl-credit,
 :global([data-theme="dark"]) .gl-island .gl-credit {
 	color: #f79596;
 }
-.gl-island.gl-dark .gl-size-btn,
 :global([data-theme="dark"]) .gl-island .gl-size-btn {
 	color: #999999;
 }
-.gl-island.gl-dark .gl-icon-ghost,
 :global([data-theme="dark"]) .gl-island .gl-icon-ghost {
 	color: #999999;
 }
-.gl-island.gl-dark .gl-icon-ghost:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-icon-ghost:hover:not(:disabled) {
 	background: #292929;
 	color: #f8f8f8;
 }
-.gl-island.gl-dark .gl-icon-lettrage:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-icon-lettrage:hover:not(:disabled) {
 	background: #383838;
 	border-color: #575757;
 	color: #f8f8f8;
 }
 
-.gl-island.gl-dark .gl-jrn-OD,
-.gl-island.gl-dark .gl-jrn-default,
-:global([data-theme="dark"]) .gl-island .gl-jrn-OD,
 :global([data-theme="dark"]) .gl-island .gl-jrn-default {
 	background: #292929;
 	color: #d9d9d9;
 	border-color: #383838;
 }
-.gl-island.gl-dark .gl-jrn-AC,
 :global([data-theme="dark"]) .gl-island .gl-jrn-AC {
 	background: #0f233d;
 	color: #76bef9;
 	border-color: #063465;
 }
-.gl-island.gl-dark .gl-jrn-BQ,
 :global([data-theme="dark"]) .gl-island .gl-jrn-BQ {
 	background: #0a3020;
 	color: #7edaa1;
 	border-color: #173b2c;
 }
-.gl-island.gl-dark .gl-jrn-ATB,
-.gl-island.gl-dark .gl-lettrage-full,
-:global([data-theme="dark"]) .gl-island .gl-jrn-ATB,
 :global([data-theme="dark"]) .gl-island .gl-lettrage-full {
 	background: #2e1f4d;
 	color: #c4b5fd;
 	border-color: #4c3575;
 }
-.gl-island.gl-dark .gl-jrn-VT,
-.gl-island.gl-dark .gl-lettrage-partial,
-:global([data-theme="dark"]) .gl-island .gl-jrn-VT,
 :global([data-theme="dark"]) .gl-island .gl-lettrage-partial {
 	background: #3d2c0a;
 	color: #fcd34d;
 	border-color: #5c4312;
 }
-.gl-island.gl-dark .gl-jrn-CA,
 :global([data-theme="dark"]) .gl-island .gl-jrn-CA {
 	background: #0b2f38;
 	color: #67e8f9;
 	border-color: #164e63;
 }
 
-.gl-island.gl-dark .gl-status-ok,
 :global([data-theme="dark"]) .gl-island .gl-status-ok {
 	background: #0a3020;
 	color: #7edaa1;
 	border-color: #173b2c;
 }
-.gl-island.gl-dark .gl-status-warn,
 :global([data-theme="dark"]) .gl-island .gl-status-warn {
 	background: #3d2c0a;
 	color: #fcd34d;
 	border-color: #5c4312;
 }
-.gl-island.gl-dark .gl-kpi-debit,
 :global([data-theme="dark"]) .gl-island .gl-kpi-debit {
 	background: #0a3020;
 	border-color: #173b2c;
 }
-.gl-island.gl-dark .gl-kpi-debit .gl-kpi-lbl,
-.gl-island.gl-dark .gl-kpi-debit .gl-kpi-val,
-:global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-val {
 	color: #7edaa1;
 }
-.gl-island.gl-dark .gl-kpi-credit,
 :global([data-theme="dark"]) .gl-island .gl-kpi-credit {
 	background: #4c0d0d;
 	border-color: #6b1515;
 }
-.gl-island.gl-dark .gl-kpi-credit .gl-kpi-lbl,
-.gl-island.gl-dark .gl-kpi-credit .gl-kpi-val,
-:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-val {
 	color: #f79596;
 }
-.gl-island.gl-dark .gl-kpi-ok,
 :global([data-theme="dark"]) .gl-island .gl-kpi-ok {
 	background: #0f233d;
 	border-color: #063465;
 }
-.gl-island.gl-dark .gl-kpi-ok .gl-kpi-lbl,
-.gl-island.gl-dark .gl-kpi-ok .gl-kpi-val,
-:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-val {
 	color: #76bef9;
 }
-.gl-island.gl-dark .gl-kpi-warn,
 :global([data-theme="dark"]) .gl-island .gl-kpi-warn {
 	background: #3d2c0a;
 	border-color: #5c4312;
 }
-.gl-island.gl-dark .gl-kpi-warn .gl-kpi-lbl,
-.gl-island.gl-dark .gl-kpi-warn .gl-kpi-val,
-:global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-val {
 	color: #fcd34d;
 }
-.gl-island.gl-dark .gl-table-scroll::-webkit-scrollbar-thumb,
 :global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb {
 	background: #424242;
 }
-.gl-island.gl-dark .gl-table-scroll::-webkit-scrollbar-thumb:hover,
 :global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb:hover {
 	background: #575757;
 }
-.gl-island.gl-dark .gl-banner-err,
 :global([data-theme="dark"]) .gl-island .gl-banner-err {
 	background: #4c0d0d;
 	border-color: #6b1515;
 	color: #f79596;
 }
-.gl-island.gl-dark .gl-empty-icon,
 :global([data-theme="dark"]) .gl-island .gl-empty-icon {
 	background: #0f233d;
 	color: #76bef9;

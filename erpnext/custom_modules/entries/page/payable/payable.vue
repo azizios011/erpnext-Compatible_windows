@@ -18,8 +18,8 @@
      components (entry_lines_grid, totals_footer, model_dialogs) exist as
      identical copies in both page folders (toolchain rule, bd3ffc3cab). -->
 <script setup>
-import { computed, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
-import { Badge, Button, FormControl } from "frappe-ui";
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
+import { FormControl } from "frappe-ui";
 
 import DocumentViewer from "./document_viewer.vue";
 import EntryLinesGrid from "./entry_lines_grid.vue";
@@ -571,15 +571,80 @@ function go_back() {
 }
 
 // ── boot & route reactions ───────────────────────────────────────────────────
+// Native Frappe Desk page-head buttons
+function get_desk_page() {
+	return window.cur_page?.page || null;
+}
+
+function clear_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+
+function sync_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	clear_desk_buttons();
+
+	if (mode.value === "list") {
+		if (context_entreprise() && context_exercice()) {
+			p.set_primary_action(__("Nouvelle écriture"), () => new_entry());
+		}
+		return;
+	}
+
+	p.add_inner_button(__("← Liste"), () => go_back());
+
+	if (has_source.value && source_attachment.value && viewer_collapsed.value) {
+		p.add_inner_button(__("Afficher la pièce"), () => {
+			viewer_collapsed.value = false;
+		});
+	}
+
+	if (mode.value !== "inspect") {
+		p.add_inner_button(__("Appel Modèle"), () => model_dialogs_ref.value?.open_appel());
+		p.add_inner_button(__("Enreg. Modèle"), () => model_dialogs_ref.value?.open_enreg());
+		if (has_source.value) {
+			p.add_inner_button(__("Modifier la ligne source"), () => open_source());
+		}
+	}
+
+	if (mode.value === "modify") {
+		p.add_inner_button(__("Consulter"), () => frappe.set_route(PAGE, "inspect", doc.value.name));
+		p.add_inner_button(__("Supprimer"), () => delete_entry());
+	}
+
+	if (mode.value === "inspect" && has_source.value) {
+		p.add_inner_button(__("Voir la source"), () => open_source());
+	}
+
+	if (mode.value === "inspect" && can_modify.value) {
+		p.set_primary_action(__("Modifier"), () => frappe.set_route(PAGE, "modify", doc.value.name));
+	} else if (mode.value !== "inspect") {
+		p.set_primary_action(__("Enregistrer"), () => save_entry());
+	}
+}
+
+watch(
+	[mode, has_source, source_attachment, viewer_collapsed, can_modify, () => doc.value?.name, () => doc.value?.mvt],
+	() => {
+		nextTick(sync_desk_buttons);
+	}
+);
+
 onMounted(async () => {
 	update_viewport_mode();
 	window.addEventListener("resize", update_viewport_mode);
+	setTimeout(sync_desk_buttons, 60);
 	await load_journal_and_devise_options();
 });
 
 onUnmounted(() => {
 	window.removeEventListener("resize", update_viewport_mode);
 	stop_resize();
+	clear_desk_buttons();
 });
 
 // Navigating between list and form keeps the list state
@@ -614,26 +679,6 @@ watch(
 	{ immediate: true }
 );
 
-const DARK_MODE_KEY = "gl_entries_dark_mode";
-function read_initial_dark_mode() {
-	try {
-		const saved = window.localStorage.getItem(DARK_MODE_KEY);
-		if (saved === "1") return true;
-		if (saved === "0") return false;
-	} catch {
-		// Ignore storage errors
-	}
-	return document.documentElement.getAttribute("data-theme") === "dark";
-}
-const dark_mode = ref(read_initial_dark_mode());
-function toggle_dark_mode() {
-	dark_mode.value = !dark_mode.value;
-	try {
-		window.localStorage.setItem(DARK_MODE_KEY, dark_mode.value ? "1" : "0");
-	} catch {
-		// Ignore storage errors
-	}
-}
 
 function journal_badge_class(code) {
 	const j = String(code || "").trim().toUpperCase();
@@ -664,7 +709,6 @@ const list_all_balanced = computed(() =>
 	<div
 		class="entries-island h-full"
 		:class="[
-			dark_mode ? 'entries-dark' : '',
 			mode !== 'list' && show_split_viewer && is_desktop ? 'overflow-hidden' : 'overflow-y-auto',
 			is_resizing ? 'select-none' : '',
 		]"
@@ -676,66 +720,6 @@ const list_all_balanced = computed(() =>
 
 		<!-- List mode -->
 		<div v-if="mode === 'list'" class="min-h-full">
-			<!-- Sticky top control bar -->
-			<header class="et-header sticky top-0 z-20">
-				<div class="mx-auto flex h-14 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-					<div class="flex min-w-0 items-center gap-3">
-						<div class="et-brand-icon flex size-8 shrink-0 items-center justify-center rounded-lg">
-							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-								<polyline points="14 2 14 8 20 8" />
-								<line x1="8" y1="13" x2="16" y2="13" />
-								<line x1="8" y1="17" x2="14" y2="17" />
-							</svg>
-						</div>
-						<div class="flex min-w-0 items-center gap-2 text-sm">
-							<h1 class="et-strong truncate text-[15px] font-semibold tracking-tight">{{ __(TITLE) }}</h1>
-							<span
-								v-if="!entries_loading && total_rows > 0"
-								class="et-pill-neutral rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold"
-							>
-								{{ total_rows }}
-							</span>
-							<span
-								v-if="context_headline()"
-								class="et-ctx-pill hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex"
-							>
-								<span class="size-1.5 rounded-full bg-emerald-500"></span>
-								{{ context_headline() }}
-							</span>
-						</div>
-					</div>
-
-					<div class="flex shrink-0 items-center gap-2">
-						<button
-							type="button"
-							class="et-btn et-btn-outline et-btn-icon"
-							:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
-							:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
-							@click="toggle_dark_mode"
-						>
-							<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<circle cx="12" cy="12" r="4" />
-								<path d="M12 2v2" /><path d="M12 20v2" />
-								<path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-								<path d="M2 12h2" /><path d="M20 12h2" />
-								<path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
-							</svg>
-							<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-							</svg>
-						</button>
-
-						<button type="button" class="et-btn et-btn-primary" @click="new_entry">
-							<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
-								<line x1="12" y1="5" x2="12" y2="19" />
-								<line x1="5" y1="12" x2="19" y2="12" />
-							</svg>
-							<span>{{ __("Nouvelle écriture") }}</span>
-						</button>
-					</div>
-				</div>
-			</header>
 
 			<!-- Content area -->
 			<main class="mx-auto max-w-[1440px] space-y-4 px-4 py-5 pb-16 sm:px-6">
@@ -928,120 +912,6 @@ const list_all_balanced = computed(() =>
 
 		<!-- Form modes (creation / modify / inspect) -->
 		<div v-else class="flex flex-col" :class="show_split_viewer && is_desktop ? 'h-full overflow-hidden' : 'min-h-full'">
-			<!-- Sticky top control bar -->
-			<header class="et-header sticky top-0 z-20 shrink-0">
-				<div
-					class="mx-auto flex h-14 w-full flex-wrap items-center justify-between gap-3 px-4 sm:px-6"
-					:class="show_split_viewer ? 'max-w-full' : 'max-w-[1440px]'"
-				>
-					<!-- Breadcrumb -->
-					<div class="flex min-w-0 items-center gap-2 text-sm">
-						<div class="et-brand-icon flex size-8 shrink-0 items-center justify-center rounded-lg">
-							<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-								<polyline points="14 2 14 8 20 8" />
-							</svg>
-						</div>
-						<button
-							type="button"
-							class="et-lbl hover:et-strong truncate font-medium transition-colors"
-							@click="go_back"
-						>
-							{{ __(TITLE) }}
-						</button>
-						<span class="et-faint">/</span>
-						<h1 class="et-strong truncate font-mono text-[13.5px] font-semibold">{{ panel_title }}</h1>
-						<span
-							v-if="context_headline()"
-							class="et-ctx-pill ml-1 hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium xl:inline-flex"
-						>
-							<span class="size-1.5 rounded-full bg-emerald-500"></span>
-							{{ context_headline() }}
-						</span>
-					</div>
-
-					<!-- Action Buttons -->
-					<div class="flex shrink-0 flex-wrap items-center gap-2">
-						<button
-							type="button"
-							class="et-btn et-btn-outline et-btn-icon"
-							:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
-							:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
-							@click="toggle_dark_mode"
-						>
-							<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<circle cx="12" cy="12" r="4" />
-								<path d="M12 2v2" /><path d="M12 20v2" />
-								<path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-								<path d="M2 12h2" /><path d="M20 12h2" />
-								<path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
-							</svg>
-							<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-							</svg>
-						</button>
-
-						<button
-							v-if="has_source && source_attachment && viewer_collapsed"
-							type="button"
-							class="et-btn et-btn-outline"
-							@click="viewer_collapsed = false"
-						>
-							{{ __("Afficher la pièce") }}
-						</button>
-
-						<template v-if="mode !== 'inspect'">
-							<button type="button" class="et-btn et-btn-outline" @click="model_dialogs_ref?.open_appel()">
-								<svg class="size-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<polygon points="12 2 2 7 12 12 22 7 12 2" />
-									<polyline points="2 17 12 22 22 17" />
-									<polyline points="2 12 12 17 22 12" />
-								</svg>
-								<span class="hidden md:inline">{{ __("Appel Modèle") }}</span>
-							</button>
-							<button type="button" class="et-btn et-btn-outline" @click="model_dialogs_ref?.open_enreg()">
-								<svg class="size-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-									<line x1="12" y1="7" x2="12" y2="13" />
-									<line x1="9" y1="10" x2="15" y2="10" />
-								</svg>
-								<span class="hidden md:inline">{{ __("Enreg. Modèle") }}</span>
-							</button>
-							<button v-if="has_source" type="button" class="et-btn et-btn-ghost" @click="open_source">
-								{{ __("Modifier la ligne source") }}
-							</button>
-						</template>
-
-						<template v-if="mode === 'modify'">
-							<div class="et-divider mx-0.5 h-4 w-px" />
-							<button type="button" class="et-btn et-btn-outline" @click="frappe.set_route(PAGE, 'inspect', doc.name)">
-								{{ __("Consulter") }}
-							</button>
-							<button type="button" class="et-btn et-btn-danger" :disabled="deleting" @click="delete_entry">
-								{{ deleting ? __("Suppression...") : __("Supprimer") }}
-							</button>
-						</template>
-
-						<button v-if="mode === 'inspect' && has_source" type="button" class="et-btn et-btn-outline" @click="open_source">
-							{{ __("Voir la source") }}
-						</button>
-						<button
-							v-if="mode === 'inspect' && can_modify"
-							type="button"
-							class="et-btn et-btn-primary"
-							@click="frappe.set_route(PAGE, 'modify', doc.name)"
-						>
-							{{ __("Modifier") }}
-						</button>
-						<button v-if="mode !== 'inspect'" type="button" class="et-btn et-btn-primary" :disabled="saving" @click="save_entry">
-							<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-								<polyline points="20 6 9 17 4 12" />
-							</svg>
-							<span>{{ saving ? __("Enregistrement...") : __("Enregistrer") }}</span>
-						</button>
-					</div>
-				</div>
-			</header>
 
 			<!-- Split Workspace -->
 			<div
@@ -1347,7 +1217,6 @@ const list_all_balanced = computed(() =>
 }
 
 /* ── Exact Frappe Espresso Dark Mode Tokens (colors.css) ─────────────────── */
-.entries-island.entries-dark,
 :global([data-theme="dark"]) .entries-island {
 	--et-canvas: #171717;
 	--et-surface: #1f1f1f;
@@ -1495,11 +1364,11 @@ const list_all_balanced = computed(() =>
 .et-jrn-VT { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .et-jrn-CA { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
 
-.entries-dark .et-jrn-AC, :global([data-theme="dark"]) .entries-island .et-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
-.entries-dark .et-jrn-BQ, :global([data-theme="dark"]) .entries-island .et-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
-.entries-dark .et-jrn-ATB, :global([data-theme="dark"]) .entries-island .et-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
-.entries-dark .et-jrn-VT, :global([data-theme="dark"]) .entries-island .et-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
-.entries-dark .et-jrn-CA, :global([data-theme="dark"]) .entries-island .et-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
+:global([data-theme="dark"]) .entries-island .et-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
+:global([data-theme="dark"]) .entries-island .et-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
+:global([data-theme="dark"]) .entries-island .et-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
+:global([data-theme="dark"]) .entries-island .et-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
+:global([data-theme="dark"]) .entries-island .et-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
 
 /* Buttons */
 .et-btn {
@@ -1571,7 +1440,6 @@ const list_all_balanced = computed(() =>
 	border-color: var(--et-link);
 	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
-.entries-dark .et-input:focus,
 :global([data-theme="dark"]) .entries-island .et-input:focus {
 	border-color: #575757;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
@@ -1596,8 +1464,6 @@ const list_all_balanced = computed(() =>
 	color: var(--et-text) !important;
 	transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.entries-dark .frappe-form-grid :deep(input:not([type="checkbox"])),
-.entries-dark .frappe-form-grid :deep(select),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"])),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select) {
 	background-color: #242424 !important;
@@ -1609,8 +1475,6 @@ const list_all_balanced = computed(() =>
 	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
 	outline: none !important;
 }
-.entries-dark .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
-.entries-dark .frappe-form-grid :deep(select:focus),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select:focus) {
 	background-color: #171717 !important;
