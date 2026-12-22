@@ -376,7 +376,7 @@
 	// the routes that show nothing useful without a context: the scoped
 	// doctypes' lists, the three ledger reports and the full-page tools.
 	// (Lettrage left the Page set: it is a Script Report now.)
-	const BANNER_GATED_PAGES = new Set(["payable", "receivable", "envoi-multiple", "ledger_data", "ledger-data", "lettrage"]);
+	const BANNER_GATED_PAGES = new Set(["payable", "receivable", "envoi-multiple", "ledger_data", "ledger-data", "lettrage", "bilan"]);
 	const BANNER_GATED_REPORTS = new Set(["Ledger Data", "Balance", "Lettrage"]);
 
 	function gated_route() {
