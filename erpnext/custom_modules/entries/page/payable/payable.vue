@@ -19,6 +19,7 @@
      identical copies in both page folders (toolchain rule, bd3ffc3cab). -->
 <script setup>
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
+import { useHost } from "@framework/ui/island";
 import { FormControl } from "frappe-ui";
 
 import DocumentViewer from "./document_viewer.vue";
@@ -34,6 +35,10 @@ const DEFAULT_JOURNAL = "AC";
 
 const frappe = window.frappe;
 const __ = window.__;
+const host = useHost();
+const is_dark = computed(
+	() => host?.theme === "dark" || document.documentElement.getAttribute("data-theme") === "dark"
+);
 const flt = (v) => {
 	const n = parseFloat(v);
 	return Number.isFinite(n) ? n : 0;
@@ -573,7 +578,7 @@ function go_back() {
 // ── boot & route reactions ───────────────────────────────────────────────────
 // Native Frappe Desk page-head buttons
 function get_desk_page() {
-	return window.cur_page?.page || null;
+	return window.frappe?.get_current_page?.() || window.cur_page?.page?.page || null;
 }
 
 function clear_desk_buttons() {
@@ -637,12 +642,14 @@ watch(
 onMounted(async () => {
 	update_viewport_mode();
 	window.addEventListener("resize", update_viewport_mode);
+	window.$(document).on("page-change.entries-island", () => nextTick(sync_desk_buttons));
 	setTimeout(sync_desk_buttons, 60);
 	await load_journal_and_devise_options();
 });
 
 onUnmounted(() => {
 	window.removeEventListener("resize", update_viewport_mode);
+	window.$(document).off("page-change.entries-island");
 	stop_resize();
 	clear_desk_buttons();
 });
@@ -709,6 +716,7 @@ const list_all_balanced = computed(() =>
 	<div
 		class="entries-island h-full"
 		:class="[
+			is_dark ? 'is-dark' : '',
 			mode !== 'list' && show_split_viewer && is_desktop ? 'overflow-hidden' : 'overflow-y-auto',
 			is_resizing ? 'select-none' : '',
 		]"
@@ -1217,6 +1225,7 @@ const list_all_balanced = computed(() =>
 }
 
 /* ── Exact Frappe Espresso Dark Mode Tokens (colors.css) ─────────────────── */
+.entries-island.is-dark,
 :global([data-theme="dark"]) .entries-island {
 	--et-canvas: #171717;
 	--et-surface: #1f1f1f;
@@ -1364,10 +1373,15 @@ const list_all_balanced = computed(() =>
 .et-jrn-VT { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .et-jrn-CA { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
 
+.entries-island.is-dark .et-jrn-AC,
 :global([data-theme="dark"]) .entries-island .et-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
+.entries-island.is-dark .et-jrn-BQ,
 :global([data-theme="dark"]) .entries-island .et-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
+.entries-island.is-dark .et-jrn-ATB,
 :global([data-theme="dark"]) .entries-island .et-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
+.entries-island.is-dark .et-jrn-VT,
 :global([data-theme="dark"]) .entries-island .et-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
+.entries-island.is-dark .et-jrn-CA,
 :global([data-theme="dark"]) .entries-island .et-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
 
 /* Buttons */
@@ -1440,6 +1454,7 @@ const list_all_balanced = computed(() =>
 	border-color: var(--et-link);
 	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
+.entries-island.is-dark .et-input:focus,
 :global([data-theme="dark"]) .entries-island .et-input:focus {
 	border-color: #575757;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
@@ -1464,6 +1479,7 @@ const list_all_balanced = computed(() =>
 	color: var(--et-text) !important;
 	transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+.entries-island.is-dark .frappe-form-grid :deep(input:not([type="checkbox"])),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"])),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select) {
 	background-color: #242424 !important;
@@ -1475,6 +1491,7 @@ const list_all_balanced = computed(() =>
 	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
 	outline: none !important;
 }
+.entries-island.is-dark .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
 :global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select:focus) {
 	background-color: #171717 !important;

@@ -4,12 +4,17 @@
      PDF/XLSX document views and Grand Livre XLSX import/materialize workflows. -->
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref, watch } from "vue";
+import { useHost } from "@framework/ui/island";
 
 import LedgerPdfView from "./ledger_pdf_view.vue";
 import LedgerSheetGrid from "./ledger_sheet_grid.vue";
 
 const frappe = window.frappe;
 const __ = window.__;
+const host = useHost();
+const is_dark = computed(
+	() => host?.theme === "dark" || document.documentElement.getAttribute("data-theme") === "dark"
+);
 const flt = (v) => {
 	const n = parseFloat(v);
 	return Number.isFinite(n) ? n : 0;
@@ -853,7 +858,7 @@ function on_materialize_event(event) {
 
 // Native Frappe Desk page-head buttons
 function get_desk_page() {
-	return window.cur_page?.page || null;
+	return window.frappe?.get_current_page?.() || window.cur_page?.page?.page || null;
 }
 
 function clear_desk_buttons() {
@@ -918,6 +923,7 @@ watch(
 
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.gl-island", on_context_changed);
+	window.$(document).on("page-change.gl-island", () => nextTick(sync_desk_buttons));
 	document.addEventListener("click", on_document_click);
 	window.addEventListener("resize", update_island_height);
 	frappe.realtime.on(GL_MATERIALIZE_EVENT, on_materialize_event);
@@ -929,6 +935,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	if (debounce_timer) clearTimeout(debounce_timer);
 	window.$(document).off("axeane-context-changed.gl-island");
+	window.$(document).off("page-change.gl-island");
 	document.removeEventListener("click", on_document_click);
 	window.removeEventListener("resize", update_island_height);
 	frappe.realtime.off(GL_MATERIALIZE_EVENT, on_materialize_event);
@@ -937,7 +944,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div ref="island_ref" class="gl-island" :style="island_height ? { height: island_height } : undefined">
+	<div ref="island_ref" class="gl-island" :class="{ 'is-dark': is_dark }" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="gl-empty-context">
@@ -2690,8 +2697,8 @@ onBeforeUnmount(() => {
 	--gl-badge-xls-bd: #bbf7d0;
 }
 
+.gl-island.is-dark,
 :global([data-theme="dark"]) .gl-island {
-	/* Exact Frappe Espresso dark neutrals (colors.css) */
 	--gl-canvas-bg: #171717;
 	--gl-surface: #1f1f1f;
 	--gl-surface-alt: #242424;
@@ -2715,273 +2722,411 @@ onBeforeUnmount(() => {
 	--gl-badge-xls-fg: #7edaa1;
 	--gl-badge-xls-bd: #173b2c;
 
+	background: transparent;
 	color: var(--gl-text);
 	color-scheme: dark;
 }
 
-/* Only add a dark backing box when dark mode is toggled manually inside a light Desk */
-:global([data-theme="dark"]) .gl-island {
-	background: transparent;
-	padding: 2px 0 0;
-	border-radius: 0;
-}
-
-:global([data-theme="dark"]) .gl-island .gl-popover {
+.gl-island.is-dark .gl-filters-card,
+.gl-island.is-dark .gl-table-card,
+.gl-island.is-dark .gl-empty-context,
+.gl-island.is-dark .gl-popover,
+.gl-island.is-dark .gl-bottom-bar,
+:global([data-theme="dark"]) .gl-island .gl-filters-card,
+:global([data-theme="dark"]) .gl-island .gl-table-card,
+:global([data-theme="dark"]) .gl-island .gl-empty-context,
+:global([data-theme="dark"]) .gl-island .gl-popover,
+:global([data-theme="dark"]) .gl-island .gl-bottom-bar {
 	background: var(--gl-surface);
 	border-color: var(--gl-border);
 	color: var(--gl-text);
 	box-shadow: none;
 }
 
+.gl-island.is-dark .gl-popover,
 :global([data-theme="dark"]) .gl-island .gl-popover {
 	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-:global([data-theme="dark"]) .gl-island .gl-bottom-bar {
-	background: var(--gl-surface);
-	border-color: var(--gl-border);
-	box-shadow: none;
-}
-
+.gl-island.is-dark .gl-summary-pill,
+.gl-island.is-dark .gl-count-pill,
+:global([data-theme="dark"]) .gl-island .gl-summary-pill,
 :global([data-theme="dark"]) .gl-island .gl-count-pill {
 	background: var(--gl-surface-track);
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
-:global([data-theme="dark"]) .gl-island .gl-seg-btn {
-	color: var(--gl-text-muted);
-}
-:global([data-theme="dark"]) .gl-island .gl-seg-btn:hover {
-	color: var(--gl-text);
-}
-:global([data-theme="dark"]) .gl-island .gl-seg-btn.active {
-	background: #383838;
-	color: #f8f8f8;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-}
 
+.gl-island.is-dark .gl-col-btn,
+.gl-island.is-dark .gl-page-btn,
+.gl-island.is-dark .gl-icon-btn:not(.gl-icon-ghost),
+:global([data-theme="dark"]) .gl-island .gl-col-btn,
+:global([data-theme="dark"]) .gl-island .gl-page-btn,
 :global([data-theme="dark"]) .gl-island .gl-icon-btn:not(.gl-icon-ghost) {
 	background: #242424;
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
+
+.gl-island.is-dark .gl-col-btn:hover,
+.gl-island.is-dark .gl-page-btn:hover:not(:disabled),
+.gl-island.is-dark .gl-size-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-col-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-page-btn:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-size-btn:hover {
 	background: #383838;
 	border-color: #575757;
 	color: #f8f8f8;
 }
+
+.gl-island.is-dark .gl-btn-icon-muted,
 :global([data-theme="dark"]) .gl-island .gl-btn-icon-muted {
 	color: #d9d9d9;
 }
+
+.gl-island.is-dark .gl-size-btn.active,
+.gl-island.is-dark .gl-page-btn.active,
+:global([data-theme="dark"]) .gl-island .gl-size-btn.active,
 :global([data-theme="dark"]) .gl-island .gl-page-btn.active {
 	background: #f8f8f8;
 	border-color: #f8f8f8;
 	color: #171717;
 }
-:global([data-theme="dark"]) .gl-island .gl-btn-primary:hover:not(:disabled) {
-	background: #d9d9d9;
-	border-color: #d9d9d9;
-}
+
+.gl-island.is-dark .gl-date-pill,
 :global([data-theme="dark"]) .gl-island .gl-date-pill {
 	background: #0f233d;
 	border-color: #063465;
 	color: #76bef9;
 }
 
+.gl-island.is-dark .gl-field label,
+.gl-island.is-dark .gl-reset-link,
+.gl-island.is-dark .gl-popover-title,
+.gl-island.is-dark .gl-empty-sub,
+.gl-island.is-dark .gl-status-meta,
+.gl-island.is-dark .gl-showing,
+.gl-island.is-dark .gl-muted-lbl,
+.gl-island.is-dark .gl-cur-count,
+:global([data-theme="dark"]) .gl-island .gl-field label,
+:global([data-theme="dark"]) .gl-island .gl-reset-link,
+:global([data-theme="dark"]) .gl-island .gl-popover-title,
+:global([data-theme="dark"]) .gl-island .gl-empty-sub,
+:global([data-theme="dark"]) .gl-island .gl-status-meta,
+:global([data-theme="dark"]) .gl-island .gl-showing,
+:global([data-theme="dark"]) .gl-island .gl-muted-lbl,
 :global([data-theme="dark"]) .gl-island .gl-cur-count {
 	color: var(--gl-text-muted);
 }
+
+.gl-island.is-dark .gl-reset-link:hover,
 :global([data-theme="dark"]) .gl-island .gl-reset-link:hover {
 	color: #f8f8f8;
 }
+
+.gl-island.is-dark .gl-input,
+.gl-island.is-dark .gl-filter-input,
+:global([data-theme="dark"]) .gl-island .gl-input,
 :global([data-theme="dark"]) .gl-island .gl-filter-input {
 	background: #242424;
 	border-color: var(--gl-border-input);
 	color: #f8f8f8;
 	color-scheme: dark;
 }
+
+.gl-island.is-dark .gl-input:hover,
 :global([data-theme="dark"]) .gl-island .gl-input:hover {
 	border-color: #575757;
 }
+
+.gl-island.is-dark .gl-input:focus,
+.gl-island.is-dark .gl-filter-input:focus,
+:global([data-theme="dark"]) .gl-island .gl-input:focus,
 :global([data-theme="dark"]) .gl-island .gl-filter-input:focus {
 	background: #171717;
 	border-color: #575757;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
 }
+
+.gl-island.is-dark .gl-filter-input::placeholder,
 :global([data-theme="dark"]) .gl-island .gl-filter-input::placeholder {
 	color: #7a7a7a;
 }
+
+.gl-island.is-dark .gl-context-strip,
+.gl-island.is-dark .gl-menu-divider,
+:global([data-theme="dark"]) .gl-island .gl-context-strip,
 :global([data-theme="dark"]) .gl-island .gl-menu-divider {
 	border-color: var(--gl-border);
 }
+
+.gl-island.is-dark .gl-check-row,
+.gl-island.is-dark .gl-menu-item,
+:global([data-theme="dark"]) .gl-island .gl-check-row,
 :global([data-theme="dark"]) .gl-island .gl-menu-item {
 	color: var(--gl-text-secondary);
 }
+
+.gl-island.is-dark .gl-check-row:hover,
+.gl-island.is-dark .gl-menu-item:hover,
+:global([data-theme="dark"]) .gl-island .gl-check-row:hover,
 :global([data-theme="dark"]) .gl-island .gl-menu-item:hover {
 	background: #292929;
 	color: #f8f8f8;
 }
 
+.gl-island.is-dark .gl-table-topbar,
+.gl-island.is-dark .gl-pagination-bar,
+:global([data-theme="dark"]) .gl-island .gl-table-topbar,
 :global([data-theme="dark"]) .gl-island .gl-pagination-bar {
 	background: var(--gl-surface-alt);
 	border-color: var(--gl-border);
 	color: var(--gl-text-secondary);
 }
+
+.gl-island.is-dark .gl-table-title,
+.gl-island.is-dark .gl-empty-title,
+:global([data-theme="dark"]) .gl-island .gl-table-title,
 :global([data-theme="dark"]) .gl-island .gl-empty-title {
 	color: var(--gl-text);
 }
+
+.gl-island.is-dark .gl-thead-labels th,
 :global([data-theme="dark"]) .gl-island .gl-thead-labels th {
 	background: #242424;
 	border-bottom-color: var(--gl-border);
 	color: #999999;
 }
+
+.gl-island.is-dark .gl-thead-filters th,
 :global([data-theme="dark"]) .gl-island .gl-thead-filters th {
 	background: #1f1f1f;
 	border-bottom-color: var(--gl-border);
 }
+
+.gl-island.is-dark .gl-sort-btn,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn {
 	color: #999999;
 }
+
+.gl-island.is-dark .gl-sort-btn:hover,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn:hover {
 	color: #f8f8f8;
 }
+
+.gl-island.is-dark .gl-sort-btn.active,
+.gl-island.is-dark .gl-sort-btn.active .gl-sort-arrow,
+:global([data-theme="dark"]) .gl-island .gl-sort-btn.active,
 :global([data-theme="dark"]) .gl-island .gl-sort-btn.active .gl-sort-arrow {
 	color: #76bef9;
 }
+
+.gl-island.is-dark .gl-sort-arrow,
 :global([data-theme="dark"]) .gl-island .gl-sort-arrow {
 	color: #575757;
 }
 
+.gl-island.is-dark .gl-table tbody td,
 :global([data-theme="dark"]) .gl-island .gl-table tbody td {
 	border-bottom-color: #292929;
 	color: #d9d9d9;
 }
+
+.gl-island.is-dark .gl-row:hover,
 :global([data-theme="dark"]) .gl-island .gl-row:hover {
 	background: var(--gl-surface-hover);
 }
+
+.gl-island.is-dark .gl-row-opening td,
 :global([data-theme="dark"]) .gl-island .gl-row-opening td {
 	background: #242424;
 	color: #999999;
 }
+
+.gl-island.is-dark .gl-row-locked,
 :global([data-theme="dark"]) .gl-island .gl-row-locked {
 	background: rgba(245, 158, 11, 0.08);
 }
+
+.gl-island.is-dark .gl-account,
+.gl-island.is-dark .gl-mvt-text,
+:global([data-theme="dark"]) .gl-island .gl-account,
 :global([data-theme="dark"]) .gl-island .gl-mvt-text {
 	color: #f8f8f8;
 }
+
+.gl-island.is-dark .gl-date,
+.gl-island.is-dark .gl-libelle,
+.gl-island.is-dark .gl-doc,
+:global([data-theme="dark"]) .gl-island .gl-date,
+:global([data-theme="dark"]) .gl-island .gl-libelle,
 :global([data-theme="dark"]) .gl-island .gl-doc {
 	color: #d9d9d9;
 }
+
+.gl-island.is-dark .gl-dash,
 :global([data-theme="dark"]) .gl-island .gl-dash {
 	color: #575757;
 }
+
+.gl-island.is-dark .gl-mvt-link,
 :global([data-theme="dark"]) .gl-island .gl-mvt-link {
 	color: #76bef9;
 }
+
+.gl-island.is-dark .gl-debit,
 :global([data-theme="dark"]) .gl-island .gl-debit {
 	color: #7edaa1;
 }
+
+.gl-island.is-dark .gl-credit,
 :global([data-theme="dark"]) .gl-island .gl-credit {
 	color: #f79596;
 }
-:global([data-theme="dark"]) .gl-island .gl-size-btn {
-	color: #999999;
-}
+
+.gl-island.is-dark .gl-size-btn,
+.gl-island.is-dark .gl-icon-ghost,
+:global([data-theme="dark"]) .gl-island .gl-size-btn,
 :global([data-theme="dark"]) .gl-island .gl-icon-ghost {
 	color: #999999;
 }
+
+.gl-island.is-dark .gl-icon-ghost:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-icon-ghost:hover:not(:disabled) {
 	background: #292929;
 	color: #f8f8f8;
 }
+
+.gl-island.is-dark .gl-icon-lettrage:hover:not(:disabled),
 :global([data-theme="dark"]) .gl-island .gl-icon-lettrage:hover:not(:disabled) {
 	background: #383838;
 	border-color: #575757;
 	color: #f8f8f8;
 }
 
+.gl-island.is-dark .gl-jrn-OD,
+.gl-island.is-dark .gl-jrn-default,
+:global([data-theme="dark"]) .gl-island .gl-jrn-OD,
 :global([data-theme="dark"]) .gl-island .gl-jrn-default {
 	background: #292929;
 	color: #d9d9d9;
 	border-color: #383838;
 }
+
+.gl-island.is-dark .gl-jrn-AC,
 :global([data-theme="dark"]) .gl-island .gl-jrn-AC {
 	background: #0f233d;
 	color: #76bef9;
 	border-color: #063465;
 }
+
+.gl-island.is-dark .gl-jrn-BQ,
 :global([data-theme="dark"]) .gl-island .gl-jrn-BQ {
 	background: #0a3020;
 	color: #7edaa1;
 	border-color: #173b2c;
 }
+
+.gl-island.is-dark .gl-jrn-ATB,
+.gl-island.is-dark .gl-lettrage-full,
+:global([data-theme="dark"]) .gl-island .gl-jrn-ATB,
 :global([data-theme="dark"]) .gl-island .gl-lettrage-full {
 	background: #2e1f4d;
 	color: #c4b5fd;
 	border-color: #4c3575;
 }
+
+.gl-island.is-dark .gl-jrn-VT,
+.gl-island.is-dark .gl-lettrage-partial,
+:global([data-theme="dark"]) .gl-island .gl-jrn-VT,
 :global([data-theme="dark"]) .gl-island .gl-lettrage-partial {
 	background: #3d2c0a;
 	color: #fcd34d;
 	border-color: #5c4312;
 }
+
+.gl-island.is-dark .gl-jrn-CA,
 :global([data-theme="dark"]) .gl-island .gl-jrn-CA {
 	background: #0b2f38;
 	color: #67e8f9;
 	border-color: #164e63;
 }
 
-:global([data-theme="dark"]) .gl-island .gl-status-ok {
-	background: #0a3020;
-	color: #7edaa1;
-	border-color: #173b2c;
-}
-:global([data-theme="dark"]) .gl-island .gl-status-warn {
-	background: #3d2c0a;
-	color: #fcd34d;
-	border-color: #5c4312;
-}
+.gl-island.is-dark .gl-status-ok,
+.gl-island.is-dark .gl-kpi-debit,
+:global([data-theme="dark"]) .gl-island .gl-status-ok,
 :global([data-theme="dark"]) .gl-island .gl-kpi-debit {
 	background: #0a3020;
 	border-color: #173b2c;
 }
+
+.gl-island.is-dark .gl-status-ok,
+.gl-island.is-dark .gl-kpi-debit .gl-kpi-lbl,
+.gl-island.is-dark .gl-kpi-debit .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-status-ok,
+:global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-val {
 	color: #7edaa1;
 }
-:global([data-theme="dark"]) .gl-island .gl-kpi-credit {
-	background: #4c0d0d;
-	border-color: #6b1515;
-}
-:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-val {
-	color: #f79596;
-}
-:global([data-theme="dark"]) .gl-island .gl-kpi-ok {
-	background: #0f233d;
-	border-color: #063465;
-}
-:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-val {
-	color: #76bef9;
-}
+
+.gl-island.is-dark .gl-status-warn,
+.gl-island.is-dark .gl-kpi-warn,
+:global([data-theme="dark"]) .gl-island .gl-status-warn,
 :global([data-theme="dark"]) .gl-island .gl-kpi-warn {
 	background: #3d2c0a;
 	border-color: #5c4312;
 }
+
+.gl-island.is-dark .gl-status-warn,
+.gl-island.is-dark .gl-kpi-warn .gl-kpi-lbl,
+.gl-island.is-dark .gl-kpi-warn .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-status-warn,
+:global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-lbl,
 :global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-val {
 	color: #fcd34d;
 }
-:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb {
-	background: #424242;
-}
-:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb:hover {
-	background: #575757;
-}
+
+.gl-island.is-dark .gl-kpi-credit,
+.gl-island.is-dark .gl-banner-err,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit,
 :global([data-theme="dark"]) .gl-island .gl-banner-err {
 	background: #4c0d0d;
 	border-color: #6b1515;
+}
+
+.gl-island.is-dark .gl-banner-err,
+.gl-island.is-dark .gl-kpi-credit .gl-kpi-lbl,
+.gl-island.is-dark .gl-kpi-credit .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-banner-err,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-val {
 	color: #f79596;
 }
+
+.gl-island.is-dark .gl-kpi-ok,
+.gl-island.is-dark .gl-empty-icon,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok,
 :global([data-theme="dark"]) .gl-island .gl-empty-icon {
 	background: #0f233d;
+	border-color: #063465;
+}
+
+.gl-island.is-dark .gl-empty-icon,
+.gl-island.is-dark .gl-kpi-ok .gl-kpi-lbl,
+.gl-island.is-dark .gl-kpi-ok .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-empty-icon,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-val {
 	color: #76bef9;
+}
+
+.gl-island.is-dark .gl-table-scroll::-webkit-scrollbar-thumb,
+:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb {
+	background: #424242;
+}
+
+.gl-island.is-dark .gl-table-scroll::-webkit-scrollbar-thumb:hover,
+:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb:hover {
+	background: #575757;
 }
 </style>
