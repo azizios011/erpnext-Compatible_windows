@@ -626,3 +626,356 @@ def render_attachment_pdf_page(file_url: str, page: int = 1, dpi: int = 160) -> 
 		}
 	finally:
 		pdf_doc.close()
+
+
+def _facture_achat_to_canonical(doc: dict) -> dict:
+	"""Convert a Facture Achat dict (saved or unsaved) into the canonical
+	FactureAchatValidator dataset structure."""
+	from frappe.utils import flt
+
+	items = doc.get("items") or []
+	lines = []
+	for row in items:
+		qty = flt(row.get("qty"))
+		pu = flt(row.get("pu_brut"), 3)
+		rem = flt(row.get("rem_pct"))
+		dc = flt(row.get("dc_pct"))
+		tva = flt(row.get("tva_pct"))
+		row_net = flt(row.get("net_ht"), 3) if row.get("net_ht") is not None else flt(qty * pu * (1 - rem / 100.0), 3)
+		row_dc = flt(row_net * (dc / 100.0), 3)
+		row_base = flt(row_net + row_dc, 3)
+		row_tva = flt(row_base * (tva / 100.0), 3)
+		row_ttc = flt(row.get("total_ttc"), 3) if row.get("total_ttc") is not None else flt(row_base + row_tva, 3)
+		lines.append({
+			"code": row.get("ref") or "",
+			"designation": row.get("designation") or "",
+			"unit": row.get("unit") or "",
+			"quantity": qty,
+			"unit_price": pu,
+			"discount_percent": rem,
+			"dc_percent": dc,
+			"tva_rate": tva,
+			"amount_ht": row_net,
+			"amount_ttc": row_ttc,
+		})
+
+	taxes = doc.get("taxes") or []
+	tva_by_rate = [
+		{
+			"rate": flt(t.get("rate")),
+			"base": flt(t.get("base_amount"), 3),
+			"amount": flt(t.get("tax_amount"), 3),
+		}
+		for t in taxes
+	]
+
+	return {
+		"header": {
+			"invoice_number": doc.get("reference_number") or doc.get("mvt") or doc.get("name") or "",
+			"invoice_date": str(doc.get("posting_date") or ""),
+			"due_date": str(doc.get("due_date") or ""),
+			"order_number": doc.get("order_ref") or "",
+			"delivery_number": doc.get("truck_code") or "",
+			"doc_subtype": doc.get("doc_subtype") or "FACTURE ACHAT",
+			"internal_stamp": doc.get("internal_stamp") or "",
+			"payment_method": doc.get("payment_mode") or "",
+			"currency": "TND",
+			"supplier_name": doc.get("supplier_name_ocr") or doc.get("supplier") or "",
+			"supplier_tax_id": doc.get("supplier_mf") or "",
+			"supplier_ets": doc.get("supplier_ets") or "",
+			"supplier_address": doc.get("supplier_address") or "",
+			"client_name": doc.get("client_name") or "",
+			"client_code": doc.get("client_code") or "",
+			"client_address": doc.get("client_address") or "",
+			"client_tax_id": doc.get("client_mf") or "",
+		},
+		"lines": lines,
+		"totals": {
+			"total_ht": flt(doc.get("total_brut_ht"), 3),
+			"discount_total": flt(doc.get("total_remise"), 3),
+			"net_ht": flt(doc.get("total_net_ht"), 3),
+			"dc_total": flt(doc.get("total_dc"), 3),
+			"tva_base": flt(doc.get("total_tva_base"), 3),
+			"tva_total": flt(doc.get("total_tva"), 3),
+			"tva_by_rate": tva_by_rate,
+			"timbre": flt(doc.get("timbre_fiscal"), 3),
+			"total_ttc": flt(doc.get("total_ttc"), 3),
+			"amount_in_words": doc.get("amount_words") or "",
+		},
+		"extra": {
+			"mvt": doc.get("mvt") or "",
+			"journal": doc.get("journal") or "AC",
+			"status": doc.get("status") or "Pending",
+			"description": doc.get("description") or "",
+		},
+	}
+
+
+def _fmt_tnd_html(value) -> str:
+	from frappe.utils import flt
+
+	return f"{flt(value, 3):,.3f}".replace(",", " ").replace(".", ",")
+
+
+def _default_facture_achat_html(data: dict) -> str:
+	"""Clean A4 Tunisian Facture Achat HTML used by the Print Designer / Chrome
+	PDF engine when no Payable Print Format template is assigned to the supplier."""
+	from html import escape
+
+	h = data.get("header") or {}
+	lines = data.get("lines") or []
+	tot = data.get("totals") or {}
+	tva_rows = tot.get("tva_by_rate") or []
+
+	rows_html = ""
+	for r in lines:
+		rows_html += (
+			"<tr>"
+			f"<td class='mono'>{escape(str(r.get('code') or ''))}</td>"
+			f"<td>{escape(str(r.get('designation') or ''))}</td>"
+			f"<td class='c'>{escape(str(r.get('unit') or ''))}</td>"
+			f"<td class='n'>{r.get('quantity') or 0:g}</td>"
+			f"<td class='n'>{_fmt_tnd_html(r.get('unit_price'))}</td>"
+			f"<td class='n'>{r.get('discount_percent') or 0:g}%</td>"
+			f"<td class='n b'>{_fmt_tnd_html(r.get('amount_ht'))}</td>"
+			f"<td class='n'>{r.get('dc_percent') or 0:g}%</td>"
+			f"<td class='n'>{r.get('tva_rate') or 0:g}%</td>"
+			f"<td class='n b'>{_fmt_tnd_html(r.get('amount_ttc'))}</td>"
+			"</tr>"
+		)
+	if not rows_html:
+		rows_html = "<tr><td colspan='10' class='c muted' style='padding:18px;'>Aucune ligne article</td></tr>"
+
+	tva_html = ""
+	for t in tva_rows:
+		tva_html += (
+			"<tr>"
+			f"<td class='c'>{t.get('rate') or 0:g}%</td>"
+			f"<td class='n'>{_fmt_tnd_html(t.get('base'))}</td>"
+			f"<td class='n b'>{_fmt_tnd_html(t.get('amount'))}</td>"
+			"</tr>"
+		)
+	if not tva_html:
+		tva_html = "<tr><td colspan='3' class='c muted'>—</td></tr>"
+
+	return f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<style>
+  @page {{ size: A4; margin: 14mm; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #111827; font-size: 11px; margin: 0; padding: 0; }}
+  .sheet {{ width: 100%; }}
+  .top {{ display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1f2937; padding-bottom: 12px; margin-bottom: 14px; }}
+  .brand h1 {{ margin: 0 0 4px 0; font-size: 16px; color: #111827; }}
+  .brand .meta {{ font-size: 10px; color: #4b5563; line-height: 1.5; }}
+  .doc-badge {{ text-align: right; }}
+  .doc-badge .kind {{ font-size: 13px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; letter-spacing: 0.03em; }}
+  .doc-badge .num {{ font-family: ui-monospace, monospace; font-size: 14px; font-weight: 700; margin-top: 3px; }}
+  .doc-badge .sub {{ font-size: 10px; color: #6b7280; margin-top: 2px; }}
+  .parties {{ display: flex; gap: 12px; margin-bottom: 14px; }}
+  .card {{ flex: 1; border: 1px solid #d1d5db; border-radius: 6px; padding: 9px 11px; background: #f9fafb; }}
+  .card .lbl {{ font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7280; font-weight: 700; margin-bottom: 4px; }}
+  .card .val {{ font-size: 11.5px; font-weight: 700; color: #111827; margin-bottom: 2px; }}
+  .card .line {{ font-size: 10px; color: #374151; line-height: 1.45; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; }}
+  th {{ background: #1f2937; color: #fff; font-size: 9.5px; text-transform: uppercase; padding: 6px 5px; border: 1px solid #1f2937; text-align: left; }}
+  td {{ padding: 6px 5px; border: 1px solid #e5e7eb; font-size: 10px; vertical-align: top; }}
+  .mono {{ font-family: ui-monospace, monospace; }}
+  .c {{ text-align: center; }}
+  .n {{ text-align: right; font-family: ui-monospace, monospace; white-space: nowrap; }}
+  .b {{ font-weight: 700; }}
+  .muted {{ color: #9ca3af; }}
+  .bottom {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 8px; }}
+  .left-box {{ width: 48%; }}
+  .right-box {{ width: 46%; }}
+  .tva-tbl th {{ background: #f3f4f6; color: #374151; border-color: #d1d5db; }}
+  .tot-tbl td {{ border: none; border-bottom: 1px solid #e5e7eb; padding: 5px 6px; }}
+  .tot-tbl tr.grand td {{ border-top: 2px solid #111827; border-bottom: none; font-size: 13px; font-weight: 700; color: #1d4ed8; padding-top: 8px; }}
+  .words {{ margin-top: 10px; padding: 8px 10px; border-left: 3px solid #1d4ed8; background: #eff6ff; font-size: 10px; }}
+  .footer {{ margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 8px; font-size: 9px; color: #6b7280; display: flex; justify-content: space-between; }}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="top">
+    <div class="brand">
+      <h1>{escape(str(h.get('supplier_name') or 'Fournisseur'))}</h1>
+      <div class="meta">
+        MF: <span class="mono">{escape(str(h.get('supplier_tax_id') or '—'))}</span>
+        {(' &nbsp;|&nbsp; Éts: <span class="mono">' + escape(str(h.get('supplier_ets'))) + '</span>') if h.get('supplier_ets') else ''}
+        <br />{escape(str(h.get('supplier_address') or ''))}
+      </div>
+    </div>
+    <div class="doc-badge">
+      <div class="kind">{escape(str(h.get('doc_subtype') or 'FACTURE ACHAT'))}</div>
+      <div class="num">{escape(str(h.get('invoice_number') or 'BROUILLON'))}</div>
+      <div class="sub">Date: {escape(str(h.get('invoice_date') or '—'))}
+        {(' · Éch.: ' + escape(str(h.get('due_date')))) if h.get('due_date') else ''}
+      </div>
+      <div class="sub">
+        {('Cmd: ' + escape(str(h.get('order_number')))) if h.get('order_number') else ''}
+        {(' · Chrono: ' + escape(str(h.get('internal_stamp')))) if h.get('internal_stamp') else ''}
+      </div>
+    </div>
+  </div>
+
+  <div class="parties">
+    <div class="card">
+      <div class="lbl">Adressé à (Client)</div>
+      <div class="val">{escape(str(h.get('client_name') or '—'))}</div>
+      <div class="line">MF / CIN: <span class="mono">{escape(str(h.get('client_tax_id') or '—'))}</span>
+        {(' · Code: <span class="mono">' + escape(str(h.get('client_code'))) + '</span>') if h.get('client_code') else ''}
+      </div>
+      <div class="line">{escape(str(h.get('client_address') or ''))}</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Informations Règlement & Livraison</div>
+      <div class="line"><b>Mode de règlement:</b> {escape(str(h.get('payment_method') or '—'))}</div>
+      <div class="line"><b>Camion / Livraison:</b> {escape(str(h.get('delivery_number') or '—'))}</div>
+      <div class="line"><b>Devise:</b> TND (3 décimales)</div>
+      <div class="line"><b>Pièce comptable:</b> <span class="mono">{escape(str(data.get('extra', {}).get('mvt') or '—'))}</span></div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:12%">Réf.</th>
+        <th style="width:30%">Désignation</th>
+        <th style="width:5%" class="c">Un.</th>
+        <th style="width:6%" class="n">Qté</th>
+        <th style="width:10%" class="n">PU Brut HT</th>
+        <th style="width:6%" class="n">Rem%</th>
+        <th style="width:10%" class="n">Net HT</th>
+        <th style="width:5%" class="n">DC%</th>
+        <th style="width:5%" class="n">TVA%</th>
+        <th style="width:11%" class="n">Total TTC</th>
+      </tr>
+    </thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+
+  <div class="bottom">
+    <div class="left-box">
+      <table class="tva-tbl">
+        <thead>
+          <tr><th class="c">Taux TVA</th><th class="n">Base (Net + DC)</th><th class="n">Montant TVA</th></tr>
+        </thead>
+        <tbody>{tva_html}</tbody>
+      </table>
+      <div class="words">
+        <b>Arrêtée la présente facture à la somme de :</b><br />
+        {escape(str(tot.get('amount_in_words') or '—'))}
+      </div>
+    </div>
+    <div class="right-box">
+      <table class="tot-tbl">
+        <tr><td>TOTAL BRUT HT</td><td class="n">{_fmt_tnd_html(tot.get('total_ht'))}</td></tr>
+        <tr><td>TOTAL REMISE</td><td class="n">{_fmt_tnd_html(tot.get('discount_total'))}</td></tr>
+        <tr><td class="b">NET HT</td><td class="n b">{_fmt_tnd_html(tot.get('net_ht'))}</td></tr>
+        <tr><td>DROIT DE CONSOMMATION (DC)</td><td class="n">{_fmt_tnd_html(tot.get('dc_total'))}</td></tr>
+        <tr><td>BASE TVA (Net HT + DC)</td><td class="n">{_fmt_tnd_html(tot.get('tva_base'))}</td></tr>
+        <tr><td>TOTAL TVA</td><td class="n">{_fmt_tnd_html(tot.get('tva_total'))}</td></tr>
+        <tr><td>DROIT DE TIMBRE (Loi 93-53)</td><td class="n">{_fmt_tnd_html(tot.get('timbre'))}</td></tr>
+        <tr class="grand"><td>TOTAL TTC (TND)</td><td class="n">{_fmt_tnd_html(tot.get('total_ttc'))}</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>Axeane Kompta · Aperçu généré par le moteur PDF Print Designer</span>
+    <span>Journal: {escape(str(data.get('extra', {}).get('journal') or 'AC'))}</span>
+  </div>
+</div>
+</body>
+</html>"""
+
+
+@frappe.whitelist(methods=["POST"])
+def render_facture_achat_pdf(name: str = "", doc_json: str = "", template: str = "") -> dict:
+	"""Render a Facture Achat preview PDF via the Print Designer / Frappe Chrome
+	PDF engine (uses a matching Payable Print Format template when available,
+	otherwise falls back to the built-in Tunisian A4 Facture Achat layout)."""
+	import base64
+	import tempfile
+
+	from frappe.utils.pdf import get_pdf
+
+	if doc_json:
+		doc_dict = json.loads(doc_json) if isinstance(doc_json, str) else dict(doc_json)
+	elif name:
+		doc = frappe.get_doc("Facture Achat", name)
+		doc.check_permission("read")
+		doc_dict = doc.as_dict()
+	else:
+		frappe.throw(_("Aucune Facture Achat fournie."))
+
+	supplier = doc_dict.get("supplier") or ""
+	available_templates = frappe.get_all(
+		"Payable Print Format",
+		filters={"category": "Facture Achat"},
+		fields=["name", "template_title", "supplier", "editor_mode"],
+		order_by="modified desc",
+	)
+
+	chosen = None
+	if template:
+		chosen = next((t for t in available_templates if t["name"] == template), None)
+	if not chosen and supplier:
+		chosen = next((t for t in available_templates if t.get("supplier") == supplier), None)
+	if not chosen and available_templates:
+		chosen = available_templates[0]
+
+	data = _facture_achat_to_canonical(doc_dict)
+	html_content = ""
+	pdf_bytes = b""
+	engine_label = "Built-in A4 · Chrome/Print Designer PDF"
+	used_template = ""
+
+	if chosen and chosen.get("editor_mode") == "HTML/CSS":
+		try:
+			from erpnext.custom_modules.facturation.template_validators.facture_achat import (
+				FactureAchatValidator,
+			)
+			from erpnext.custom_modules.facturation.template_validators.jinja_helpers import asset_uri
+
+			tpl_doc = frappe.get_doc("Payable Print Format", chosen["name"])
+			if tpl_doc.logo and isinstance(data.get("header"), dict):
+				resolved_logo = asset_uri(tpl_doc.logo)
+				if resolved_logo:
+					data["header"]["logo"] = resolved_logo
+
+			validator = FactureAchatValidator()
+			files = {
+				"html": tpl_doc.html_code or "",
+				"css": tpl_doc.css_code or "",
+			}
+			with tempfile.TemporaryDirectory() as tmp:
+				paths = validator.generate(mode="HTML/CSS", files=files, data=data, out_dir=tmp, timeout=20)
+				if paths and os.path.isfile(paths[0]):
+					with open(paths[0], "r", encoding="utf-8") as handle:
+						html_content = handle.read()
+					pdf_bytes = get_pdf(html_content, options={"page-size": "A4"})
+					used_template = chosen["name"]
+					engine_label = f"Payable Print Format: {tpl_doc.template_title or tpl_doc.name}"
+		except Exception:
+			html_content = ""
+			pdf_bytes = b""
+
+	if not html_content:
+		html_content = _default_facture_achat_html(data)
+		pdf_bytes = get_pdf(html_content, options={"page-size": "A4"})
+
+	return {
+		"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+		"html": html_content,
+		"filename": f"{(doc_dict.get('reference_number') or doc_dict.get('mvt') or 'facture-achat').replace('/', '_')}.pdf",
+		"engine": engine_label,
+		"template_name": used_template,
+		"available_templates": [
+			{"name": t["name"], "label": t.get("template_title") or t["name"], "supplier": t.get("supplier") or ""}
+			for t in available_templates
+		],
+	}
