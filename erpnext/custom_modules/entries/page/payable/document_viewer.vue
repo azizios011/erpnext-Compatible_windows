@@ -309,19 +309,19 @@ watch(
 </script>
 
 <template>
-	<div class="flex h-full flex-col overflow-hidden bg-[#eef0f3]">
+	<div class="et-viewer-root flex h-full flex-col overflow-hidden">
 		<!-- Viewer Toolbar -->
-		<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#d1d8dd] bg-white px-3 py-2">
+		<div class="et-viewer-bar flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
 			<!-- Left: File / Source badge -->
 			<div class="flex min-w-0 items-center gap-2">
-				<span class="flex size-6 shrink-0 items-center justify-center rounded border border-[#e2e6ea] bg-[#f4f5f7] text-[#525c68]">
+				<span class="et-viewer-icon flex size-6 shrink-0 items-center justify-center rounded-md">
 					<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
 						<polyline points="14 2 14 8 20 8" />
 					</svg>
 				</span>
 				<div class="min-w-0">
-					<div class="truncate text-[12px] font-semibold text-[#1f272e]" :title="display_filename">
+					<div class="et-strong truncate text-[12px] font-semibold" :title="display_filename">
 						{{ display_filename }}
 					</div>
 					<button
@@ -338,7 +338,7 @@ watch(
 			<!-- Center/Right: Navigation + Zoom + Rotate + External + Collapse -->
 			<div class="flex flex-wrap items-center gap-1.5">
 				<!-- PDF Page Navigation -->
-				<div v-if="show_page_nav" class="inline-flex items-center rounded border border-[#d1d8dd] bg-[#f8f9fa]">
+				<div v-if="show_page_nav" class="et-viewer-group inline-flex items-center rounded-lg">
 					<button
 						type="button"
 						class="inline-flex h-7 w-7 items-center justify-center text-[#36414c] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
@@ -350,7 +350,7 @@ watch(
 							<path d="m15 18-6-6 6-6" />
 						</svg>
 					</button>
-					<span class="border-x border-[#e2e6ea] px-2 font-mono text-[11px] font-semibold text-[#1f272e]">
+					<span class="et-viewer-sep et-strong px-2 font-mono text-[11px] font-semibold">
 						{{ current_page }} / {{ doc_info.page_count }}
 					</span>
 					<button

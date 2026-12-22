@@ -55,10 +55,20 @@ let debounce_timer = null;
 // share the same background; hover is visual only — it never moves the
 // keyboard highlight that Enter selects.
 const DROPDOWN_HEIGHT = 220;
-const ROW_STYLE = { padding: "6px 12px", cursor: "pointer" };
-const ROW_ACTIVE_STYLE = { ...ROW_STYLE, background: "var(--surface-gray-2, #f3f3f3)" };
-const NOTE_STYLE = { padding: "8px 12px", fontSize: "12px", color: "var(--ink-gray-5, #7c7c7c)" };
-const ERROR_STYLE = { padding: "8px 12px", fontSize: "12px", color: "var(--ink-red-6, #e03434)" };
+function is_dark_active() {
+	return (
+		document.documentElement.getAttribute("data-theme") === "dark" ||
+		Boolean(input_ref.value?.closest(".entries-dark"))
+	);
+}
+const ROW_STYLE = { padding: "7px 12px", cursor: "pointer", fontSize: "12.5px" };
+const ROW_ACTIVE_STYLE = computed(() => ({
+	...ROW_STYLE,
+	background: is_dark_active() ? "#292929" : "#eff6ff",
+	color: is_dark_active() ? "#f8f8f8" : "#0f172a",
+}));
+const NOTE_STYLE = { padding: "8px 12px", fontSize: "12px", color: "var(--ink-gray-5, #94a3b8)" };
+const ERROR_STYLE = { padding: "8px 12px", fontSize: "12px", color: "#f79596" };
 
 const empty_text = computed(() => {
 	if (props.staticMode) return props.emptyMessage || __("Aucune opération de trésorerie");
@@ -147,11 +157,11 @@ function update_dropdown_position() {
 		lineHeight: "1.4",
 		// literal styles with CSS-var fallbacks — the island's Tailwind tokens
 		// do not reach an element teleported outside the island root
-		background: "var(--surface-white, #fff)",
-		color: "var(--ink-gray-8, #1f272e)",
-		border: "1px solid var(--outline-gray-2, #d1d8dd)",
-		borderRadius: "6px",
-		boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+		background: is_dark_active() ? "#1f1f1f" : "#ffffff",
+		color: is_dark_active() ? "#f8f8f8" : "#0f172a",
+		border: is_dark_active() ? "1px solid #383838" : "1px solid #e2e8f0",
+		borderRadius: "10px",
+		boxShadow: is_dark_active() ? "0 12px 28px rgba(0, 0, 0, 0.5)" : "0 12px 28px rgba(15, 23, 42, 0.12)",
 		fontSize: "13px",
 		padding: "4px 0",
 		overflowY: "auto",
@@ -352,7 +362,7 @@ onBeforeUnmount(() => {
 			:disabled="disabled || readOnly"
 			:class="
 			        seamless
-			                ? 'h-8 w-full rounded-[3px] border border-transparent bg-transparent px-2 text-[13px] text-[#1f272e] placeholder:text-[#98a1ab] hover:bg-[#f8f9fa] focus:border-[#2490ef] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#2490ef]/30 disabled:bg-transparent disabled:text-[#68717a]'
+			                ? 'et-cell-input h-[34px] w-full rounded-md px-2 text-[12.5px] font-medium'
 			                : 'h-7 w-full rounded border border-surface-gray-3 bg-surface-white px-2 text-p-sm text-ink-gray-9 placeholder:text-ink-gray-4 focus:border-ink-gray-5 focus:outline-none focus:ring-1 focus:ring-ink-gray-5 disabled:bg-surface-gray-1 disabled:text-ink-gray-5'
 			"
 			@focus="on_focus"
