@@ -60,18 +60,18 @@ const SORTABLE_COLUMNS = new Set([
 const NUMERIC_COLUMNS = new Set(["debit", "credit", "solde_progressif"]);
 
 const COLUMN_DEFS = {
-	mvt: { label: "Mvt", placeholder: "Mvt...", weight: 6.0 },
-	journal: { label: "Jrn", placeholder: "Jrn...", weight: 4.8 },
-	account: { label: "Compte Comptable", placeholder: "Compte...", weight: 15.0 },
+	mvt: { label: "Mvt", placeholder: "Mvt...", weight: 6.2 },
+	journal: { label: "Jrn", placeholder: "Jrn...", weight: 4.5 },
+	account: { label: "Compte Comptable", placeholder: "Compte...", weight: 16.5 },
 	posting_date: { label: "Date", placeholder: "jj/mm/aaaa", weight: 8.2 },
-	libelle: { label: "Libelle", placeholder: "Libelle...", weight: 18.0 },
-	tresorerie: { label: "Tresorerie", placeholder: "Tresorerie...", weight: 8.5 },
-	debit: { label: "Debit", placeholder: "Debit...", weight: 9.0 },
-	credit: { label: "Credit", placeholder: "Credit...", weight: 9.0 },
-	solde_progressif: { label: "Solde Prog.", placeholder: "", weight: 9.0 },
-	lettrage: { label: "Lettrage", placeholder: "Lettrage...", weight: 5.6 },
-	ref_doc: { label: "N° Doc", placeholder: "N° Doc...", weight: 7.5 },
-	source_name: { label: "Piece", placeholder: "", weight: 8.2 },
+	libelle: { label: "Libelle", placeholder: "Libelle...", weight: 20.5 },
+	tresorerie: { label: "Tresorerie", placeholder: "Tresorerie...", weight: 7.2 },
+	debit: { label: "Debit", placeholder: "Debit...", weight: 8.0 },
+	credit: { label: "Credit", placeholder: "Credit...", weight: 8.0 },
+	solde_progressif: { label: "Solde Prog.", placeholder: "", weight: 8.5 },
+	lettrage: { label: "Lettrage", placeholder: "Lettrage...", weight: 5.2 },
+	ref_doc: { label: "N° Doc", placeholder: "N° Doc...", weight: 7.2 },
+	source_name: { label: "Piece", placeholder: "", weight: 6.5 },
 	owner: { label: "Cree par", placeholder: "Cree par...", weight: 8.0 },
 	modified_by: { label: "Modifie par", placeholder: "Modifie par...", weight: 8.0 },
 };
@@ -205,7 +205,7 @@ const column_widths = computed(() => {
 	const out = {};
 	for (const col of cols) {
 		const fraction = (COLUMN_DEFS[col]?.weight || 8) / total;
-		out[col] = `calc((100% - 118px) * ${fraction.toFixed(6)})`;
+		out[col] = `calc((100% - 124px) * ${fraction.toFixed(6)})`;
 	}
 	return out;
 });
@@ -1317,7 +1317,7 @@ onBeforeUnmount(() => {
 										</button>
 										<span v-else class="gl-th-label">{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
 									</th>
-									<th class="gl-th-actions gl-num">{{ __("Piece") }}</th>
+									<th class="gl-th-actions gl-num">{{ __("Actions") }}</th>
 								</tr>
 
 								<tr class="gl-thead-filters">
@@ -2177,7 +2177,7 @@ onBeforeUnmount(() => {
 	font-size: 12.5px;
 }
 .gl-col-actions {
-	width: 118px;
+	width: 124px;
 }
 
 .gl-thead-labels th {
@@ -2283,8 +2283,8 @@ onBeforeUnmount(() => {
 	color: #475569;
 }
 .gl-th-actions {
-	width: 118px;
-	padding-right: 12px !important;
+	width: 124px;
+	padding-right: 10px !important;
 }
 
 .gl-table tbody td {
@@ -2332,9 +2332,9 @@ onBeforeUnmount(() => {
 .gl-cell-wrap {
 	display: block;
 	max-width: 100%;
-	white-space: normal;
-	word-break: break-word;
-	line-height: 1.35;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .gl-account {
 	font-size: 12px;
@@ -2443,7 +2443,9 @@ onBeforeUnmount(() => {
 /* Row Actions */
 .gl-actions-cell {
 	text-align: right;
-	padding-right: 12px !important;
+	overflow: visible !important;
+	text-overflow: clip !important;
+	padding: 6px 10px 6px 4px !important;
 }
 .gl-row-actions {
 	display: inline-flex;
