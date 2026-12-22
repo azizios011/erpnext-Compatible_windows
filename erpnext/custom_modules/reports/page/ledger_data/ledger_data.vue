@@ -4,7 +4,6 @@
      PDF/XLSX document views and Grand Livre XLSX import/materialize workflows. -->
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref } from "vue";
-import { Badge, Button } from "frappe-ui";
 
 import LedgerPdfView from "./ledger_pdf_view.vue";
 import LedgerSheetGrid from "./ledger_sheet_grid.vue";
@@ -206,7 +205,7 @@ const column_widths = computed(() => {
 	const out = {};
 	for (const col of cols) {
 		const fraction = (COLUMN_DEFS[col]?.weight || 8) / total;
-		out[col] = `calc((100% - 96px) * ${fraction.toFixed(6)})`;
+		out[col] = `calc((100% - 118px) * ${fraction.toFixed(6)})`;
 	}
 	return out;
 });
@@ -284,6 +283,31 @@ function fmt_date(val) {
 	if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
 	return String(val);
 }
+
+function journal_badge_class(code) {
+	const j = String(code || "").trim().toUpperCase();
+	if (["OD", "AC", "BQ", "ATB", "VT", "CA"].includes(j)) return `gl-jrn-${j}`;
+	return "gl-jrn-default";
+}
+
+const period_context_label = computed(() => {
+	if (filters.period_type === "Mensuelle" && filters.month) {
+		const yr = (data_state.period.from_date || "").slice(0, 4) || (current_context.value?.date_debut || "").slice(0, 4);
+		return [__(filters.month), yr].filter(Boolean).join(" ");
+	}
+	if (filters.period_type === "Trimestrielle") {
+		const yr = (data_state.period.from_date || "").slice(0, 4) || (current_context.value?.date_debut || "").slice(0, 4);
+		return [filters.quarter, yr].filter(Boolean).join(" ");
+	}
+	if (filters.period_type === "Annuelle") {
+		const yr = (data_state.period.from_date || "").slice(0, 4) || (current_context.value?.date_debut || "").slice(0, 4);
+		return [__("Exercice"), yr].filter(Boolean).join(" ");
+	}
+	if (data_state.period.from_date && data_state.period.to_date) {
+		return `${fmt_date(data_state.period.from_date)} → ${fmt_date(data_state.period.to_date)}`;
+	}
+	return "";
+});
 
 function page_buttons() {
 	const current = data_state.page || 1;
@@ -850,8 +874,15 @@ onBeforeUnmount(() => {
 		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="gl-empty-context">
+			<div class="gl-empty-icon">
+				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+					<rect x="3" y="4" width="18" height="16" rx="2" />
+					<line x1="3" y1="10" x2="21" y2="10" />
+					<line x1="9" y1="10" x2="9" y2="20" />
+				</svg>
+			</div>
 			<div class="gl-empty-title">{{ __("Aucun contexte comptable selectionne") }}</div>
-			<div class="text-muted">{{ __("Choisissez une entreprise et un exercice dans le contexte comptable.") }}</div>
+			<div class="gl-empty-sub">{{ __("Choisissez une entreprise et un exercice dans le contexte comptable.") }}</div>
 		</div>
 
 		<template v-else>
@@ -865,7 +896,10 @@ onBeforeUnmount(() => {
 							:class="{ active: active_view === 'list' }"
 							@click="active_view = 'list'; load_rows()"
 						>
-							{{ __("Liste") }}
+							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18" />
+							</svg>
+							<span>{{ __("Liste") }}</span>
 						</button>
 						<button
 							type="button"
@@ -873,7 +907,13 @@ onBeforeUnmount(() => {
 							:class="{ active: active_view === 'pdf' }"
 							@click="active_view = 'pdf'"
 						>
-							{{ __("PDF") }}
+							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+								<polyline points="14 2 14 8 20 8" />
+								<line x1="8" y1="13" x2="16" y2="13" />
+								<line x1="8" y1="17" x2="14" y2="17" />
+							</svg>
+							<span>{{ __("PDF") }}</span>
 						</button>
 						<button
 							type="button"
@@ -881,35 +921,91 @@ onBeforeUnmount(() => {
 							:class="{ active: active_view === 'xlsx' }"
 							@click="active_view = 'xlsx'"
 						>
-							{{ __("XLSX") }}
+							<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+								<rect x="3" y="3" width="18" height="18" rx="2" />
+								<line x1="3" y1="9" x2="21" y2="9" />
+								<line x1="3" y1="15" x2="21" y2="15" />
+								<line x1="9" y1="3" x2="9" y2="21" />
+							</svg>
+							<span>{{ __("XLSX") }}</span>
 						</button>
 					</div>
 
-					<Button v-if="active_view === 'list'" variant="subtle" size="sm" @click="filters_open = !filters_open">
-						{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}
-						<Badge v-if="active_filter_count" variant="subtle" theme="blue" class="ml-1">
-							{{ active_filter_count }}
-						</Badge>
-					</Button>
-
-					<Button variant="solid" size="sm" :loading="loading" @click="refresh_active_view(false)">
-						{{ __("Afficher") }}
-					</Button>
+					<span v-if="context_headline" class="gl-ctx-badge">
+						<span class="gl-ctx-dot"></span>
+						<span>{{ context_headline }}</span>
+					</span>
 				</div>
 
 				<div class="gl-toolbar-right">
-					<Button v-if="can_manage_import" variant="subtle" size="sm" @click="open_import_dialog">
-						{{ __("Importer Grand Livre") }}
-					</Button>
+					<button
+						v-if="active_view === 'list'"
+						type="button"
+						class="gl-btn gl-btn-outline"
+						@click="filters_open = !filters_open"
+					>
+						<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gl-btn-icon-muted">
+							<line x1="21" y1="4" x2="14" y2="4" />
+							<line x1="10" y1="4" x2="3" y2="4" />
+							<line x1="21" y1="12" x2="12" y2="12" />
+							<line x1="8" y1="12" x2="3" y2="12" />
+							<line x1="21" y1="20" x2="16" y2="20" />
+							<line x1="12" y1="20" x2="3" y2="20" />
+							<line x1="14" y1="2" x2="14" y2="6" />
+							<line x1="8" y1="10" x2="8" y2="14" />
+							<line x1="16" y1="18" x2="16" y2="22" />
+						</svg>
+						<span>{{ filters_open ? __("Cacher filtres") : __("Afficher filtres") }}</span>
+						<span v-if="active_filter_count" class="gl-filter-badge">{{ active_filter_count }}</span>
+					</button>
+
+					<button
+						type="button"
+						class="gl-btn gl-btn-primary"
+						:disabled="loading"
+						@click="refresh_active_view(false)"
+					>
+						<svg
+							viewBox="0 0 24 24"
+							width="13.5"
+							height="13.5"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							:class="{ 'gl-spin': loading }"
+						>
+							<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+							<path d="M3 3v5h5" />
+							<path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+							<path d="M16 16h5v5" />
+						</svg>
+						<span>{{ __("Afficher") }}</span>
+					</button>
+
+					<button
+						v-if="can_manage_import"
+						type="button"
+						class="gl-btn gl-btn-outline"
+						@click="open_import_dialog"
+					>
+						<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gl-btn-icon-muted">
+							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+							<polyline points="17 8 12 3 7 8" />
+							<line x1="12" y1="3" x2="12" y2="15" />
+						</svg>
+						<span>{{ __("Importer Grand Livre") }}</span>
+					</button>
 				</div>
 			</div>
 
 			<!-- ── Collapsible Filter Panel ─────────────────────────────────────── -->
-			<div v-show="filters_open && active_view === 'list'" class="gl-filters-card">
+			<section v-show="filters_open && active_view === 'list'" class="gl-filters-card">
 				<div class="gl-filters-grid">
 					<div class="gl-field">
 						<label>{{ __("Type grand livre") }}</label>
-						<select v-model="filters.ledger_type" class="gl-input" @change="refresh_active_view(true)">
+						<select v-model="filters.ledger_type" class="gl-input gl-input-medium" @change="refresh_active_view(true)">
 							<option value="General">{{ __("General") }}</option>
 							<option value="Auxiliaire Tous">{{ __("Auxiliaire (Tous)") }}</option>
 							<option value="Auxiliaire Client">{{ __("Auxiliaire Client") }}</option>
@@ -928,6 +1024,9 @@ onBeforeUnmount(() => {
 								{{ filters.journal.length ? filters.journal.join(", ") : __("Tous les journaux") }}
 							</span>
 							<span v-if="filters.journal.length" class="gl-chip">{{ filters.journal.length }}</span>
+							<svg v-else viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" class="gl-chevron">
+								<polyline points="6 9 12 15 18 9" />
+							</svg>
 						</button>
 						<div v-if="journal_menu_open" class="gl-popover gl-popover-wide" @click.stop>
 							<div class="gl-popover-head">
@@ -1126,11 +1225,67 @@ onBeforeUnmount(() => {
 						/>
 					</div>
 				</div>
-			</div>
+
+				<!-- Active Context Strip -->
+				<div class="gl-context-strip">
+					<div class="gl-context-pills">
+						<span v-if="data_state.period.from_date && data_state.period.to_date" class="gl-date-pill gl-mono">
+							{{ fmt_date(data_state.period.from_date) }} → {{ fmt_date(data_state.period.to_date) }}
+						</span>
+						<span class="gl-summary-pill">
+							<template v-if="options.accounts.length">
+								<span class="gl-mono">{{ options.accounts.length }}</span> {{ __("comptes") }} ·
+							</template>
+							<span class="gl-mono">{{ data_state.total_count }}</span> {{ __("ecritures") }}
+						</span>
+					</div>
+					<button type="button" class="gl-reset-link" @click="reset_filters">
+						{{ __("Reinitialiser les filtres") }}
+					</button>
+				</div>
+			</section>
 
 			<!-- ── Main List View ──────────────────────────────────────────────── -->
 			<template v-if="active_view === 'list'">
-				<div class="gl-table-card">
+				<section class="gl-table-card">
+					<!-- Table Top Bar -->
+					<div class="gl-table-topbar">
+						<div class="gl-table-title">
+							<span>{{ __("Mouvements du Grand Livre") }}</span>
+							<span class="gl-count-pill gl-mono">{{ data_state.total_count }}</span>
+						</div>
+
+						<div class="gl-popover-anchor gl-rel">
+							<button
+								type="button"
+								class="gl-col-btn"
+								@click.stop="columns_menu_open = !columns_menu_open"
+							>
+								<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="gl-btn-icon-muted">
+									<rect x="3" y="3" width="18" height="18" rx="2" />
+									<line x1="9" y1="3" x2="9" y2="21" />
+									<line x1="15" y1="3" x2="15" y2="21" />
+								</svg>
+								<span>{{ __("Colonnes") }}</span>
+							</button>
+							<div v-if="columns_menu_open" class="gl-popover gl-popover-right" @click.stop>
+								<div class="gl-popover-title">{{ __("Afficher / Masquer") }}</div>
+								<label v-for="col in options.all_columns" :key="col" class="gl-check-row">
+									<input
+										type="checkbox"
+										:checked="options.visible_columns.includes(col)"
+										@change="toggle_column(col)"
+									/>
+									<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+								</label>
+								<div class="gl-menu-divider"></div>
+								<button type="button" class="gl-menu-item" @click="restore_default_columns">
+									{{ __("Colonnes par defaut") }}
+								</button>
+							</div>
+						</div>
+					</div>
+
 					<div class="gl-table-scroll">
 						<table class="gl-table">
 							<colgroup>
@@ -1142,34 +1297,37 @@ onBeforeUnmount(() => {
 								<col class="gl-col-actions" />
 							</colgroup>
 							<thead>
-								<tr>
+								<tr class="gl-thead-labels">
 									<th
 										v-for="col in rendered_columns"
 										:key="col"
-										:class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }"
+										:class="{ 'gl-num': NUMERIC_COLUMNS.has(col), 'gl-center': col === 'lettrage' }"
 									>
-										<div class="gl-th-top">
-											<button
-												v-if="SORTABLE_COLUMNS.has(col)"
-												type="button"
-												class="gl-sort-btn"
-												:class="{ active: sort_by === col }"
-												@click="toggle_sort(col)"
-											>
-												<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
-												<span class="gl-sort-arrow">
-													{{ sort_by === col ? (sort_dir === "asc" ? "↑" : "↓") : "↕" }}
-												</span>
-											</button>
-											<span v-else class="gl-th-label">{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
-										</div>
+										<button
+											v-if="SORTABLE_COLUMNS.has(col)"
+											type="button"
+											class="gl-sort-btn"
+											:class="{ active: sort_by === col }"
+											@click="toggle_sort(col)"
+										>
+											<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+											<span class="gl-sort-arrow">
+												{{ sort_by === col ? (sort_dir === "asc" ? "↑" : "↓") : "↕" }}
+											</span>
+										</button>
+										<span v-else class="gl-th-label">{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
+									</th>
+									<th class="gl-th-actions gl-num">{{ __("Piece") }}</th>
+								</tr>
 
+								<tr class="gl-thead-filters">
+									<th v-for="col in rendered_columns" :key="col">
 										<div v-if="COLUMN_DEFS[col]?.placeholder" class="gl-th-filter">
 											<input
 												v-model="column_query[col]"
 												type="text"
 												class="gl-filter-input"
-												:class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }"
+												:class="{ 'gl-num': NUMERIC_COLUMNS.has(col), 'gl-center': col === 'lettrage' }"
 												:placeholder="__(COLUMN_DEFS[col].placeholder)"
 												@input="on_quick_filter_input"
 											/>
@@ -1184,33 +1342,7 @@ onBeforeUnmount(() => {
 											</button>
 										</div>
 									</th>
-
-									<th class="gl-th-actions">
-										<div class="gl-popover-anchor gl-rel">
-											<button
-												type="button"
-												class="gl-col-btn"
-												@click.stop="columns_menu_open = !columns_menu_open"
-											>
-												{{ __("Colonnes") }}
-											</button>
-											<div v-if="columns_menu_open" class="gl-popover gl-popover-right" @click.stop>
-												<div class="gl-popover-title">{{ __("Afficher / Masquer") }}</div>
-												<label v-for="col in options.all_columns" :key="col" class="gl-check-row">
-													<input
-														type="checkbox"
-														:checked="options.visible_columns.includes(col)"
-														@change="toggle_column(col)"
-													/>
-													<span>{{ __(COLUMN_DEFS[col]?.label || col) }}</span>
-												</label>
-												<div class="gl-menu-divider"></div>
-												<button type="button" class="gl-menu-item" @click="restore_default_columns">
-													{{ __("Colonnes par defaut") }}
-												</button>
-											</div>
-										</div>
-									</th>
+									<th class="gl-th-actions"></th>
 								</tr>
 							</thead>
 
@@ -1227,7 +1359,11 @@ onBeforeUnmount(() => {
 								</tr>
 								<template v-else>
 									<tr v-if="data_state.opening_row" class="gl-row-opening">
-										<td v-for="col in rendered_columns" :key="col" :class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }">
+										<td
+											v-for="col in rendered_columns"
+											:key="col"
+											:class="{ 'gl-num gl-mono': NUMERIC_COLUMNS.has(col), 'gl-mono': col === 'account' }"
+										>
 											<template v-if="col === 'account'">{{ data_state.opening_row.account_display }}</template>
 											<template v-else-if="col === 'libelle'">{{ data_state.opening_row.libelle }}</template>
 											<template v-else-if="col === 'debit'">
@@ -1250,49 +1386,58 @@ onBeforeUnmount(() => {
 										:class="{ 'gl-row-locked': row.declaration_cloture }"
 										@dblclick="row.lock?.can_inspect && open_entry(row, 'inspect')"
 									>
-										<td v-for="col in rendered_columns" :key="col" :class="{ 'gl-num': NUMERIC_COLUMNS.has(col) }">
+										<td
+											v-for="col in rendered_columns"
+											:key="col"
+											:class="{ 'gl-num': NUMERIC_COLUMNS.has(col), 'gl-center': col === 'lettrage' }"
+										>
 											<template v-if="col === 'mvt'">
 												<a
 													v-if="row.source_entry_doctype && row.source_entry"
 													href="#"
-													class="gl-mvt-link"
+													class="gl-mvt-link gl-mono"
 													@click.prevent="open_entry(row, 'inspect')"
 												>
 													{{ row.mvt || row.source_entry }}
 												</a>
-												<span v-else>{{ row.mvt || "" }}</span>
+												<span v-else class="gl-mono gl-mvt-text">{{ row.mvt || "" }}</span>
 											</template>
 
 											<template v-else-if="col === 'journal'">
-												<span v-if="row.journal" class="gl-jrn-pill">{{ row.journal }}</span>
+												<span v-if="row.journal" class="gl-jrn-pill gl-mono" :class="journal_badge_class(row.journal)">
+													{{ row.journal }}
+												</span>
 											</template>
 
 											<template v-else-if="col === 'account'">
-												<span class="gl-cell-text" :title="row.account_display">{{ row.account_display }}</span>
+												<span class="gl-cell-text gl-mono gl-account" :title="row.account_display">{{ row.account_display }}</span>
 											</template>
 
 											<template v-else-if="col === 'posting_date'">
-												{{ fmt_date(row.posting_date) }}
+												<span class="gl-mono gl-date">{{ fmt_date(row.posting_date) }}</span>
 											</template>
 
 											<template v-else-if="col === 'libelle'">
-												<span class="gl-cell-wrap" :title="row.libelle">{{ row.libelle }}</span>
+												<span class="gl-cell-wrap gl-libelle" :title="row.libelle">{{ row.libelle }}</span>
 											</template>
 
 											<template v-else-if="col === 'tresorerie'">
-												{{ row.tresorerie_libelle || row.tresorerie || "" }}
+												<span v-if="row.tresorerie_libelle || row.tresorerie" class="gl-cell-text">
+													{{ row.tresorerie_libelle || row.tresorerie }}
+												</span>
+												<span v-else class="gl-dash">—</span>
 											</template>
 
 											<template v-else-if="col === 'debit'">
-												<span class="gl-debit">{{ row.debit ? fmt(row.debit) : "" }}</span>
+												<span v-if="row.debit" class="gl-mono gl-debit">{{ fmt(row.debit) }}</span>
 											</template>
 
 											<template v-else-if="col === 'credit'">
-												<span class="gl-credit">{{ row.credit ? fmt(row.credit) : "" }}</span>
+												<span v-if="row.credit" class="gl-mono gl-credit">{{ fmt(row.credit) }}</span>
 											</template>
 
 											<template v-else-if="col === 'solde_progressif'">
-												<span :class="row.solde_progressif < 0 ? 'gl-credit' : 'gl-debit'">
+												<span class="gl-mono" :class="row.solde_progressif < 0 ? 'gl-credit' : 'gl-debit'">
 													{{ fmt(row.solde_progressif) }}
 												</span>
 											</template>
@@ -1300,19 +1445,20 @@ onBeforeUnmount(() => {
 											<template v-else-if="col === 'lettrage'">
 												<span
 													v-if="row.lettrage"
-													class="indicator-pill no-indicator-icon"
-													:class="row.lettrage_status === 'Partiel' ? 'indicator-orange' : 'indicator-green'"
+													class="gl-lettrage-pill gl-mono"
+													:class="row.lettrage_status === 'Partiel' ? 'gl-lettrage-partial' : 'gl-lettrage-full'"
 												>
 													{{ row.lettrage }}
 												</span>
+												<span v-else class="gl-dash">—</span>
 											</template>
 
 											<template v-else-if="col === 'ref_doc'">
-												{{ row.ref_doc || "" }}
+												<span class="gl-mono gl-doc">{{ row.ref_doc || "" }}</span>
 											</template>
 
 											<template v-else-if="col === 'source_name'">
-												{{ row.source_name || "" }}
+												<span class="gl-mono gl-doc">{{ row.source_name || "" }}</span>
 											</template>
 
 											<template v-else-if="col === 'owner'">
@@ -1336,35 +1482,35 @@ onBeforeUnmount(() => {
 												</button>
 												<button
 													type="button"
-													class="gl-icon-btn"
+													class="gl-icon-btn gl-icon-ghost"
 													:disabled="!row.lock?.can_inspect"
-													:title="__('Inspecter l\'ecriture')"
+													:title="__('Inspecter l'ecriture')"
 													@click="open_entry(row, 'inspect')"
 												>
-													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+													<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 														<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
 														<circle cx="12" cy="12" r="3" />
 													</svg>
 												</button>
 												<button
 													type="button"
-													class="gl-icon-btn"
+													class="gl-icon-btn gl-icon-ghost"
 													:disabled="!row.lock?.can_modify"
 													:title="lock_tooltip(row)"
 													@click="open_entry(row, 'modify')"
 												>
-													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+													<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 														<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
 													</svg>
 												</button>
 												<button
 													type="button"
-													class="gl-icon-btn"
+													class="gl-icon-btn gl-icon-ghost"
 													:disabled="!row.has_document"
 													:title="__('Voir le document')"
 													@click="open_document(row)"
 												>
-													<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+													<svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 														<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
 														<polyline points="14 2 14 8 20 8" />
 													</svg>
@@ -1376,28 +1522,27 @@ onBeforeUnmount(() => {
 							</tbody>
 						</table>
 					</div>
-				</div>
 
-				<!-- ── Sticky Bottom Bar: Pagination + KPI Totals ───────────────── -->
-				<div class="gl-bottom-bar">
-					<div class="gl-pagination-group">
-						<div class="gl-page-sizes">
-							<span class="text-muted">{{ __("Lignes") }}:</span>
-							<button
-								v-for="sz in PAGE_SIZES"
-								:key="sz"
-								type="button"
-								class="gl-size-btn"
-								:class="{ active: page_size === sz }"
-								@click="change_page_size(sz)"
-							>
-								{{ sz }}
-							</button>
+					<!-- Embedded Pagination Footer -->
+					<div class="gl-pagination-bar">
+						<div class="gl-pagination-left">
+							<span class="gl-muted-lbl">{{ __("Lignes") }} :</span>
+							<div class="gl-page-sizes">
+								<button
+									v-for="sz in PAGE_SIZES"
+									:key="sz"
+									type="button"
+									class="gl-size-btn"
+									:class="{ active: page_size === sz }"
+									@click="change_page_size(sz)"
+								>
+									{{ sz }}
+								</button>
+							</div>
+							<span class="gl-showing">
+								{{ __("Showing {0} - {1} of {2} rows", [showing_range.start, showing_range.end, data_state.total_count]) }}
+							</span>
 						</div>
-
-						<span class="text-muted gl-showing">
-							{{ __("Showing {0} - {1} of {2} rows", [showing_range.start, showing_range.end, data_state.total_count]) }}
-						</span>
 
 						<div v-if="data_state.total_count > 0" class="gl-page-btns">
 							<button type="button" class="gl-page-btn" :disabled="data_state.page <= 1" @click="goto_page(1)">
@@ -1441,6 +1586,19 @@ onBeforeUnmount(() => {
 							</button>
 						</div>
 					</div>
+				</section>
+
+				<!-- ── Sticky Totals Footer ────────────────────────────────────────── -->
+				<footer class="gl-bottom-bar">
+					<div class="gl-status-group">
+						<span class="gl-status-pill" :class="active_currency_kpi.balanced ? 'gl-status-ok' : 'gl-status-warn'">
+							<span class="gl-status-dot"></span>
+							<span>{{ active_currency_kpi.balanced ? __("Equilibre") : __("Non equilibre") }}</span>
+						</span>
+						<span class="gl-status-meta">
+							{{ __("Grand Livre") }}<template v-if="period_context_label"> · {{ period_context_label }}</template>
+						</span>
+					</div>
 
 					<div class="gl-kpi-group">
 						<button
@@ -1458,17 +1616,15 @@ onBeforeUnmount(() => {
 
 						<div class="gl-kpi-pill gl-kpi-debit">
 							<span class="gl-kpi-lbl">{{ __("Total Debit") }}</span>
-							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.total_debit) }} {{ active_currency_kpi.devise }}</span>
+							<span class="gl-kpi-val gl-mono">{{ fmt(active_currency_kpi.total_debit) }} {{ active_currency_kpi.devise }}</span>
 						</div>
 						<div class="gl-kpi-pill gl-kpi-credit">
 							<span class="gl-kpi-lbl">{{ __("Total Credit") }}</span>
-							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.total_credit) }} {{ active_currency_kpi.devise }}</span>
+							<span class="gl-kpi-val gl-mono">{{ fmt(active_currency_kpi.total_credit) }} {{ active_currency_kpi.devise }}</span>
 						</div>
 						<div class="gl-kpi-pill" :class="active_currency_kpi.balanced ? 'gl-kpi-ok' : 'gl-kpi-warn'">
-							<span class="gl-kpi-lbl">
-								{{ __("Solde") }} · {{ active_currency_kpi.balanced ? __("Equilibre") : __("Non equilibre") }}
-							</span>
-							<span class="gl-kpi-val">{{ fmt(active_currency_kpi.solde) }} {{ active_currency_kpi.devise }}</span>
+							<span class="gl-kpi-lbl">{{ __("Solde") }}</span>
+							<span class="gl-kpi-val gl-mono">{{ fmt(active_currency_kpi.solde) }} {{ active_currency_kpi.devise }}</span>
 						</div>
 
 						<button
@@ -1479,11 +1635,11 @@ onBeforeUnmount(() => {
 						>
 							&rsaquo;
 						</button>
-						<span v-if="data_state.totals_by_currency.length > 1" class="text-muted gl-cur-count">
+						<span v-if="data_state.totals_by_currency.length > 1" class="gl-cur-count gl-mono">
 							{{ selected_currency_idx + 1 }}/{{ data_state.totals_by_currency.length }}
 						</span>
 					</div>
-				</div>
+				</footer>
 			</template>
 
 			<!-- ── Embedded PDF / XLSX Document Views ─────────────────────────── -->
@@ -1512,110 +1668,257 @@ onBeforeUnmount(() => {
 .gl-island {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: 12px;
 	height: calc(100vh - var(--page-head-height, 48px) - 18px);
-	min-height: 520px;
-	color: var(--text-color);
+	min-height: 540px;
+	padding: 2px 0 0;
+	font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	color: #0f172a;
+	-webkit-font-smoothing: antialiased;
 }
-.gl-banner-err {
-	background: var(--red-50, #fef2f2);
-	border: 1px solid var(--red-300, #fca5a5);
-	border-radius: 8px;
-	padding: 8px 12px;
-	font-size: 12px;
+.gl-mono {
+	font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-variant-numeric: tabular-nums;
 }
-.gl-empty-context {
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
-	border-radius: 8px;
-	padding: 36px 20px;
-	text-align: center;
+.gl-spin {
+	animation: gl-spin 0.8s linear infinite;
 }
-.gl-empty-title {
-	font-weight: 600;
-	margin-bottom: 4px;
+@keyframes gl-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
 }
 
+.gl-banner-err {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: #b91c1c;
+	border-radius: 10px;
+	padding: 9px 14px;
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.gl-empty-context {
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	padding: 48px 24px;
+	text-align: center;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.gl-empty-icon {
+	width: 44px;
+	height: 44px;
+	margin: 0 auto 12px;
+	border-radius: 12px;
+	background: #eff6ff;
+	color: #1d4ed8;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.gl-empty-title {
+	font-size: 14px;
+	font-weight: 600;
+	color: #0f172a;
+	margin-bottom: 4px;
+}
+.gl-empty-sub {
+	font-size: 12.5px;
+	color: #64748b;
+}
+
+/* ── Top Toolbar ─────────────────────────────────────────────────────────── */
 .gl-toolbar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: 10px;
+	background: #ffffff;
+	border: 1px solid rgba(226, 232, 240, 0.95);
+	border-radius: 12px;
+	padding: 8px 14px;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .gl-toolbar-left,
 .gl-toolbar-right {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 }
 
 .gl-segmented {
 	display: inline-flex;
-	background: var(--control-bg);
-	border: 1px solid var(--border-color);
-	border-radius: 6px;
+	align-items: center;
+	background: #f1f5f9;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
 	padding: 2px;
 	gap: 2px;
 }
 .gl-seg-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	border: 0;
 	background: transparent;
-	color: var(--text-muted);
+	color: #64748b;
 	font-size: 12px;
 	font-weight: 500;
-	padding: 4px 10px;
-	border-radius: 4px;
+	padding: 5px 11px;
+	border-radius: 6px;
 	cursor: pointer;
+	transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.gl-seg-btn:hover {
+	color: #0f172a;
 }
 .gl-seg-btn.active {
-	background: var(--card-bg);
-	color: var(--text-color);
+	background: #ffffff;
+	color: #0f172a;
 	font-weight: 600;
-	box-shadow: var(--shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.06));
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-.gl-filters-card {
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
+.gl-ctx-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: #f1f5f9;
+	border: 1px solid #e2e8f0;
+	font-size: 11px;
+	font-weight: 500;
+	color: #475569;
+}
+.gl-ctx-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 999px;
+	background: #10b981;
+	flex-shrink: 0;
+}
+
+.gl-btn {
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px;
 	border-radius: 8px;
-	padding: 10px 12px;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.gl-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+.gl-btn-icon-muted {
+	color: #64748b;
+}
+.gl-btn-outline {
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	color: #334155;
+}
+.gl-btn-outline:hover:not(:disabled) {
+	background: #f8fafc;
+	border-color: #cbd5e1;
+}
+.gl-btn-primary {
+	background: #0f172a;
+	border: 1px solid #0f172a;
+	color: #ffffff;
+	font-weight: 600;
+	padding: 0 14px;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+.gl-btn-primary:hover:not(:disabled) {
+	background: #1e293b;
+	border-color: #1e293b;
+}
+.gl-filter-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: #eff6ff;
+	color: #1d4ed8;
+	border: 1px solid #bfdbfe;
+	font-size: 10.5px;
+	font-weight: 600;
+}
+
+/* ── Collapsible Filters Card ────────────────────────────────────────────── */
+.gl-filters-card {
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	padding: 14px 16px 12px;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .gl-filters-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-	gap: 8px 10px;
+	grid-template-columns: repeat(8, minmax(0, 1fr));
+	gap: 10px 12px;
+}
+@media (max-width: 1320px) {
+	.gl-filters-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+@media (max-width: 680px) {
+	.gl-filters-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 .gl-field {
 	display: flex;
 	flex-direction: column;
-	gap: 3px;
+	gap: 4px;
+	min-width: 0;
 }
 .gl-field label {
 	font-size: 11px;
-	font-weight: 500;
-	color: var(--text-muted);
+	font-weight: 600;
+	color: #64748b;
 	margin: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .gl-input {
-	height: 28px;
-	padding: 3px 8px;
-	font-size: 12px;
-	border: 1px solid var(--border-color);
-	border-radius: 6px;
-	background: var(--control-bg);
-	color: var(--text-color);
 	width: 100%;
+	height: 34px;
+	background: #ffffff;
+	border: 1px solid #d1d5db;
+	border-radius: 8px;
+	padding: 0 10px;
+	font-size: 12.5px;
+	color: #0f172a;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.gl-input:hover {
+	border-color: #9ca3af;
 }
 .gl-input:focus {
 	outline: none;
-	border-color: var(--primary, #2490ef);
-	background: var(--card-bg);
+	border-color: #2563eb;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.gl-input-medium {
+	font-weight: 500;
 }
 .gl-input-sm {
-	height: 24px;
-	font-size: 11px;
+	height: 28px;
+	font-size: 11.5px;
 }
 .gl-select-trigger {
 	display: flex;
@@ -1625,34 +1928,92 @@ onBeforeUnmount(() => {
 	text-align: left;
 	cursor: pointer;
 }
+.gl-chevron {
+	color: #64748b;
+	flex-shrink: 0;
+}
 .gl-truncate {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .gl-chip {
-	background: var(--primary, #2490ef);
+	background: #2563eb;
 	color: #fff;
 	font-size: 10px;
+	font-weight: 600;
 	border-radius: 999px;
 	padding: 0 6px;
 	line-height: 16px;
 	flex-shrink: 0;
 }
 
+.gl-context-strip {
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid #f1f5f9;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 11.5px;
+	color: #64748b;
+}
+.gl-context-pills {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.gl-date-pill {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 6px;
+	background: #eff6ff;
+	color: #1d4ed8;
+	border: 1px solid rgba(191, 219, 254, 0.85);
+	font-weight: 500;
+}
+.gl-summary-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 9px;
+	border-radius: 6px;
+	background: #f1f5f9;
+	color: #334155;
+	font-weight: 500;
+}
+.gl-reset-link {
+	border: 0;
+	background: transparent;
+	padding: 0;
+	font-size: 11.5px;
+	font-weight: 500;
+	color: #64748b;
+	cursor: pointer;
+	transition: color 0.15s ease;
+}
+.gl-reset-link:hover {
+	color: #2563eb;
+}
+
+/* ── Popovers ────────────────────────────────────────────────────────────── */
 .gl-rel {
 	position: relative;
 }
 .gl-popover {
 	position: absolute;
-	top: calc(100% + 4px);
+	top: calc(100% + 6px);
 	left: 0;
 	z-index: 40;
-	min-width: 200px;
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
-	border-radius: 8px;
-	box-shadow: var(--shadow-md, 0 6px 18px rgba(0, 0, 0, 0.12));
+	min-width: 210px;
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 10px;
+	box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -6px rgba(15, 23, 42, 0.08);
 	padding: 6px;
 	display: flex;
 	flex-direction: column;
@@ -1663,13 +2024,15 @@ onBeforeUnmount(() => {
 	right: 0;
 }
 .gl-popover-wide {
-	min-width: 260px;
+	min-width: 268px;
 }
 .gl-popover-title {
-	font-size: 11px;
+	font-size: 10.5px;
 	font-weight: 600;
-	color: var(--text-muted);
-	padding: 2px 6px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #64748b;
+	padding: 3px 8px;
 }
 .gl-popover-head {
 	display: flex;
@@ -1686,119 +2049,199 @@ onBeforeUnmount(() => {
 .gl-check-row {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	padding: 3px 6px;
-	border-radius: 4px;
+	gap: 7px;
+	padding: 4px 8px;
+	border-radius: 6px;
 	font-size: 12px;
+	color: #334155;
 	cursor: pointer;
 	margin: 0;
 }
 .gl-check-row:hover {
-	background: var(--control-bg);
+	background: #f1f5f9;
 }
 .gl-menu-item {
 	border: 0;
 	background: transparent;
 	text-align: left;
 	font-size: 12px;
-	padding: 5px 8px;
-	border-radius: 4px;
-	color: var(--text-color);
+	padding: 6px 8px;
+	border-radius: 6px;
+	color: #334155;
 	cursor: pointer;
 	width: 100%;
 }
 .gl-menu-item:hover {
-	background: var(--control-bg);
-}
-.gl-menu-danger {
-	color: var(--red-600, #dc2626);
+	background: #f1f5f9;
+	color: #0f172a;
 }
 .gl-menu-divider {
 	height: 1px;
-	background: var(--border-color);
+	background: #e2e8f0;
 	margin: 2px 0;
 }
 .gl-link-btn {
 	border: 0;
 	background: transparent;
-	color: var(--primary, #2490ef);
+	color: #2563eb;
 	font-size: 11px;
+	font-weight: 500;
 	cursor: pointer;
 	flex-shrink: 0;
 }
 
+/* ── Main Table Card ─────────────────────────────────────────────────────── */
 .gl-table-card {
 	flex: 1 1 auto;
 	min-height: 0;
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
-	border-radius: 8px;
+	background: #ffffff;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 }
-.gl-table-scroll {
-	flex: 1 1 auto;
-	overflow-y: auto;
-	overflow-x: hidden;
-}
-.gl-table {
-	width: 100%;
-	table-layout: fixed;
-	border-collapse: collapse;
-	font-size: 11.5px;
-}
-.gl-col-actions {
-	width: 96px;
-}
-.gl-table thead th {
-	position: sticky;
-	top: 0;
-	z-index: 10;
-	background: var(--control-bg);
-	border-bottom: 1px solid var(--border-color);
-	padding: 5px 4px;
-	text-align: left;
-	vertical-align: top;
-	font-weight: 600;
-	overflow: hidden;
-}
-.gl-th-top {
+.gl-table-topbar {
+	padding: 9px 14px;
+	border-bottom: 1px solid #e2e8f0;
+	background: rgba(248, 250, 252, 0.65);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 4px;
-	margin-bottom: 4px;
+	gap: 8px;
+	flex-shrink: 0;
+}
+.gl-table-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #334155;
+}
+.gl-count-pill {
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #e2e8f0;
+	color: #334155;
+	font-size: 10.5px;
+	font-weight: 600;
+}
+.gl-col-btn {
+	height: 28px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
+	background: #ffffff;
+	color: #334155;
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.gl-col-btn:hover {
+	background: #f8fafc;
+	border-color: #cbd5e1;
+}
+
+.gl-table-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: auto;
+}
+.gl-table-scroll::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+.gl-table-scroll::-webkit-scrollbar-track {
+	background: transparent;
+}
+.gl-table-scroll::-webkit-scrollbar-thumb {
+	background: #cbd5e1;
+	border-radius: 99px;
+}
+.gl-table-scroll::-webkit-scrollbar-thumb:hover {
+	background: #94a3b8;
+}
+
+.gl-table {
+	width: 100%;
+	min-width: 960px;
+	table-layout: fixed;
+	border-collapse: collapse;
+	font-size: 12.5px;
+}
+.gl-col-actions {
+	width: 118px;
+}
+
+.gl-thead-labels th {
+	position: sticky;
+	top: 0;
+	z-index: 11;
+	height: 34px;
+	box-sizing: border-box;
+	background: #f8fafc;
+	border-bottom: 1px solid #e2e8f0;
+	padding: 8px;
+	text-align: left;
+	font-size: 10.5px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #64748b;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-.gl-table thead th.gl-num .gl-th-top {
-	justify-content: flex-end;
+.gl-thead-filters th {
+	position: sticky;
+	top: 34px;
+	z-index: 10;
+	background: #ffffff;
+	border-bottom: 1px solid #e2e8f0;
+	padding: 6px;
+	overflow: hidden;
 }
+
 .gl-sort-btn {
 	border: 0;
 	background: transparent;
 	padding: 0;
 	font: inherit;
-	color: var(--text-color);
+	letter-spacing: inherit;
+	text-transform: inherit;
+	color: #64748b;
 	display: inline-flex;
 	align-items: center;
-	gap: 3px;
+	gap: 4px;
 	cursor: pointer;
 	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+.gl-sort-btn:hover {
+	color: #0f172a;
+}
+.gl-sort-btn.active {
+	color: #2563eb;
+}
+.gl-sort-arrow {
+	font-size: 10.5px;
+	color: #cbd5e1;
+}
+.gl-sort-btn.active .gl-sort-arrow {
+	color: #2563eb;
+}
 .gl-th-label {
 	max-width: 100%;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-.gl-sort-btn.active {
-	color: var(--primary, #2490ef);
-}
-.gl-sort-arrow {
-	font-size: 11px;
-	opacity: 0.7;
 }
 .gl-th-filter {
 	position: relative;
@@ -1807,74 +2250,77 @@ onBeforeUnmount(() => {
 }
 .gl-filter-input {
 	width: 100%;
-	height: 24px;
-	padding: 2px 18px 2px 6px;
+	height: 28px;
+	padding: 0 20px 0 7px;
 	font-size: 11px;
 	font-weight: 400;
-	border: 1px solid var(--border-color);
-	border-radius: 4px;
-	background: var(--card-bg);
-	color: var(--text-color);
+	border: 1px solid #e2e8f0;
+	border-radius: 6px;
+	background: #f8fafc;
+	color: #0f172a;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .gl-filter-input:focus {
 	outline: none;
-	border-color: var(--primary, #2490ef);
+	background: #ffffff;
+	border-color: #2563eb;
+}
+.gl-filter-input::placeholder {
+	color: #94a3b8;
 }
 .gl-clear-x {
 	position: absolute;
-	right: 3px;
+	right: 4px;
 	border: 0;
 	background: transparent;
-	color: var(--text-muted);
+	color: #94a3b8;
 	cursor: pointer;
 	font-size: 13px;
 	line-height: 1;
 	padding: 0 2px;
 }
-.gl-th-actions {
-	width: 96px;
-	text-align: right !important;
-	vertical-align: middle !important;
-	overflow: visible !important;
+.gl-clear-x:hover {
+	color: #475569;
 }
-.gl-col-btn {
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
-	color: var(--text-color);
-	border-radius: 5px;
-	padding: 3px 8px;
-	font-size: 11px;
-	font-weight: 500;
-	cursor: pointer;
+.gl-th-actions {
+	width: 118px;
+	padding-right: 12px !important;
 }
 
 .gl-table tbody td {
-	border-bottom: 1px solid var(--border-color);
-	padding: 5px 4px;
+	border-bottom: 1px solid #f1f5f9;
+	padding: 9px 8px;
 	vertical-align: middle;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+.gl-row {
+	transition: background-color 0.12s ease;
+}
 .gl-row:hover {
-	background: var(--control-bg);
+	background: rgba(239, 246, 255, 0.45);
 }
 .gl-row-opening td {
-	background: var(--control-bg);
-	color: var(--text-muted);
+	background: #f8fafc;
+	color: #64748b;
 	font-style: italic;
 }
 .gl-row-locked {
-	background: rgba(245, 158, 11, 0.04);
+	background: rgba(245, 158, 11, 0.05);
 }
 .gl-empty-cell {
 	text-align: center;
-	padding: 36px 16px !important;
-	color: var(--text-muted);
+	padding: 44px 16px !important;
+	color: #94a3b8;
+	font-size: 12.5px;
 }
 .gl-num {
 	text-align: right !important;
 	font-variant-numeric: tabular-nums;
+}
+.gl-center {
+	text-align: center !important;
 }
 .gl-cell-text {
 	display: block;
@@ -1888,174 +2334,370 @@ onBeforeUnmount(() => {
 	max-width: 100%;
 	white-space: normal;
 	word-break: break-word;
-	line-height: 1.3;
+	line-height: 1.35;
 }
-.gl-jrn-pill {
-	display: inline-block;
-	padding: 1px 6px;
-	border-radius: 4px;
-	font-size: 11px;
-	font-weight: 600;
-	background: var(--control-bg);
-	border: 1px solid var(--border-color);
-}
-.gl-mvt-link {
-	color: var(--primary, #2490ef);
+.gl-account {
+	font-size: 12px;
 	font-weight: 500;
+	color: #1e293b;
+}
+.gl-date {
+	color: #475569;
+}
+.gl-libelle {
+	color: #334155;
+}
+.gl-doc {
+	color: #334155;
+}
+.gl-dash {
+	color: #cbd5e1;
+}
+
+.gl-mvt-link {
+	color: #2563eb;
+	font-weight: 600;
 	text-decoration: none;
 }
 .gl-mvt-link:hover {
 	text-decoration: underline;
 }
-.gl-debit {
-	color: var(--text-color);
-}
-.gl-credit {
-	color: var(--text-color);
+.gl-mvt-text {
+	color: #334155;
+	font-weight: 600;
 }
 
+/* Journal Badges */
+.gl-jrn-pill {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	padding: 2px 7px;
+	border-radius: 6px;
+	font-size: 10.5px;
+	font-weight: 600;
+	border: 1px solid #e2e8f0;
+}
+.gl-jrn-OD,
+.gl-jrn-default {
+	background: #f8fafc;
+	color: #475569;
+	border-color: #e2e8f0;
+}
+.gl-jrn-AC {
+	background: #eff6ff;
+	color: #1d4ed8;
+	border-color: #bfdbfe;
+}
+.gl-jrn-BQ {
+	background: #ecfdf5;
+	color: #047857;
+	border-color: #a7f3d0;
+}
+.gl-jrn-ATB {
+	background: #f5f3ff;
+	color: #6d28d9;
+	border-color: #ddd6fe;
+}
+.gl-jrn-VT {
+	background: #fffbeb;
+	color: #b45309;
+	border-color: #fde68a;
+}
+.gl-jrn-CA {
+	background: #ecfeff;
+	color: #0e7490;
+	border-color: #a5f3fc;
+}
+
+.gl-debit {
+	font-weight: 600;
+	color: #047857;
+}
+.gl-credit {
+	font-weight: 600;
+	color: #be123c;
+}
+
+.gl-lettrage-pill {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 2px 7px;
+	border-radius: 6px;
+	font-size: 10.5px;
+	font-weight: 600;
+}
+.gl-lettrage-full {
+	background: #f5f3ff;
+	color: #6d28d9;
+	border: 1px solid #ddd6fe;
+}
+.gl-lettrage-partial {
+	background: #fffbeb;
+	color: #b45309;
+	border: 1px solid #fde68a;
+}
+
+/* Row Actions */
 .gl-actions-cell {
 	text-align: right;
+	padding-right: 12px !important;
 }
 .gl-row-actions {
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: 3px;
 }
 .gl-icon-btn {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 21px;
-	height: 21px;
-	border: 1px solid var(--border-color);
-	border-radius: 5px;
-	background: var(--card-bg);
-	color: var(--text-color);
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+	border: 1px solid #e2e8f0;
+	background: #ffffff;
+	color: #334155;
 	cursor: pointer;
 	padding: 0;
+	transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
-.gl-icon-btn:hover:not(:disabled) {
-	background: var(--control-bg);
-	border-color: var(--gray-400, #9ca3af);
+.gl-icon-ghost {
+	border-color: transparent;
+	background: transparent;
+	color: #64748b;
 }
-.gl-icon-btn:disabled {
-	opacity: 0.35;
-	cursor: not-allowed;
+.gl-icon-ghost:hover:not(:disabled) {
+	background: #f1f5f9;
+	color: #0f172a;
 }
 .gl-icon-lettrage {
 	font-weight: 700;
-	font-size: 11px;
+	font-size: 10.5px;
+}
+.gl-icon-lettrage:hover:not(:disabled) {
+	background: #f5f3ff;
+	border-color: #c4b5fd;
+	color: #6d28d9;
+}
+.gl-icon-btn:disabled {
+	opacity: 0.3;
+	cursor: not-allowed;
 }
 
-.gl-bottom-bar {
+/* ── Embedded Pagination Footer ──────────────────────────────────────────── */
+.gl-pagination-bar {
+	padding: 9px 14px;
+	background: rgba(248, 250, 252, 0.75);
+	border-top: 1px solid #e2e8f0;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
-	border-radius: 8px;
-	padding: 10px 14px;
+	gap: 10px;
 	font-size: 12px;
+	color: #475569;
+	flex-shrink: 0;
 }
-.gl-pagination-group,
-.gl-kpi-group {
+.gl-pagination-left {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 }
+.gl-muted-lbl {
+	color: #94a3b8;
+}
 .gl-page-sizes,
 .gl-page-btns {
 	display: inline-flex;
 	align-items: center;
-	gap: 3px;
+	gap: 4px;
 }
-.gl-size-btn,
-.gl-page-btn {
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
-	color: var(--text-color);
-	border-radius: 5px;
-	padding: 2px 7px;
-	font-size: 11px;
+.gl-size-btn {
+	border: 0;
+	background: transparent;
+	color: #475569;
+	border-radius: 6px;
+	padding: 3px 8px;
+	font-size: 12px;
 	cursor: pointer;
+	transition: background-color 0.12s ease, color 0.12s ease;
 }
-.gl-size-btn.active,
+.gl-size-btn:hover {
+	background: #e2e8f0;
+	color: #0f172a;
+}
+.gl-size-btn.active {
+	background: #0f172a;
+	color: #ffffff;
+	font-weight: 600;
+}
+.gl-page-btn {
+	min-width: 28px;
+	height: 28px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid #e2e8f0;
+	background: #ffffff;
+	color: #475569;
+	border-radius: 6px;
+	padding: 0 6px;
+	font-size: 12px;
+	cursor: pointer;
+	transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.gl-page-btn:hover:not(:disabled) {
+	background: #f1f5f9;
+	border-color: #cbd5e1;
+}
 .gl-page-btn.active {
-	background: var(--primary, #2490ef);
-	border-color: var(--primary, #2490ef);
-	color: #fff;
+	background: #0f172a;
+	border-color: #0f172a;
+	color: #ffffff;
 	font-weight: 600;
 }
 .gl-page-btn:disabled {
 	opacity: 0.4;
 	cursor: not-allowed;
 }
-.gl-showing,
+.gl-showing {
+	color: #94a3b8;
+	font-size: 11.5px;
+	margin-left: 4px;
+}
 .gl-cur-count {
+	color: #64748b;
 	font-size: 11px;
 }
 .gl-page-ellipsis {
-	padding: 0 3px;
-	color: var(--text-muted);
+	padding: 0 4px;
+	color: #94a3b8;
 }
 
-.gl-kpi-pill {
+/* ── Sticky Totals Footer ────────────────────────────────────────────────── */
+.gl-bottom-bar {
 	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	justify-content: center;
-	gap: 2px;
-	min-width: 170px;
-	padding: 8px 16px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	background: rgba(255, 255, 255, 0.96);
+	backdrop-filter: blur(8px);
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	padding: 10px 16px;
+	box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.04);
+	flex-shrink: 0;
+}
+.gl-status-group {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 12px;
+}
+.gl-status-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 600;
+	border: 1px solid transparent;
+}
+.gl-status-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 999px;
+}
+.gl-status-ok {
+	background: #ecfdf5;
+	color: #047857;
+	border-color: #a7f3d0;
+}
+.gl-status-ok .gl-status-dot {
+	background: #10b981;
+}
+.gl-status-warn {
+	background: #fffbeb;
+	color: #b45309;
+	border-color: #fde68a;
+}
+.gl-status-warn .gl-status-dot {
+	background: #f59e0b;
+}
+.gl-status-meta {
+	color: #94a3b8;
+	font-size: 12px;
+}
+
+.gl-kpi-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+.gl-kpi-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px;
 	border-radius: 8px;
-	border: 1px solid var(--border-color);
-	border-left-width: 4px;
-	background: var(--control-bg);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+	border: 1px solid transparent;
 }
 .gl-kpi-lbl {
-	font-size: 11px;
-	font-weight: 700;
+	font-size: 10px;
+	font-weight: 600;
 	text-transform: uppercase;
-	letter-spacing: 0.03em;
-	color: var(--text-muted);
+	letter-spacing: 0.05em;
 }
 .gl-kpi-val {
-	font-size: 16px;
+	font-size: 13px;
 	font-weight: 700;
-	line-height: 1.25;
-	font-variant-numeric: tabular-nums;
+	line-height: 1.2;
 }
 .gl-kpi-debit {
-	border-left-color: var(--green-600, #16a34a);
-	background: rgba(22, 163, 74, 0.07);
+	background: rgba(236, 253, 245, 0.8);
+	border-color: rgba(167, 243, 208, 0.85);
+}
+.gl-kpi-debit .gl-kpi-lbl {
+	color: #047857;
 }
 .gl-kpi-debit .gl-kpi-val {
-	color: var(--green-700, #15803d);
+	color: #065f46;
 }
 .gl-kpi-credit {
-	border-left-color: var(--red-600, #dc2626);
-	background: rgba(220, 38, 38, 0.07);
+	background: rgba(255, 241, 242, 0.8);
+	border-color: rgba(254, 205, 211, 0.85);
+}
+.gl-kpi-credit .gl-kpi-lbl {
+	color: #be123c;
 }
 .gl-kpi-credit .gl-kpi-val {
-	color: var(--red-700, #b91c1c);
+	color: #9f1239;
 }
 .gl-kpi-ok {
-	border-left-color: var(--blue-600, #2563eb);
-	background: rgba(37, 99, 235, 0.08);
+	background: rgba(239, 246, 255, 0.8);
+	border-color: rgba(191, 219, 254, 0.85);
+}
+.gl-kpi-ok .gl-kpi-lbl {
+	color: #1d4ed8;
 }
 .gl-kpi-ok .gl-kpi-val {
-	color: var(--blue-700, #1d4ed8);
+	color: #1e40af;
 }
 .gl-kpi-warn {
-	border-left-color: var(--orange-600, #ea580c);
-	background: rgba(234, 88, 12, 0.09);
+	background: rgba(255, 247, 237, 0.9);
+	border-color: rgba(254, 215, 170, 0.9);
+}
+.gl-kpi-warn .gl-kpi-lbl {
+	color: #c2410c;
 }
 .gl-kpi-warn .gl-kpi-val {
-	color: var(--orange-700, #c2410c);
+	color: #9a3412;
 }
 </style>
