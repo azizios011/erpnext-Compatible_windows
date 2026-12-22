@@ -587,10 +587,11 @@ onMounted(() => load_sheet(1));
 	flex: 1 1 auto;
 	min-height: 0;
 	background: #ffffff;
-	border: 1px solid #d8dee6;
-	border-radius: 8px;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 	overflow: hidden;
-	color: #111827;
+	color: #0f172a;
 }
 
 .gl-sheet-toolbar {
@@ -599,8 +600,8 @@ onMounted(() => load_sheet(1));
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 6px 12px;
-	background: #f8fafc;
+	padding: 9px 14px;
+	background: rgba(248, 250, 252, 0.75);
 	border-bottom: 1px solid #e2e8f0;
 	font-size: 12px;
 }
@@ -615,8 +616,8 @@ onMounted(() => load_sheet(1));
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	padding: 2px 8px;
-	border-radius: 5px;
+	padding: 3px 10px;
+	border-radius: 6px;
 	background: #ecfdf5;
 	color: #107c41;
 	border: 1px solid #bbf7d0;
@@ -678,23 +679,32 @@ onMounted(() => load_sheet(1));
 
 .gl-zoom-group {
 	display: inline-flex;
-	background: #ffffff;
-	border: 1px solid #cbd5e1;
-	border-radius: 5px;
-	overflow: hidden;
+	align-items: center;
+	padding: 2px;
+	gap: 2px;
+	background: #f1f5f9;
+	border: 1px solid #e2e8f0;
+	border-radius: 8px;
 }
 .gl-zoom-btn {
 	border: 0;
 	background: transparent;
-	padding: 3px 7px;
+	padding: 3px 8px;
+	border-radius: 6px;
+	font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 	font-size: 11px;
-	color: #475569;
+	color: #64748b;
 	cursor: pointer;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+.gl-zoom-btn:hover {
+	color: #0f172a;
 }
 .gl-zoom-btn.active {
-	background: #e2e8f0;
+	background: #ffffff;
 	color: #0f172a;
 	font-weight: 600;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .gl-formula-bar {
