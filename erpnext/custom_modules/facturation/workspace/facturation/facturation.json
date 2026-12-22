@@ -100,7 +100,7 @@
    "hidden": 0
   }
  ],
- "modified": "2026-11-20 00:00:00.000000",
+ "modified": "2026-12-22 13:30:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Facturation",
@@ -135,8 +135,8 @@
   {
    "type": "Link",
    "label": "Facture Achat",
-   "link_type": "DocType",
-   "link_to": "Facture Achat",
+   "link_type": "Page",
+   "link_to": "facture-achat",
    "child": 1,
    "indent": 0,
    "collapsible": 1,
