@@ -88,8 +88,8 @@
   {
    "type": "Link",
    "label": "Mensuelle",
-   "link_type": "DocType",
-   "link_to": "Mensuelle",
+   "link_type": "Page",
+   "link_to": "mensuelle-view",
    "hidden": 0
   },
   {
@@ -100,7 +100,7 @@
    "hidden": 0
   }
  ],
- "modified": "2026-12-22 14:22:00.000000",
+ "modified": "2026-12-22 14:40:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Facturation",
