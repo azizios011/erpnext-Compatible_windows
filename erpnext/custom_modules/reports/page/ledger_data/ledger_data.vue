@@ -516,7 +516,7 @@ function open_lettrage(row) {
 	if (row?.account) {
 		frappe.route_options = { account: row.account };
 	}
-	frappe.set_route("query-report", "Lettrage");
+	frappe.set_route("lettrage");
 }
 
 function lock_tooltip(row) {
