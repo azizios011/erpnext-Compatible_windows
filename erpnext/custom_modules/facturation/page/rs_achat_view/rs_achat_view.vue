@@ -5,6 +5,7 @@
        - /app/rs-achat-view/modify/<MVT>     → edit saved RS Achat studio
        - /app/rs-achat-view/inspect/<MVT>    → read-only inspect view -->
 <script setup>
+import { useHost } from "@framework/ui/island";
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref, watch } from "vue";
 import { Badge, Button } from "frappe-ui";
 
@@ -24,6 +25,8 @@ const props = defineProps({
 	query: { type: Object, default: () => ({}) },
 });
 const emit = defineEmits(["title"]);
+const host = useHost();
+const is_dark = computed(() => host?.theme === "dark" || document.documentElement.getAttribute("data-theme") === "dark");
 
 const flt = (v) => {
 	const n = parseFloat(v);
@@ -760,7 +763,7 @@ function on_context_changed() {
 }
 // Native Frappe Desk page-head buttons
 function get_desk_page() {
-	return window.cur_page?.page || null;
+	return window.frappe?.get_current_page?.() || window.cur_page?.page?.page || null;
 }
 function clear_desk_buttons() {
 	const p = get_desk_page();
@@ -810,6 +813,7 @@ watch(() => props.route, sync_route, { deep: true });
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.rs-island", on_context_changed);
 	window.addEventListener("resize", update_island_height);
+	window.$(document).on("page-change.rs-head-sync", () => nextTick(sync_desk_buttons));
 	load_validator_schema();
 	sync_route();
 	nextTick(update_island_height);
@@ -821,6 +825,7 @@ onBeforeUnmount(() => {
 	window.$(document).off("axeane-context-changed.rs-island");
 	clear_desk_buttons();
 	window.removeEventListener("resize", update_island_height);
+	window.$(document).off("page-change.rs-head-sync");
 	revoke_preview_url();
 });
 
@@ -833,7 +838,7 @@ function status_theme(st) {
 </script>
 
 <template>
-	<div ref="island_ref" class="rs-island flex flex-col bg-[#f4f5f7] text-[#1f272e] overflow-hidden" :style="island_height ? { height: island_height } : undefined">
+	<div ref="island_ref" :class="{ 'is-dark': is_dark }" class="rs-island flex flex-col bg-[#f4f5f7] text-[#1f272e] overflow-hidden" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-mono">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="m-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">
@@ -1288,48 +1293,87 @@ function status_theme(st) {
 .rs-cell-inp { width: 100%; background: transparent; border-radius: 4px; padding: 3px 5px; font-size: 11px; color: #111827; border: 1px solid transparent; }
 .rs-cell-inp:focus { outline: none; background: #fff; border-color: #2490ef; }
 
+.rs-island.is-dark,
 :global([data-theme="dark"]) .rs-island {
 	background: #171717 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
 }
-:global([data-theme="dark"]) .rs-island .bg-white {
+.rs-island.is-dark :deep(.bg-white),
+:global([data-theme="dark"]) .rs-island :deep(.bg-white) {
 	background-color: #1f1f1f !important;
 }
-:global([data-theme="dark"]) .rs-island .bg-gray-50,
-:global([data-theme="dark"]) .rs-island .bg-\[\#f8f9fb\],
-:global([data-theme="dark"]) .rs-island .bg-\[\#f4f5f7\],
-:global([data-theme="dark"]) .rs-island .bg-\[\#f5f6f8\] {
+.rs-island.is-dark :deep(.bg-white\/80),
+:global([data-theme="dark"]) .rs-island :deep(.bg-white\/80) {
+	background-color: rgba(31, 31, 31, 0.9) !important;
+}
+.rs-island.is-dark :deep(.bg-gray-50),
+.rs-island.is-dark :deep(.bg-\[\#f8f9fb\]),
+.rs-island.is-dark :deep(.bg-\[\#f4f5f7\]),
+.rs-island.is-dark :deep(.bg-\[\#f5f6f8\]),
+:global([data-theme="dark"]) .rs-island :deep(.bg-gray-50),
+:global([data-theme="dark"]) .rs-island :deep(.bg-\[\#f8f9fb\]),
+:global([data-theme="dark"]) .rs-island :deep(.bg-\[\#f4f5f7\]),
+:global([data-theme="dark"]) .rs-island :deep(.bg-\[\#f5f6f8\]) {
 	background-color: #242424 !important;
 }
-:global([data-theme="dark"]) .rs-island .bg-gray-100 {
-	background-color: #292929 !important;
+.rs-island.is-dark :deep(.bg-\[\#e9edf2\]),
+.rs-island.is-dark :deep(.bg-gray-100),
+:global([data-theme="dark"]) .rs-island :deep(.bg-\[\#e9edf2\]),
+:global([data-theme="dark"]) .rs-island :deep(.bg-gray-100) {
+	background-color: #171717 !important;
 }
-:global([data-theme="dark"]) .rs-island .border-gray-200,
-:global([data-theme="dark"]) .rs-island .border-gray-100 {
+.rs-island.is-dark :deep(.border-gray-300),
+.rs-island.is-dark :deep(.border-gray-200),
+.rs-island.is-dark :deep(.border-gray-100),
+:global([data-theme="dark"]) .rs-island :deep(.border-gray-300),
+:global([data-theme="dark"]) .rs-island :deep(.border-gray-200),
+:global([data-theme="dark"]) .rs-island :deep(.border-gray-100) {
 	border-color: #383838 !important;
 }
-:global([data-theme="dark"]) .rs-island .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+.rs-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+.rs-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"]) .rs-island :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"]) .rs-island :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])) {
 	border-color: #292929 !important;
 }
-:global([data-theme="dark"]) .rs-island .text-gray-900,
-:global([data-theme="dark"]) .rs-island .text-gray-800 {
+.rs-island.is-dark :deep(.text-gray-900),
+.rs-island.is-dark :deep(.text-gray-800),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-900),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-800) {
 	color: #f8f8f8 !important;
 }
-:global([data-theme="dark"]) .rs-island .text-gray-700,
-:global([data-theme="dark"]) .rs-island .text-gray-600 {
+.rs-island.is-dark :deep(.text-gray-700),
+.rs-island.is-dark :deep(.text-gray-600),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-700),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-600) {
 	color: #d9d9d9 !important;
 }
-:global([data-theme="dark"]) .rs-island .text-gray-500,
-:global([data-theme="dark"]) .rs-island .text-gray-400 {
+.rs-island.is-dark :deep(.text-gray-500),
+.rs-island.is-dark :deep(.text-gray-400),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-500),
+:global([data-theme="dark"]) .rs-island :deep(.text-gray-400) {
 	color: #999999 !important;
 }
-:global([data-theme="dark"]) .rs-island input,
-:global([data-theme="dark"]) .rs-island select,
-:global([data-theme="dark"]) .rs-island textarea {
+.rs-island.is-dark :deep(input),
+.rs-island.is-dark :deep(select),
+.rs-island.is-dark :deep(textarea),
+:global([data-theme="dark"]) .rs-island :deep(input),
+:global([data-theme="dark"]) .rs-island :deep(select),
+:global([data-theme="dark"]) .rs-island :deep(textarea) {
 	background-color: #242424 !important;
 	border-color: #424242 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
+}
+.rs-island.is-dark :deep(tr:hover),
+:global([data-theme="dark"]) .rs-island :deep(tr:hover) {
+	background-color: #292929 !important;
+}
+.rs-island.is-dark :deep(.hover\:bg-gray-50:hover),
+.rs-island.is-dark :deep(.hover\:bg-gray-100:hover),
+:global([data-theme="dark"]) .rs-island :deep(.hover\:bg-gray-50:hover),
+:global([data-theme="dark"]) .rs-island :deep(.hover\:bg-gray-100:hover) {
+	background-color: #292929 !important;
 }
 </style>

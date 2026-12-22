@@ -56,7 +56,7 @@ let debounce_timer = null;
 // keyboard highlight that Enter selects.
 const DROPDOWN_HEIGHT = 220;
 function is_dark_active() {
-	return document.documentElement.getAttribute("data-theme") === "dark";
+	return document.documentElement.getAttribute("data-theme") === "dark" || Boolean(input_ref.value?.closest(".is-dark"));
 }
 const ROW_STYLE = { padding: "7px 12px", cursor: "pointer", fontSize: "12.5px" };
 const ROW_ACTIVE_STYLE = computed(() => ({

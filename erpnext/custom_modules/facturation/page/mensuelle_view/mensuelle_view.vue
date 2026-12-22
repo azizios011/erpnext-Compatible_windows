@@ -1,6 +1,7 @@
 <!-- Déclaration Mensuelle (DM) — Frappe UI split-view island page for Facturation.
      Upload/control workspace (official declaration PDF/XLSX builder lives in Entries). -->
 <script setup>
+import { useHost } from "@framework/ui/island";
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reactive, ref, watch } from "vue";
 import { Badge, Button } from "frappe-ui";
 
@@ -20,6 +21,8 @@ const props = defineProps({
 	query: { type: Object, default: () => ({}) },
 });
 const emit = defineEmits(["title"]);
+const host = useHost();
+const is_dark = computed(() => host?.theme === "dark" || document.documentElement.getAttribute("data-theme") === "dark");
 
 const flt = (v) => {
 	const n = parseFloat(v);
@@ -513,7 +516,7 @@ function on_context_changed() {
 }
 // Native Frappe Desk page-head buttons
 function get_desk_page() {
-	return window.cur_page?.page || null;
+	return window.frappe?.get_current_page?.() || window.cur_page?.page?.page || null;
 }
 function clear_desk_buttons() {
 	const p = get_desk_page();
@@ -562,6 +565,7 @@ watch(() => props.route, sync_route, { deep: true });
 onMounted(() => {
 	window.$(document).on("axeane-context-changed.dm-island", on_context_changed);
 	window.addEventListener("resize", update_island_height);
+	window.$(document).on("page-change.dm-head-sync", () => nextTick(sync_desk_buttons));
 	sync_route();
 	nextTick(update_island_height);
 	setTimeout(sync_desk_buttons, 60);
@@ -570,6 +574,7 @@ onBeforeUnmount(() => {
 	window.$(document).off("axeane-context-changed.dm-island");
 	clear_desk_buttons();
 	window.removeEventListener("resize", update_island_height);
+	window.$(document).off("page-change.dm-head-sync");
 });
 
 function status_theme(st) {
@@ -581,7 +586,7 @@ function status_theme(st) {
 </script>
 
 <template>
-	<div ref="island_ref" class="dm-island flex flex-col bg-[#f5f6f8] text-[#0f172a] overflow-hidden" :style="island_height ? { height: island_height } : undefined">
+	<div ref="island_ref" :class="{ 'is-dark': is_dark }" class="dm-island flex flex-col bg-[#f5f6f8] text-[#0f172a] overflow-hidden" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-mono">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="m-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">
@@ -1052,48 +1057,87 @@ function status_theme(st) {
 .dm-label { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 500; color: #475569; margin-bottom: 4px; }
 .dm-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #2563eb; background: #eff6ff; border: 1px solid #bfdbfe; padding: 0 4px; border-radius: 3px; }
 
+.dm-island.is-dark,
 :global([data-theme="dark"]) .dm-island {
 	background: #171717 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
 }
-:global([data-theme="dark"]) .dm-island .bg-white {
+.dm-island.is-dark :deep(.bg-white),
+:global([data-theme="dark"]) .dm-island :deep(.bg-white) {
 	background-color: #1f1f1f !important;
 }
-:global([data-theme="dark"]) .dm-island .bg-gray-50,
-:global([data-theme="dark"]) .dm-island .bg-\[\#f8f9fb\],
-:global([data-theme="dark"]) .dm-island .bg-\[\#f4f5f7\],
-:global([data-theme="dark"]) .dm-island .bg-\[\#f5f6f8\] {
+.dm-island.is-dark :deep(.bg-white\/80),
+:global([data-theme="dark"]) .dm-island :deep(.bg-white\/80) {
+	background-color: rgba(31, 31, 31, 0.9) !important;
+}
+.dm-island.is-dark :deep(.bg-gray-50),
+.dm-island.is-dark :deep(.bg-\[\#f8f9fb\]),
+.dm-island.is-dark :deep(.bg-\[\#f4f5f7\]),
+.dm-island.is-dark :deep(.bg-\[\#f5f6f8\]),
+:global([data-theme="dark"]) .dm-island :deep(.bg-gray-50),
+:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f8f9fb\]),
+:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f4f5f7\]),
+:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f5f6f8\]) {
 	background-color: #242424 !important;
 }
-:global([data-theme="dark"]) .dm-island .bg-gray-100 {
-	background-color: #292929 !important;
+.dm-island.is-dark :deep(.bg-\[\#e9edf2\]),
+.dm-island.is-dark :deep(.bg-gray-100),
+:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#e9edf2\]),
+:global([data-theme="dark"]) .dm-island :deep(.bg-gray-100) {
+	background-color: #171717 !important;
 }
-:global([data-theme="dark"]) .dm-island .border-gray-200,
-:global([data-theme="dark"]) .dm-island .border-gray-100 {
+.dm-island.is-dark :deep(.border-gray-300),
+.dm-island.is-dark :deep(.border-gray-200),
+.dm-island.is-dark :deep(.border-gray-100),
+:global([data-theme="dark"]) .dm-island :deep(.border-gray-300),
+:global([data-theme="dark"]) .dm-island :deep(.border-gray-200),
+:global([data-theme="dark"]) .dm-island :deep(.border-gray-100) {
 	border-color: #383838 !important;
 }
-:global([data-theme="dark"]) .dm-island .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+.dm-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+.dm-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"]) .dm-island :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"]) .dm-island :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])) {
 	border-color: #292929 !important;
 }
-:global([data-theme="dark"]) .dm-island .text-gray-900,
-:global([data-theme="dark"]) .dm-island .text-gray-800 {
+.dm-island.is-dark :deep(.text-gray-900),
+.dm-island.is-dark :deep(.text-gray-800),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-900),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-800) {
 	color: #f8f8f8 !important;
 }
-:global([data-theme="dark"]) .dm-island .text-gray-700,
-:global([data-theme="dark"]) .dm-island .text-gray-600 {
+.dm-island.is-dark :deep(.text-gray-700),
+.dm-island.is-dark :deep(.text-gray-600),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-700),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-600) {
 	color: #d9d9d9 !important;
 }
-:global([data-theme="dark"]) .dm-island .text-gray-500,
-:global([data-theme="dark"]) .dm-island .text-gray-400 {
+.dm-island.is-dark :deep(.text-gray-500),
+.dm-island.is-dark :deep(.text-gray-400),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-500),
+:global([data-theme="dark"]) .dm-island :deep(.text-gray-400) {
 	color: #999999 !important;
 }
-:global([data-theme="dark"]) .dm-island input,
-:global([data-theme="dark"]) .dm-island select,
-:global([data-theme="dark"]) .dm-island textarea {
+.dm-island.is-dark :deep(input),
+.dm-island.is-dark :deep(select),
+.dm-island.is-dark :deep(textarea),
+:global([data-theme="dark"]) .dm-island :deep(input),
+:global([data-theme="dark"]) .dm-island :deep(select),
+:global([data-theme="dark"]) .dm-island :deep(textarea) {
 	background-color: #242424 !important;
 	border-color: #424242 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
+}
+.dm-island.is-dark :deep(tr:hover),
+:global([data-theme="dark"]) .dm-island :deep(tr:hover) {
+	background-color: #292929 !important;
+}
+.dm-island.is-dark :deep(.hover\:bg-gray-50:hover),
+.dm-island.is-dark :deep(.hover\:bg-gray-100:hover),
+:global([data-theme="dark"]) .dm-island :deep(.hover\:bg-gray-50:hover),
+:global([data-theme="dark"]) .dm-island :deep(.hover\:bg-gray-100:hover) {
+	background-color: #292929 !important;
 }
 </style>
