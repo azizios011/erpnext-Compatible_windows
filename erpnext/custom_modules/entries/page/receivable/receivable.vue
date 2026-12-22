@@ -1226,7 +1226,7 @@ const list_all_balanced = computed(() =>
 
 /* ── Exact Frappe Espresso Dark Mode Tokens (colors.css) ─────────────────── */
 .entries-island.is-dark,
-:global([data-theme="dark"]) .entries-island {
+:global([data-theme="dark"] .entries-island) {
 	--et-canvas: #171717;
 	--et-surface: #1f1f1f;
 	--et-surface-alt: #242424;
@@ -1374,15 +1374,15 @@ const list_all_balanced = computed(() =>
 .et-jrn-CA { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
 
 .entries-island.is-dark .et-jrn-AC,
-:global([data-theme="dark"]) .entries-island .et-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
+:global([data-theme="dark"] .entries-island .et-jrn-AC) { background: #0f233d; color: #76bef9; border-color: #063465; }
 .entries-island.is-dark .et-jrn-BQ,
-:global([data-theme="dark"]) .entries-island .et-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
+:global([data-theme="dark"] .entries-island .et-jrn-BQ) { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
 .entries-island.is-dark .et-jrn-ATB,
-:global([data-theme="dark"]) .entries-island .et-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
+:global([data-theme="dark"] .entries-island .et-jrn-ATB) { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
 .entries-island.is-dark .et-jrn-VT,
-:global([data-theme="dark"]) .entries-island .et-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
+:global([data-theme="dark"] .entries-island .et-jrn-VT) { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
 .entries-island.is-dark .et-jrn-CA,
-:global([data-theme="dark"]) .entries-island .et-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
+:global([data-theme="dark"] .entries-island .et-jrn-CA) { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
 
 /* Buttons */
 .et-btn {
@@ -1455,7 +1455,7 @@ const list_all_balanced = computed(() =>
 	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 .entries-island.is-dark .et-input:focus,
-:global([data-theme="dark"]) .entries-island .et-input:focus {
+:global([data-theme="dark"] .entries-island .et-input:focus) {
 	border-color: #575757;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc);
 }
@@ -1480,8 +1480,8 @@ const list_all_balanced = computed(() =>
 	transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .entries-island.is-dark .frappe-form-grid :deep(input:not([type="checkbox"])),
-:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"])),
-:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select) {
+:global([data-theme="dark"] .entries-island .frappe-form-grid input:not([type="checkbox"])),
+:global([data-theme="dark"] .entries-island .frappe-form-grid select) {
 	background-color: #242424 !important;
 }
 .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
@@ -1492,8 +1492,8 @@ const list_all_balanced = computed(() =>
 	outline: none !important;
 }
 .entries-island.is-dark .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
-:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(input:not([type="checkbox"]):focus),
-:global([data-theme="dark"]) .entries-island .frappe-form-grid :deep(select:focus) {
+:global([data-theme="dark"] .entries-island .frappe-form-grid input:not([type="checkbox"]):focus),
+:global([data-theme="dark"] .entries-island .frappe-form-grid select:focus) {
 	background-color: #171717 !important;
 	border-color: #575757 !important;
 	box-shadow: var(--focus-default, 0 0 0 3px #464646cc) !important;

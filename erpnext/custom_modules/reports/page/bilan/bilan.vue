@@ -1101,7 +1101,7 @@ onBeforeUnmount(() => {
 }
 
 .bl-island.is-dark,
-:global([data-theme="dark"]) .bl-island {
+:global([data-theme="dark"] .bl-island) {
 	--bl-surface: #1f1f1f;
 	--bl-surface-alt: #242424;
 	--bl-surface-track: #292929;

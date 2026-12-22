@@ -1186,7 +1186,7 @@ onBeforeUnmount(() => {
 
 /* Exact Frappe Espresso Dark Mode */
 .lt-island.is-dark,
-:global([data-theme="dark"]) .lt-island {
+:global([data-theme="dark"] .lt-island) {
 	--lt-surface: #1f1f1f;
 	--lt-surface-alt: #242424;
 	--lt-surface-track: #292929;
@@ -1289,7 +1289,7 @@ onBeforeUnmount(() => {
 	transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .lt-island.is-dark .lt-input,
-:global([data-theme="dark"]) .lt-island .lt-input {
+:global([data-theme="dark"] .lt-island .lt-input) {
 	background: #242424;
 }
 .lt-input:focus {
@@ -1396,7 +1396,7 @@ onBeforeUnmount(() => {
 	font-weight: 600;
 }
 .lt-island.is-dark .lt-cat-btn.active,
-:global([data-theme="dark"]) .lt-island .lt-cat-btn.active {
+:global([data-theme="dark"] .lt-island .lt-cat-btn.active) {
 	color: #171717;
 }
 
@@ -1761,11 +1761,11 @@ onBeforeUnmount(() => {
 .lt-jrn-ATB { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
 .lt-jrn-VT { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .lt-jrn-CA { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
-.lt-island.is-dark .lt-jrn-AC, :global([data-theme="dark"]) .lt-island .lt-jrn-AC { background: #0f233d; color: #76bef9; border-color: #063465; }
-.lt-island.is-dark .lt-jrn-BQ, :global([data-theme="dark"]) .lt-island .lt-jrn-BQ { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
-.lt-island.is-dark .lt-jrn-ATB, :global([data-theme="dark"]) .lt-island .lt-jrn-ATB { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
-.lt-island.is-dark .lt-jrn-VT, :global([data-theme="dark"]) .lt-island .lt-jrn-VT { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
-.lt-island.is-dark .lt-jrn-CA, :global([data-theme="dark"]) .lt-island .lt-jrn-CA { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
+.lt-island.is-dark .lt-jrn-AC, :global([data-theme="dark"] .lt-island .lt-jrn-AC) { background: #0f233d; color: #76bef9; border-color: #063465; }
+.lt-island.is-dark .lt-jrn-BQ, :global([data-theme="dark"] .lt-island .lt-jrn-BQ) { background: #0a3020; color: #7edaa1; border-color: #173b2c; }
+.lt-island.is-dark .lt-jrn-ATB, :global([data-theme="dark"] .lt-island .lt-jrn-ATB) { background: #2e1f4d; color: #c4b5fd; border-color: #4c3575; }
+.lt-island.is-dark .lt-jrn-VT, :global([data-theme="dark"] .lt-island .lt-jrn-VT) { background: #3d2c0a; color: #fcd34d; border-color: #5c4312; }
+.lt-island.is-dark .lt-jrn-CA, :global([data-theme="dark"] .lt-island .lt-jrn-CA) { background: #0b2f38; color: #67e8f9; border-color: #164e63; }
 
 .lt-letter-pill {
 	display: inline-flex;
@@ -1819,7 +1819,7 @@ onBeforeUnmount(() => {
 	font-weight: 600;
 }
 .lt-island.is-dark .lt-size-btn.active,
-:global([data-theme="dark"]) .lt-island .lt-size-btn.active { color: #171717; }
+:global([data-theme="dark"] .lt-island .lt-size-btn.active) { color: #171717; }
 .lt-page-btn {
 	min-width: 26px;
 	height: 26px;
@@ -1837,7 +1837,7 @@ onBeforeUnmount(() => {
 	font-weight: 600;
 }
 .lt-island.is-dark .lt-page-btn.active,
-:global([data-theme="dark"]) .lt-island .lt-page-btn.active { color: #171717; }
+:global([data-theme="dark"] .lt-island .lt-page-btn.active) { color: #171717; }
 .lt-page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .lt-showing { font-size: 11.5px; }
 .lt-ellipsis { padding: 0 3px; }

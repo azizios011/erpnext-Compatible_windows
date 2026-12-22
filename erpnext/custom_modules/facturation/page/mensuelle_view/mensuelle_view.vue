@@ -1058,86 +1058,86 @@ function status_theme(st) {
 .dm-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; color: #2563eb; background: #eff6ff; border: 1px solid #bfdbfe; padding: 0 4px; border-radius: 3px; }
 
 .dm-island.is-dark,
-:global([data-theme="dark"]) .dm-island {
+:global([data-theme="dark"] .dm-island) {
 	background: #171717 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
 }
 .dm-island.is-dark :deep(.bg-white),
-:global([data-theme="dark"]) .dm-island :deep(.bg-white) {
+:global([data-theme="dark"] .dm-island .bg-white) {
 	background-color: #1f1f1f !important;
 }
 .dm-island.is-dark :deep(.bg-white\/80),
-:global([data-theme="dark"]) .dm-island :deep(.bg-white\/80) {
+:global([data-theme="dark"] .dm-island .bg-white\/80) {
 	background-color: rgba(31, 31, 31, 0.9) !important;
 }
 .dm-island.is-dark :deep(.bg-gray-50),
 .dm-island.is-dark :deep(.bg-\[\#f8f9fb\]),
 .dm-island.is-dark :deep(.bg-\[\#f4f5f7\]),
 .dm-island.is-dark :deep(.bg-\[\#f5f6f8\]),
-:global([data-theme="dark"]) .dm-island :deep(.bg-gray-50),
-:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f8f9fb\]),
-:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f4f5f7\]),
-:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#f5f6f8\]) {
+:global([data-theme="dark"] .dm-island .bg-gray-50),
+:global([data-theme="dark"] .dm-island .bg-\[\#f8f9fb\]),
+:global([data-theme="dark"] .dm-island .bg-\[\#f4f5f7\]),
+:global([data-theme="dark"] .dm-island .bg-\[\#f5f6f8\]) {
 	background-color: #242424 !important;
 }
 .dm-island.is-dark :deep(.bg-\[\#e9edf2\]),
 .dm-island.is-dark :deep(.bg-gray-100),
-:global([data-theme="dark"]) .dm-island :deep(.bg-\[\#e9edf2\]),
-:global([data-theme="dark"]) .dm-island :deep(.bg-gray-100) {
+:global([data-theme="dark"] .dm-island .bg-\[\#e9edf2\]),
+:global([data-theme="dark"] .dm-island .bg-gray-100) {
 	background-color: #171717 !important;
 }
 .dm-island.is-dark :deep(.border-gray-300),
 .dm-island.is-dark :deep(.border-gray-200),
 .dm-island.is-dark :deep(.border-gray-100),
-:global([data-theme="dark"]) .dm-island :deep(.border-gray-300),
-:global([data-theme="dark"]) .dm-island :deep(.border-gray-200),
-:global([data-theme="dark"]) .dm-island :deep(.border-gray-100) {
+:global([data-theme="dark"] .dm-island .border-gray-300),
+:global([data-theme="dark"] .dm-island .border-gray-200),
+:global([data-theme="dark"] .dm-island .border-gray-100) {
 	border-color: #383838 !important;
 }
 .dm-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
 .dm-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
-:global([data-theme="dark"]) .dm-island :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
-:global([data-theme="dark"]) .dm-island :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])) {
+:global([data-theme="dark"] .dm-island .divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"] .dm-island .divide-gray-200 > :not([hidden]) ~ :not([hidden])) {
 	border-color: #292929 !important;
 }
 .dm-island.is-dark :deep(.text-gray-900),
 .dm-island.is-dark :deep(.text-gray-800),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-900),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-800) {
+:global([data-theme="dark"] .dm-island .text-gray-900),
+:global([data-theme="dark"] .dm-island .text-gray-800) {
 	color: #f8f8f8 !important;
 }
 .dm-island.is-dark :deep(.text-gray-700),
 .dm-island.is-dark :deep(.text-gray-600),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-700),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-600) {
+:global([data-theme="dark"] .dm-island .text-gray-700),
+:global([data-theme="dark"] .dm-island .text-gray-600) {
 	color: #d9d9d9 !important;
 }
 .dm-island.is-dark :deep(.text-gray-500),
 .dm-island.is-dark :deep(.text-gray-400),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-500),
-:global([data-theme="dark"]) .dm-island :deep(.text-gray-400) {
+:global([data-theme="dark"] .dm-island .text-gray-500),
+:global([data-theme="dark"] .dm-island .text-gray-400) {
 	color: #999999 !important;
 }
 .dm-island.is-dark :deep(input),
 .dm-island.is-dark :deep(select),
 .dm-island.is-dark :deep(textarea),
-:global([data-theme="dark"]) .dm-island :deep(input),
-:global([data-theme="dark"]) .dm-island :deep(select),
-:global([data-theme="dark"]) .dm-island :deep(textarea) {
+:global([data-theme="dark"] .dm-island input),
+:global([data-theme="dark"] .dm-island select),
+:global([data-theme="dark"] .dm-island textarea) {
 	background-color: #242424 !important;
 	border-color: #424242 !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
 }
 .dm-island.is-dark :deep(tr:hover),
-:global([data-theme="dark"]) .dm-island :deep(tr:hover) {
+:global([data-theme="dark"] .dm-island tr:hover) {
 	background-color: #292929 !important;
 }
 .dm-island.is-dark :deep(.hover\:bg-gray-50:hover),
 .dm-island.is-dark :deep(.hover\:bg-gray-100:hover),
-:global([data-theme="dark"]) .dm-island :deep(.hover\:bg-gray-50:hover),
-:global([data-theme="dark"]) .dm-island :deep(.hover\:bg-gray-100:hover) {
+:global([data-theme="dark"] .dm-island .hover\:bg-gray-50:hover),
+:global([data-theme="dark"] .dm-island .hover\:bg-gray-100:hover) {
 	background-color: #292929 !important;
 }
 </style>
