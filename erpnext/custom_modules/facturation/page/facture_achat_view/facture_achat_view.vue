@@ -737,13 +737,16 @@ async function delete_doc() {
 const preview_open = ref(false);
 const preview_loading = ref(false);
 const preview_error = ref("");
+const preview_pdf_warning = ref("");
 const preview_view = ref("pdf"); // "pdf" | "html"
+const preview_target_name = ref("");
 const preview_template = ref("");
 const preview_templates = ref([]);
 const preview_engine = ref("");
 const preview_filename = ref("facture-achat.pdf");
 const preview_html = ref("");
 const preview_pdf_url = ref("");
+const preview_iframe_ref = ref(null);
 
 function revoke_preview_url() {
 	if (preview_pdf_url.value) {
@@ -753,58 +756,14 @@ function revoke_preview_url() {
 }
 
 async function refresh_preview(tpl = "") {
+	const name = preview_target_name.value;
+	if (!name) return;
 	preview_loading.value = true;
 	preview_error.value = "";
+	preview_pdf_warning.value = "";
 	try {
-		const c = calc.value;
-		const doc_obj = {
-			name: doc.name || "",
-			mvt: doc.mvt || "",
-			journal: doc.journal || "AC",
-			posting_date: doc.posting_date,
-			due_date: doc.due_date || "",
-			reference_number: doc.reference_number || "",
-			doc_subtype: doc.doc_subtype || "",
-			order_ref: doc.order_ref || "",
-			internal_stamp: doc.internal_stamp || "",
-			truck_code: doc.truck_code || "",
-			status: doc.status || "Pending",
-			supplier: doc.supplier || "",
-			supplier_name_ocr: doc.supplier_name_ocr || "",
-			supplier_mf: doc.supplier_mf || "",
-			supplier_ets: doc.supplier_ets || "",
-			supplier_address: doc.supplier_address || "",
-			client_name: doc.client_name || "",
-			client_mf: doc.client_mf || "",
-			client_code: doc.client_code || "",
-			client_address: doc.client_address || "",
-			payment_mode: doc.payment_mode || "",
-			amount_words: doc.amount_words || "",
-			total_brut_ht: c.brut,
-			total_remise: c.remise,
-			total_net_ht: c.netHt,
-			total_dc: c.dc,
-			total_tva_base: c.tvaBase,
-			total_tva: c.tva,
-			timbre_fiscal: c.timbre,
-			total_ttc: c.ttc,
-			description: doc.description || "",
-			items: doc.items.map((r, i) => ({
-				ref: r.ref || "",
-				designation: r.designation || "",
-				unit: r.unit || "",
-				qty: flt(r.qty),
-				pu_brut: round3(r.pu_brut),
-				rem_pct: flt(r.rem_pct),
-				net_ht: round3(c.computedRows[i]?.rNet ?? 0),
-				dc_pct: flt(r.dc_pct),
-				tva_pct: flt(r.tva_pct),
-				total_ttc: round3(c.computedRows[i]?.rTtc ?? 0),
-			})),
-			taxes: c.tvaRows,
-		};
 		const res = await frappe.xcall(`${FACT_API}.render_facture_achat_pdf`, {
-			doc_json: JSON.stringify(doc_obj),
+			name,
 			template: tpl || preview_template.value || "",
 		});
 		preview_html.value = res.html || "";
@@ -821,6 +780,10 @@ async function refresh_preview(tpl = "") {
 			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
 			const blob = new Blob([bytes], { type: "application/pdf" });
 			preview_pdf_url.value = URL.createObjectURL(blob);
+			preview_view.value = "pdf";
+		} else {
+			preview_pdf_warning.value = res.pdf_error || __("Rendu Chromium indisponible — affichage HTML.");
+			preview_view.value = "html";
 		}
 	} catch (err) {
 		preview_error.value = extract_error(err);
@@ -829,9 +792,15 @@ async function refresh_preview(tpl = "") {
 	}
 }
 
-function open_preview_pane() {
+function open_row_preview(row) {
+	preview_target_name.value = row.name;
+	preview_template.value = "";
 	preview_open.value = true;
 	refresh_preview();
+}
+
+function print_preview_html() {
+	preview_iframe_ref.value?.contentWindow?.print?.();
 }
 
 function download_preview_pdf() {
@@ -1174,6 +1143,11 @@ function status_theme(st) {
 										class="px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-medium text-blue-700"
 										@click="open_entry_action(row.name)"
 									>{{ __("Saisie écriture") }}</button>
+									<button
+										type="button"
+										class="ml-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-medium text-emerald-700"
+										@click="open_row_preview(row)"
+									>{{ __("Preview") }}</button>
 								</td>
 							</tr>
 						</tbody>
@@ -1255,13 +1229,6 @@ function status_theme(st) {
 						@click="open_entry_action(doc.name)"
 					>
 						{{ __("Saisie écriture") }}
-					</button>
-					<button
-						type="button"
-						class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
-						@click="open_preview_pane"
-					>
-						{{ __("Preview") }}
 					</button>
 					<button
 						v-if="doc.entry && doc.entry_doctype"
@@ -1887,6 +1854,12 @@ function status_theme(st) {
 							@click="download_preview_pdf"
 						>{{ __("Télécharger") }}</button>
 						<button
+							v-else-if="preview_html"
+							type="button"
+							class="text-xs font-medium px-2.5 py-1 rounded bg-[#2490ef] hover:bg-blue-600 text-white"
+							@click="print_preview_html"
+						>{{ __("Imprimer / PDF") }}</button>
+						<button
 							type="button"
 							class="p-1.5 rounded hover:bg-gray-100 text-gray-500 text-sm leading-none"
 							:title="__('Fermer')"
@@ -1895,7 +1868,10 @@ function status_theme(st) {
 					</div>
 				</div>
 
-				<div class="flex-1 min-h-0 bg-[#e5e7eb] p-3 flex flex-col">
+				<div class="flex-1 min-h-0 bg-[#e5e7eb] p-3 flex flex-col gap-2">
+					<div v-if="preview_pdf_warning && !preview_loading && !preview_error" class="px-3 py-1.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] text-amber-800 shrink-0">
+						{{ __("Mode HTML actif (moteur PDF Chromium indisponible sur ce serveur) : ") }}{{ preview_pdf_warning }}
+					</div>
 					<div v-if="preview_loading" class="m-auto bg-white border border-gray-200 rounded-lg px-5 py-3 text-xs text-gray-600 shadow-sm">
 						{{ __("Génération du PDF via Print Designer...") }}
 					</div>
@@ -1910,6 +1886,7 @@ function status_theme(st) {
 					></iframe>
 					<iframe
 						v-else-if="preview_html"
+						ref="preview_iframe_ref"
 						:srcdoc="preview_html"
 						class="w-full h-full bg-white rounded-md shadow border border-gray-300"
 						title="HTML Preview"
