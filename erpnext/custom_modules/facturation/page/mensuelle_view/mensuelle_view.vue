@@ -493,53 +493,6 @@ async function copy_text(text, label) {
 	}
 }
 
-// ── native Frappe Desk page-head buttons ────────────────────────────────────
-function get_desk_page() { return window.cur_page?.page || null; }
-function clear_desk_buttons() {
-	const p = get_desk_page();
-	if (!p) return;
-	p.clear_actions?.();
-	p.clear_inner_toolbar?.();
-}
-function sync_desk_buttons() {
-	const p = get_desk_page();
-	if (!p) return;
-	clear_desk_buttons();
-	if (!has_context.value) return;
-
-	if (mode.value === "list") {
-		p.add_inner_button(__("Actualiser"), () => load_list());
-		p.set_primary_action(__("Nouvelle Mensuelle"), () => open_new());
-		return;
-	}
-
-	p.add_inner_button(__("← Liste"), () => back_to_list());
-	p.add_inner_button(show_viewer.value ? __("Masquer Aperçu") : __("Afficher Aperçu"), () => {
-		show_viewer.value = !show_viewer.value;
-	});
-	p.add_inner_button(__("Vérifier"), () => run_verify());
-	if (doc.name) {
-		p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
-	}
-	if (doc.entry && doc.entry_doctype) {
-		p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
-	}
-	if (!is_readonly.value && doc.name) {
-		p.add_inner_button(__("Supprimer"), () => delete_doc());
-	}
-	if (is_readonly.value && doc.name) {
-		p.set_primary_action(__("Modifier"), () => frappe.set_route(PAGE, "modify", doc.name));
-	} else if (!is_readonly.value) {
-		p.set_primary_action(__("Save"), () => save_doc());
-	}
-}
-
-watch(
-	[mode, has_context, show_viewer, () => doc.name, () => doc.entry, is_readonly],
-	() => { nextTick(sync_desk_buttons); },
-	{ immediate: true }
-);
-
 // ── lifecycle ───────────────────────────────────────────────────────────────
 function sync_route() {
 	const r = props.route || [];
@@ -564,12 +517,10 @@ onMounted(() => {
 	window.addEventListener("resize", update_island_height);
 	sync_route();
 	nextTick(update_island_height);
-	setTimeout(sync_desk_buttons, 60);
 });
 onBeforeUnmount(() => {
 	window.$(document).off("axeane-context-changed.dm-island");
 	window.removeEventListener("resize", update_island_height);
-	clear_desk_buttons();
 });
 
 function status_theme(st) {
@@ -589,8 +540,28 @@ function status_theme(st) {
 			<div class="text-xs text-amber-800 mt-0.5">{{ __("Choisissez une entreprise et un exercice dans le sélecteur de contexte comptable.") }}</div>
 		</div>
 
-		<!-- ═══ LIST MODE (no duplicate header; buttons are in native Desk top bar) ═══ -->
+		<!-- ═══ LIST MODE ═══ -->
 		<template v-else-if="mode === 'list'">
+			<div class="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0 flex-wrap">
+				<div class="flex items-center gap-2.5">
+					<div class="w-8 h-8 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-sm shadow-sm">
+						DM
+					</div>
+					<div>
+						<div class="flex items-center gap-2">
+							<h1 class="text-sm font-semibold text-gray-900">{{ __("Déclaration Mensuelle (DM)") }}</h1>
+							<span v-if="total_rows > 0" class="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.2 font-mono text-[11px] font-semibold text-gray-600">
+								{{ total_rows }}
+							</span>
+						</div>
+						<div class="text-[11px] text-gray-500">{{ context_headline }}</div>
+					</div>
+				</div>
+				<div class="flex items-center gap-2">
+					<Button variant="subtle" :label="__('Actualiser')" @click="load_list" />
+					<Button variant="solid" :label="__('Nouvelle Mensuelle')" @click="open_new" />
+				</div>
+			</div>
 			<div class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-2 flex-wrap shrink-0 text-xs">
 				<input v-model="list_search" type="text" class="dm-input !w-60 !py-1.5" :placeholder="__('Rechercher MVT, réf, fichier...')" @keyup.enter="page = 1; load_list()" />
 				<select v-model="list_status" class="dm-input !w-36 !py-1.5" @change="page = 1; load_list()">
@@ -672,8 +643,89 @@ function status_theme(st) {
 			</div>
 		</template>
 
-		<!-- ═══ STUDIO EDITOR MODE (no duplicate header; buttons are in native Desk top bar) ═══ -->
+		<!-- ═══ STUDIO EDITOR MODE ═══ -->
 		<template v-else>
+			<div class="bg-white border-b border-gray-200 px-3 sm:px-4 h-[56px] flex items-center justify-between gap-2 shrink-0">
+				<div class="flex items-center gap-2 min-w-0">
+					<button
+						type="button"
+						class="p-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 shrink-0 text-xs font-medium"
+						:title="__('Retour à la liste')"
+						@click="back_to_list"
+					>
+						← {{ __("Liste") }}
+					</button>
+					<div class="w-8 h-8 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-sm">
+						DM
+					</div>
+					<div class="min-w-0">
+						<div class="flex items-center gap-1.5 text-sm font-semibold text-gray-900 truncate">
+							<span class="text-gray-400 font-medium hidden sm:inline">Facturation /</span>
+							<span>Déclaration Mensuelle</span>
+							<span class="text-gray-300 hidden md:inline">/</span>
+							<span class="font-mono text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded hidden md:inline">
+								DM {{ String(doc.period_month || "01").padStart(2, "0") }} · {{ doc.period_year }}
+							</span>
+						</div>
+					</div>
+				</div>
+
+				<div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+					<button
+						type="button"
+						class="hidden md:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+						@click="show_viewer = !show_viewer"
+					>
+						{{ show_viewer ? __("Masquer Document") : __("Afficher Document") }}
+					</button>
+					<button
+						type="button"
+						class="items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 inline-flex"
+						:disabled="verifying"
+						@click="run_verify()"
+					>
+						<span class="text-emerald-600">✓</span>
+						{{ __("Vérifier") }}
+					</button>
+					<button
+						v-if="doc.name"
+						type="button"
+						class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700"
+						@click="open_entry_action(doc.name)"
+					>
+						{{ __("Saisie écriture") }}
+					</button>
+					<button
+						v-if="doc.entry && doc.entry_doctype"
+						type="button"
+						class="hidden lg:inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+						@click="view_entry_action"
+					>
+						{{ __("Voir l'écriture") }}
+					</button>
+					<Button
+						v-if="is_readonly && doc.name"
+						variant="solid"
+						:label="__('Modifier')"
+						@click="frappe.set_route(PAGE, 'modify', doc.name)"
+					/>
+					<Button
+						v-if="!is_readonly && doc.name"
+						variant="subtle"
+						theme="red"
+						:loading="deleting"
+						:label="__('Supprimer')"
+						@click="delete_doc"
+					/>
+					<Button
+						v-if="!is_readonly"
+						variant="solid"
+						:loading="saving"
+						:label="__('Save')"
+						@click="save_doc"
+					/>
+				</div>
+			</div>
 			<div v-if="page_error" class="m-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{{ page_error }}</div>
 			<div v-else-if="doc_loading" class="flex-1 flex items-center justify-center text-sm text-gray-500">{{ __("Chargement de la Déclaration Mensuelle...") }}</div>
 
