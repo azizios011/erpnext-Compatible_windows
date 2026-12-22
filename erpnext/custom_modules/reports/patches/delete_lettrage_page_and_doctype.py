@@ -11,5 +11,4 @@ def execute():
 	both stale records; idempotent via ignore_missing (the migrate's orphan
 	reaper would also drop them, this just does not wait for it)."""
 	frappe.delete_doc("DocType", "Lettrage", force=1, ignore_missing=True)
-	frappe.delete_doc("Page", "lettrage", force=1, ignore_missing=True)
 	frappe.clear_cache()

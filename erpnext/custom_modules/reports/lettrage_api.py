@@ -17,8 +17,9 @@ import json
 from typing import Any
 
 import frappe
+from frappe.utils import cint
 from frappe import _
-from frappe.utils import flt, nowdate
+from frappe.utils import cint, flt, nowdate
 
 from erpnext.custom_modules.organization.context import require_context
 from erpnext.custom_modules.entries.ledger_lock import (
@@ -688,3 +689,76 @@ def _increment_code(current: str | None) -> str | None:
 	if len(letters) > 2:
 		return None
 	return letters
+
+
+@frappe.whitelist()
+def get_lettrage_data(filters: str | dict | None = None) -> dict:
+	"""Island data endpoint: delegates line query, running solde, stats, and
+	pagination to report/lettrage/lettrage.py while adding total_debit/total_credit
+	and journal filter options."""
+	import json
+	from erpnext.custom_modules.reports.report.lettrage.lettrage import (
+		_get_line_rows,
+		_paginate,
+	)
+
+	_check_read()
+	context = _context()
+	if isinstance(filters, str):
+		parsed = json.loads(filters) if filters.strip() else {}
+	else:
+		parsed = dict(filters or {})
+
+	account = (parsed.get("account") or "").strip()
+	journals = [
+		{"value": j.name, "label": f"{j.name} — {j.libelle}" if j.get("libelle") else j.name}
+		for j in frappe.get_all("Journal", fields=["name", "libelle"], order_by="name asc")
+	]
+
+	if not account:
+		return {
+			"rows": [],
+			"total_count": 0,
+			"page": 1,
+			"pages": 1,
+			"page_size": cint(parsed.get("page_size")) or 25,
+			"totals": {"total_debit": 0.0, "total_credit": 0.0, "solde": 0.0},
+			"stats": {"solde": 0.0, "non_lettre": 0, "lignes_a_lettrer": 0},
+			"next_code": "",
+			"account_type": "",
+			"journals": journals,
+		}
+
+	all_rows, stats = _get_line_rows(parsed, context, account)
+	acct_type = frappe.db.get_value("Chart of Account", account, "account_type") or ""
+	tot_debit = flt(sum(flt(r.get("debit")) for r in all_rows), 3)
+	tot_credit = flt(sum(flt(r.get("credit")) for r in all_rows), 3)
+
+	page_size = cint(parsed.get("page_size")) or 25
+	page_size = min(max(page_size, 1), 250)
+	req_page = max(cint(parsed.get("page")), 1)
+	total_count = len(all_rows)
+	pages = max((total_count + page_size - 1) // page_size, 1)
+	cur_page = min(req_page, pages)
+
+	page_rows, _msg = _paginate(all_rows, {"page": cur_page, "page_size": page_size})
+	for r in page_rows:
+		r["account_type"] = acct_type
+		r["posting_date_iso"] = str(r.get("posting_date") or "")
+
+	return {
+		"rows": page_rows,
+		"total_count": total_count,
+		"page": cur_page,
+		"pages": pages,
+		"page_size": page_size,
+		"totals": {
+			"total_debit": tot_debit,
+			"total_credit": tot_credit,
+			"solde": flt(tot_debit - tot_credit, 3),
+		},
+		"stats": stats,
+		"next_code": peek_next_code(context["entreprise"], account),
+		"account_type": acct_type,
+		"journals": journals,
+	}
