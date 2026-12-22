@@ -586,12 +586,12 @@ onMounted(() => load_sheet(1));
 	flex-direction: column;
 	flex: 1 1 auto;
 	min-height: 0;
-	background: #ffffff;
-	border: 1px solid #e2e8f0;
+	background: var(--gl-surface, #ffffff);
+	border: 1px solid var(--gl-border, #e2e8f0);
 	border-radius: 12px;
 	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 	overflow: hidden;
-	color: #0f172a;
+	color: var(--gl-text, #0f172a);
 }
 
 .gl-sheet-toolbar {
@@ -601,8 +601,8 @@ onMounted(() => load_sheet(1));
 	justify-content: space-between;
 	gap: 8px;
 	padding: 9px 14px;
-	background: rgba(248, 250, 252, 0.75);
-	border-bottom: 1px solid #e2e8f0;
+	background: var(--gl-surface-alt, rgba(248, 250, 252, 0.75));
+	border-bottom: 1px solid var(--gl-border, #e2e8f0);
 	font-size: 12px;
 }
 .gl-sheet-toolbar-left,
@@ -618,22 +618,22 @@ onMounted(() => load_sheet(1));
 	gap: 5px;
 	padding: 3px 10px;
 	border-radius: 6px;
-	background: #ecfdf5;
-	color: #107c41;
-	border: 1px solid #bbf7d0;
+	background: var(--gl-badge-xls-bg, #ecfdf5);
+	color: var(--gl-badge-xls-fg, #107c41);
+	border: 1px solid var(--gl-badge-xls-bd, #bbf7d0);
 	font-weight: 600;
 	font-size: 12px;
 }
 .gl-sheet-meta {
-	color: #475569;
+	color: var(--gl-text-muted, #475569);
 	font-weight: 500;
 }
 .gl-sheet-pill {
 	padding: 2px 8px;
 	border-radius: 999px;
-	background: #ffffff;
-	border: 1px solid #e2e8f0;
-	color: #475569;
+	background: var(--gl-surface-track, #ffffff);
+	border: 1px solid var(--gl-border, #e2e8f0);
+	color: var(--gl-text-secondary, #475569);
 	font-size: 11px;
 }
 .gl-sheet-empty-hint {
@@ -649,15 +649,15 @@ onMounted(() => load_sheet(1));
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	background: #ffffff;
-	border: 1px solid #cbd5e1;
+	background: var(--gl-surface-track, #ffffff);
+	border: 1px solid var(--gl-border-input, #cbd5e1);
 	border-radius: 5px;
 	padding: 1px 4px;
 }
 .gl-sheet-nav-btn {
 	border: 0;
 	background: transparent;
-	color: #334155;
+	color: var(--gl-text-secondary, #334155);
 	cursor: pointer;
 	padding: 1px 6px;
 	font-size: 13px;
@@ -673,7 +673,7 @@ onMounted(() => load_sheet(1));
 .gl-sheet-page-lbl {
 	font-size: 11px;
 	font-weight: 600;
-	color: #334155;
+	color: var(--gl-text-secondary, #334155);
 	padding: 0 4px;
 }
 
@@ -682,8 +682,8 @@ onMounted(() => load_sheet(1));
 	align-items: center;
 	padding: 2px;
 	gap: 2px;
-	background: #f1f5f9;
-	border: 1px solid #e2e8f0;
+	background: var(--gl-surface-track, #f1f5f9);
+	border: 1px solid var(--gl-border, #e2e8f0);
 	border-radius: 8px;
 }
 .gl-zoom-btn {
@@ -693,16 +693,16 @@ onMounted(() => load_sheet(1));
 	border-radius: 6px;
 	font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 	font-size: 11px;
-	color: #64748b;
+	color: var(--gl-text-muted, #64748b);
 	cursor: pointer;
 	transition: background-color 0.15s ease, color 0.15s ease;
 }
 .gl-zoom-btn:hover {
-	color: #0f172a;
+	color: var(--gl-text, #0f172a);
 }
 .gl-zoom-btn.active {
-	background: #ffffff;
-	color: #0f172a;
+	background: var(--gl-surface, #ffffff);
+	color: var(--gl-text, #0f172a);
 	font-weight: 600;
 	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
@@ -712,36 +712,36 @@ onMounted(() => load_sheet(1));
 	align-items: center;
 	gap: 8px;
 	padding: 4px 10px;
-	background: #ffffff;
-	border-bottom: 1px solid #e2e8f0;
+	background: var(--gl-surface, #ffffff);
+	border-bottom: 1px solid var(--gl-border, #e2e8f0);
 	font-size: 12px;
 }
 .gl-name-box {
 	min-width: 54px;
 	text-align: center;
 	padding: 2px 6px;
-	border: 1px solid #cbd5e1;
+	border: 1px solid var(--gl-border-input, #cbd5e1);
 	border-radius: 4px;
-	background: #f8fafc;
+	background: var(--gl-surface-track, #f8fafc);
 	font-weight: 600;
 	font-size: 11px;
-	color: #334155;
+	color: var(--gl-text-secondary, #334155);
 }
 .gl-fx-glyph {
 	font-family: Georgia, serif;
 	font-style: italic;
 	font-weight: 600;
-	color: #64748b;
+	color: var(--gl-text-muted, #64748b);
 	font-size: 12px;
 	padding: 0 4px;
-	border-right: 1px solid #e2e8f0;
+	border-right: 1px solid var(--gl-border, #e2e8f0);
 }
 .gl-formula-val {
 	flex: 1 1 auto;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: #0f172a;
+	color: var(--gl-text, #0f172a);
 	font-size: 12px;
 }
 
@@ -749,7 +749,7 @@ onMounted(() => load_sheet(1));
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: auto;
-	background: #f1f5f9;
+	background: var(--gl-sheet-stage-bg, #f1f5f9);
 	padding: 12px;
 }
 .gl-sheet-state {
@@ -759,8 +759,8 @@ onMounted(() => load_sheet(1));
 	justify-content: center;
 	gap: 10px;
 	min-height: 360px;
-	background: #ffffff;
-	border: 1px solid #e2e8f0;
+	background: var(--gl-surface, #ffffff);
+	border: 1px solid var(--gl-border, #e2e8f0);
 	border-radius: 6px;
 }
 .gl-sheet-err {

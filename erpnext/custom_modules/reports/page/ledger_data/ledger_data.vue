@@ -106,6 +106,26 @@ const context_headline = computed(() => {
 
 const island_ref = ref(null);
 const island_height = ref("");
+const DARK_MODE_KEY = "gl_ledger_dark_mode";
+function read_initial_dark_mode() {
+	try {
+		const saved = window.localStorage.getItem(DARK_MODE_KEY);
+		if (saved === "1") return true;
+		if (saved === "0") return false;
+	} catch {
+		// Ignore storage errors
+	}
+	return document.documentElement.getAttribute("data-theme") === "dark";
+}
+const dark_mode = ref(read_initial_dark_mode());
+function toggle_dark_mode() {
+	dark_mode.value = !dark_mode.value;
+	try {
+		window.localStorage.setItem(DARK_MODE_KEY, dark_mode.value ? "1" : "0");
+	} catch {
+		// Ignore storage errors
+	}
+}
 const active_view = ref("list"); // "list" | "pdf" | "xlsx"
 const doc_reload_token = ref(0);
 const filters_open = ref(true);
@@ -870,7 +890,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div ref="island_ref" class="gl-island" :style="island_height ? { height: island_height } : undefined">
+	<div ref="island_ref" class="gl-island" :class="{ 'gl-dark': dark_mode }" :style="island_height ? { height: island_height } : undefined">
 		<div v-if="render_error" class="gl-banner-err">{{ render_error }}</div>
 
 		<div v-if="!has_context" class="gl-empty-context">
@@ -938,6 +958,29 @@ onBeforeUnmount(() => {
 				</div>
 
 				<div class="gl-toolbar-right">
+					<button
+						type="button"
+						class="gl-btn gl-btn-outline gl-btn-icon-only"
+						:title="dark_mode ? __('Mode clair') : __('Mode sombre')"
+						:aria-label="dark_mode ? __('Mode clair') : __('Mode sombre')"
+						@click="toggle_dark_mode"
+					>
+						<svg v-if="dark_mode" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<circle cx="12" cy="12" r="4" />
+							<path d="M12 2v2" />
+							<path d="M12 20v2" />
+							<path d="m4.93 4.93 1.41 1.41" />
+							<path d="m17.66 17.66 1.41 1.41" />
+							<path d="M2 12h2" />
+							<path d="M20 12h2" />
+							<path d="m6.34 17.66-1.41 1.41" />
+							<path d="m19.07 4.93-1.41 1.41" />
+						</svg>
+						<svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+						</svg>
+					</button>
+
 					<button
 						v-if="active_view === 'list'"
 						type="button"
@@ -2701,5 +2744,472 @@ onBeforeUnmount(() => {
 }
 .gl-kpi-warn .gl-kpi-val {
 	color: #9a3412;
+}
+
+.gl-btn-icon-only {
+	width: 32px;
+	padding: 0;
+	justify-content: center;
+	color: #475569;
+}
+
+/* ── Theme Tokens (inherited by PDF & XLSX views) ────────────────────────── */
+.gl-island {
+	--gl-canvas-bg: transparent;
+	--gl-surface: #ffffff;
+	--gl-surface-alt: rgba(248, 250, 252, 0.75);
+	--gl-surface-head: #f8fafc;
+	--gl-surface-track: #f1f5f9;
+	--gl-surface-hover: rgba(239, 246, 255, 0.45);
+	--gl-border: #e2e8f0;
+	--gl-border-input: #d1d5db;
+	--gl-divider: #f1f5f9;
+	--gl-text: #0f172a;
+	--gl-text-secondary: #334155;
+	--gl-text-muted: #64748b;
+	--gl-text-faint: #94a3b8;
+	--gl-dash: #cbd5e1;
+	--gl-stage-bg: #e2e8f0;
+	--gl-sheet-stage-bg: #f1f5f9;
+	--gl-badge-pdf-bg: #fef2f2;
+	--gl-badge-pdf-fg: #b91c1c;
+	--gl-badge-pdf-bd: #fecaca;
+	--gl-badge-xls-bg: #ecfdf5;
+	--gl-badge-xls-fg: #047857;
+	--gl-badge-xls-bd: #bbf7d0;
+}
+
+.gl-island.gl-dark,
+:global([data-theme="dark"]) .gl-island {
+	--gl-canvas-bg: #020617;
+	--gl-surface: #0f172a;
+	--gl-surface-alt: rgba(15, 23, 42, 0.92);
+	--gl-surface-head: #111c30;
+	--gl-surface-track: #1e293b;
+	--gl-surface-hover: rgba(59, 130, 246, 0.11);
+	--gl-border: #243044;
+	--gl-border-input: #334155;
+	--gl-divider: #1e293b;
+	--gl-text: #f1f5f9;
+	--gl-text-secondary: #cbd5e1;
+	--gl-text-muted: #94a3b8;
+	--gl-text-faint: #64748b;
+	--gl-dash: #475569;
+	--gl-stage-bg: #0b1220;
+	--gl-sheet-stage-bg: #0b1220;
+	--gl-badge-pdf-bg: rgba(239, 68, 68, 0.14);
+	--gl-badge-pdf-fg: #fca5a5;
+	--gl-badge-pdf-bd: rgba(248, 113, 113, 0.35);
+	--gl-badge-xls-bg: rgba(16, 185, 129, 0.14);
+	--gl-badge-xls-fg: #6ee7b7;
+	--gl-badge-xls-bd: rgba(52, 211, 153, 0.35);
+
+	background: var(--gl-canvas-bg);
+	color: var(--gl-text);
+	padding: 10px;
+	border-radius: 14px;
+	color-scheme: dark;
+}
+
+.gl-island.gl-dark .gl-toolbar,
+.gl-island.gl-dark .gl-filters-card,
+.gl-island.gl-dark .gl-table-card,
+.gl-island.gl-dark .gl-empty-context,
+.gl-island.gl-dark .gl-popover,
+:global([data-theme="dark"]) .gl-island .gl-toolbar,
+:global([data-theme="dark"]) .gl-island .gl-filters-card,
+:global([data-theme="dark"]) .gl-island .gl-table-card,
+:global([data-theme="dark"]) .gl-island .gl-empty-context,
+:global([data-theme="dark"]) .gl-island .gl-popover {
+	background: var(--gl-surface);
+	border-color: var(--gl-border);
+	color: var(--gl-text);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+}
+
+.gl-island.gl-dark .gl-bottom-bar,
+:global([data-theme="dark"]) .gl-island .gl-bottom-bar {
+	background: rgba(15, 23, 42, 0.96);
+	border-color: var(--gl-border);
+	box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.35);
+}
+
+.gl-island.gl-dark .gl-segmented,
+.gl-island.gl-dark .gl-ctx-badge,
+.gl-island.gl-dark .gl-summary-pill,
+.gl-island.gl-dark .gl-count-pill,
+:global([data-theme="dark"]) .gl-island .gl-segmented,
+:global([data-theme="dark"]) .gl-island .gl-ctx-badge,
+:global([data-theme="dark"]) .gl-island .gl-summary-pill,
+:global([data-theme="dark"]) .gl-island .gl-count-pill {
+	background: var(--gl-surface-track);
+	border-color: var(--gl-border-input);
+	color: var(--gl-text-secondary);
+}
+.gl-island.gl-dark .gl-seg-btn,
+:global([data-theme="dark"]) .gl-island .gl-seg-btn {
+	color: var(--gl-text-muted);
+}
+.gl-island.gl-dark .gl-seg-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-seg-btn:hover {
+	color: var(--gl-text);
+}
+.gl-island.gl-dark .gl-seg-btn.active,
+:global([data-theme="dark"]) .gl-island .gl-seg-btn.active {
+	background: #334155;
+	color: #f8fafc;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.gl-island.gl-dark .gl-btn-outline,
+.gl-island.gl-dark .gl-col-btn,
+.gl-island.gl-dark .gl-page-btn,
+.gl-island.gl-dark .gl-icon-btn:not(.gl-icon-ghost),
+:global([data-theme="dark"]) .gl-island .gl-btn-outline,
+:global([data-theme="dark"]) .gl-island .gl-col-btn,
+:global([data-theme="dark"]) .gl-island .gl-page-btn,
+:global([data-theme="dark"]) .gl-island .gl-icon-btn:not(.gl-icon-ghost) {
+	background: var(--gl-surface-track);
+	border-color: var(--gl-border-input);
+	color: var(--gl-text-secondary);
+}
+.gl-island.gl-dark .gl-btn-outline:hover:not(:disabled),
+.gl-island.gl-dark .gl-col-btn:hover,
+.gl-island.gl-dark .gl-page-btn:hover:not(:disabled),
+.gl-island.gl-dark .gl-size-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-btn-outline:hover:not(:disabled),
+:global([data-theme="dark"]) .gl-island .gl-col-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-page-btn:hover:not(:disabled),
+:global([data-theme="dark"]) .gl-island .gl-size-btn:hover {
+	background: #334155;
+	border-color: #475569;
+	color: #f8fafc;
+}
+.gl-island.gl-dark .gl-btn-icon-only,
+.gl-island.gl-dark .gl-btn-icon-muted,
+:global([data-theme="dark"]) .gl-island .gl-btn-icon-only,
+:global([data-theme="dark"]) .gl-island .gl-btn-icon-muted {
+	color: #cbd5e1;
+}
+.gl-island.gl-dark .gl-btn-primary,
+.gl-island.gl-dark .gl-size-btn.active,
+.gl-island.gl-dark .gl-page-btn.active,
+:global([data-theme="dark"]) .gl-island .gl-btn-primary,
+:global([data-theme="dark"]) .gl-island .gl-size-btn.active,
+:global([data-theme="dark"]) .gl-island .gl-page-btn.active {
+	background: #2563eb;
+	border-color: #2563eb;
+	color: #ffffff;
+}
+.gl-island.gl-dark .gl-btn-primary:hover:not(:disabled),
+:global([data-theme="dark"]) .gl-island .gl-btn-primary:hover:not(:disabled) {
+	background: #3b82f6;
+	border-color: #3b82f6;
+}
+.gl-island.gl-dark .gl-filter-badge,
+.gl-island.gl-dark .gl-date-pill,
+:global([data-theme="dark"]) .gl-island .gl-filter-badge,
+:global([data-theme="dark"]) .gl-island .gl-date-pill {
+	background: rgba(59, 130, 246, 0.16);
+	border-color: rgba(96, 165, 250, 0.35);
+	color: #93c5fd;
+}
+
+.gl-island.gl-dark .gl-field label,
+.gl-island.gl-dark .gl-reset-link,
+.gl-island.gl-dark .gl-popover-title,
+.gl-island.gl-dark .gl-empty-sub,
+.gl-island.gl-dark .gl-status-meta,
+.gl-island.gl-dark .gl-showing,
+.gl-island.gl-dark .gl-muted-lbl,
+.gl-island.gl-dark .gl-cur-count,
+:global([data-theme="dark"]) .gl-island .gl-field label,
+:global([data-theme="dark"]) .gl-island .gl-reset-link,
+:global([data-theme="dark"]) .gl-island .gl-popover-title,
+:global([data-theme="dark"]) .gl-island .gl-empty-sub,
+:global([data-theme="dark"]) .gl-island .gl-status-meta,
+:global([data-theme="dark"]) .gl-island .gl-showing,
+:global([data-theme="dark"]) .gl-island .gl-muted-lbl,
+:global([data-theme="dark"]) .gl-island .gl-cur-count {
+	color: var(--gl-text-muted);
+}
+.gl-island.gl-dark .gl-reset-link:hover,
+:global([data-theme="dark"]) .gl-island .gl-reset-link:hover {
+	color: #60a5fa;
+}
+.gl-island.gl-dark .gl-input,
+.gl-island.gl-dark .gl-filter-input,
+:global([data-theme="dark"]) .gl-island .gl-input,
+:global([data-theme="dark"]) .gl-island .gl-filter-input {
+	background: #1e293b;
+	border-color: #334155;
+	color: #f1f5f9;
+	color-scheme: dark;
+}
+.gl-island.gl-dark .gl-input:hover,
+:global([data-theme="dark"]) .gl-island .gl-input:hover {
+	border-color: #475569;
+}
+.gl-island.gl-dark .gl-input:focus,
+.gl-island.gl-dark .gl-filter-input:focus,
+:global([data-theme="dark"]) .gl-island .gl-input:focus,
+:global([data-theme="dark"]) .gl-island .gl-filter-input:focus {
+	background: #0f172a;
+	border-color: #3b82f6;
+	box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+.gl-island.gl-dark .gl-filter-input::placeholder,
+:global([data-theme="dark"]) .gl-island .gl-filter-input::placeholder {
+	color: #64748b;
+}
+.gl-island.gl-dark .gl-context-strip,
+.gl-island.gl-dark .gl-menu-divider,
+:global([data-theme="dark"]) .gl-island .gl-context-strip,
+:global([data-theme="dark"]) .gl-island .gl-menu-divider {
+	border-color: var(--gl-divider);
+}
+.gl-island.gl-dark .gl-check-row,
+.gl-island.gl-dark .gl-menu-item,
+:global([data-theme="dark"]) .gl-island .gl-check-row,
+:global([data-theme="dark"]) .gl-island .gl-menu-item {
+	color: var(--gl-text-secondary);
+}
+.gl-island.gl-dark .gl-check-row:hover,
+.gl-island.gl-dark .gl-menu-item:hover,
+:global([data-theme="dark"]) .gl-island .gl-check-row:hover,
+:global([data-theme="dark"]) .gl-island .gl-menu-item:hover {
+	background: #1e293b;
+	color: #f8fafc;
+}
+
+.gl-island.gl-dark .gl-table-topbar,
+.gl-island.gl-dark .gl-pagination-bar,
+:global([data-theme="dark"]) .gl-island .gl-table-topbar,
+:global([data-theme="dark"]) .gl-island .gl-pagination-bar {
+	background: #111c30;
+	border-color: var(--gl-border);
+	color: var(--gl-text-secondary);
+}
+.gl-island.gl-dark .gl-table-title,
+.gl-island.gl-dark .gl-empty-title,
+:global([data-theme="dark"]) .gl-island .gl-table-title,
+:global([data-theme="dark"]) .gl-island .gl-empty-title {
+	color: var(--gl-text);
+}
+.gl-island.gl-dark .gl-thead-labels th,
+:global([data-theme="dark"]) .gl-island .gl-thead-labels th {
+	background: #111c30;
+	border-bottom-color: var(--gl-border);
+	color: #94a3b8;
+}
+.gl-island.gl-dark .gl-thead-filters th,
+:global([data-theme="dark"]) .gl-island .gl-thead-filters th {
+	background: #0f172a;
+	border-bottom-color: var(--gl-border);
+}
+.gl-island.gl-dark .gl-sort-btn,
+:global([data-theme="dark"]) .gl-island .gl-sort-btn {
+	color: #94a3b8;
+}
+.gl-island.gl-dark .gl-sort-btn:hover,
+:global([data-theme="dark"]) .gl-island .gl-sort-btn:hover {
+	color: #f1f5f9;
+}
+.gl-island.gl-dark .gl-sort-btn.active,
+.gl-island.gl-dark .gl-sort-btn.active .gl-sort-arrow,
+:global([data-theme="dark"]) .gl-island .gl-sort-btn.active,
+:global([data-theme="dark"]) .gl-island .gl-sort-btn.active .gl-sort-arrow {
+	color: #60a5fa;
+}
+.gl-island.gl-dark .gl-sort-arrow,
+:global([data-theme="dark"]) .gl-island .gl-sort-arrow {
+	color: #475569;
+}
+
+.gl-island.gl-dark .gl-table tbody td,
+:global([data-theme="dark"]) .gl-island .gl-table tbody td {
+	border-bottom-color: #1e293b;
+	color: #cbd5e1;
+}
+.gl-island.gl-dark .gl-row:hover,
+:global([data-theme="dark"]) .gl-island .gl-row:hover {
+	background: var(--gl-surface-hover);
+}
+.gl-island.gl-dark .gl-row-opening td,
+:global([data-theme="dark"]) .gl-island .gl-row-opening td {
+	background: #111c30;
+	color: #94a3b8;
+}
+.gl-island.gl-dark .gl-row-locked,
+:global([data-theme="dark"]) .gl-island .gl-row-locked {
+	background: rgba(245, 158, 11, 0.08);
+}
+.gl-island.gl-dark .gl-account,
+.gl-island.gl-dark .gl-mvt-text,
+:global([data-theme="dark"]) .gl-island .gl-account,
+:global([data-theme="dark"]) .gl-island .gl-mvt-text {
+	color: #e2e8f0;
+}
+.gl-island.gl-dark .gl-date,
+.gl-island.gl-dark .gl-libelle,
+.gl-island.gl-dark .gl-doc,
+:global([data-theme="dark"]) .gl-island .gl-date,
+:global([data-theme="dark"]) .gl-island .gl-libelle,
+:global([data-theme="dark"]) .gl-island .gl-doc {
+	color: #cbd5e1;
+}
+.gl-island.gl-dark .gl-dash,
+:global([data-theme="dark"]) .gl-island .gl-dash {
+	color: #475569;
+}
+.gl-island.gl-dark .gl-mvt-link,
+:global([data-theme="dark"]) .gl-island .gl-mvt-link {
+	color: #60a5fa;
+}
+.gl-island.gl-dark .gl-debit,
+:global([data-theme="dark"]) .gl-island .gl-debit {
+	color: #34d399;
+}
+.gl-island.gl-dark .gl-credit,
+:global([data-theme="dark"]) .gl-island .gl-credit {
+	color: #fb7185;
+}
+.gl-island.gl-dark .gl-size-btn,
+:global([data-theme="dark"]) .gl-island .gl-size-btn {
+	color: #94a3b8;
+}
+.gl-island.gl-dark .gl-icon-ghost,
+:global([data-theme="dark"]) .gl-island .gl-icon-ghost {
+	color: #94a3b8;
+}
+.gl-island.gl-dark .gl-icon-ghost:hover:not(:disabled),
+:global([data-theme="dark"]) .gl-island .gl-icon-ghost:hover:not(:disabled) {
+	background: #1e293b;
+	color: #f1f5f9;
+}
+.gl-island.gl-dark .gl-icon-lettrage:hover:not(:disabled),
+:global([data-theme="dark"]) .gl-island .gl-icon-lettrage:hover:not(:disabled) {
+	background: rgba(139, 92, 246, 0.2);
+	border-color: rgba(167, 139, 250, 0.5);
+	color: #c4b5fd;
+}
+
+.gl-island.gl-dark .gl-jrn-OD,
+.gl-island.gl-dark .gl-jrn-default,
+:global([data-theme="dark"]) .gl-island .gl-jrn-OD,
+:global([data-theme="dark"]) .gl-island .gl-jrn-default {
+	background: #1e293b;
+	color: #cbd5e1;
+	border-color: #334155;
+}
+.gl-island.gl-dark .gl-jrn-AC,
+:global([data-theme="dark"]) .gl-island .gl-jrn-AC {
+	background: rgba(59, 130, 246, 0.16);
+	color: #93c5fd;
+	border-color: rgba(96, 165, 250, 0.35);
+}
+.gl-island.gl-dark .gl-jrn-BQ,
+:global([data-theme="dark"]) .gl-island .gl-jrn-BQ {
+	background: rgba(16, 185, 129, 0.15);
+	color: #6ee7b7;
+	border-color: rgba(52, 211, 153, 0.35);
+}
+.gl-island.gl-dark .gl-jrn-ATB,
+.gl-island.gl-dark .gl-lettrage-full,
+:global([data-theme="dark"]) .gl-island .gl-jrn-ATB,
+:global([data-theme="dark"]) .gl-island .gl-lettrage-full {
+	background: rgba(139, 92, 246, 0.16);
+	color: #c4b5fd;
+	border-color: rgba(167, 139, 250, 0.35);
+}
+.gl-island.gl-dark .gl-jrn-VT,
+.gl-island.gl-dark .gl-lettrage-partial,
+:global([data-theme="dark"]) .gl-island .gl-jrn-VT,
+:global([data-theme="dark"]) .gl-island .gl-lettrage-partial {
+	background: rgba(245, 158, 11, 0.15);
+	color: #fcd34d;
+	border-color: rgba(251, 191, 36, 0.35);
+}
+.gl-island.gl-dark .gl-jrn-CA,
+:global([data-theme="dark"]) .gl-island .gl-jrn-CA {
+	background: rgba(6, 182, 212, 0.15);
+	color: #67e8f9;
+	border-color: rgba(34, 211, 238, 0.35);
+}
+
+.gl-island.gl-dark .gl-status-ok,
+:global([data-theme="dark"]) .gl-island .gl-status-ok {
+	background: rgba(16, 185, 129, 0.14);
+	color: #6ee7b7;
+	border-color: rgba(52, 211, 153, 0.32);
+}
+.gl-island.gl-dark .gl-status-warn,
+:global([data-theme="dark"]) .gl-island .gl-status-warn {
+	background: rgba(245, 158, 11, 0.14);
+	color: #fcd34d;
+	border-color: rgba(251, 191, 36, 0.32);
+}
+.gl-island.gl-dark .gl-kpi-debit,
+:global([data-theme="dark"]) .gl-island .gl-kpi-debit {
+	background: rgba(16, 185, 129, 0.12);
+	border-color: rgba(52, 211, 153, 0.3);
+}
+.gl-island.gl-dark .gl-kpi-debit .gl-kpi-lbl,
+.gl-island.gl-dark .gl-kpi-debit .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-debit .gl-kpi-val {
+	color: #6ee7b7;
+}
+.gl-island.gl-dark .gl-kpi-credit,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit {
+	background: rgba(244, 63, 94, 0.12);
+	border-color: rgba(251, 113, 133, 0.3);
+}
+.gl-island.gl-dark .gl-kpi-credit .gl-kpi-lbl,
+.gl-island.gl-dark .gl-kpi-credit .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-credit .gl-kpi-val {
+	color: #fda4af;
+}
+.gl-island.gl-dark .gl-kpi-ok,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok {
+	background: rgba(59, 130, 246, 0.14);
+	border-color: rgba(96, 165, 250, 0.32);
+}
+.gl-island.gl-dark .gl-kpi-ok .gl-kpi-lbl,
+.gl-island.gl-dark .gl-kpi-ok .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-ok .gl-kpi-val {
+	color: #93c5fd;
+}
+.gl-island.gl-dark .gl-kpi-warn,
+:global([data-theme="dark"]) .gl-island .gl-kpi-warn {
+	background: rgba(249, 115, 22, 0.14);
+	border-color: rgba(251, 146, 60, 0.32);
+}
+.gl-island.gl-dark .gl-kpi-warn .gl-kpi-lbl,
+.gl-island.gl-dark .gl-kpi-warn .gl-kpi-val,
+:global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-lbl,
+:global([data-theme="dark"]) .gl-island .gl-kpi-warn .gl-kpi-val {
+	color: #fdba74;
+}
+.gl-island.gl-dark .gl-table-scroll::-webkit-scrollbar-thumb,
+:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb {
+	background: #334155;
+}
+.gl-island.gl-dark .gl-table-scroll::-webkit-scrollbar-thumb:hover,
+:global([data-theme="dark"]) .gl-island .gl-table-scroll::-webkit-scrollbar-thumb:hover {
+	background: #475569;
+}
+.gl-island.gl-dark .gl-banner-err,
+:global([data-theme="dark"]) .gl-island .gl-banner-err {
+	background: rgba(239, 68, 68, 0.14);
+	border-color: rgba(248, 113, 113, 0.35);
+	color: #fca5a5;
+}
+.gl-island.gl-dark .gl-empty-icon,
+:global([data-theme="dark"]) .gl-island .gl-empty-icon {
+	background: rgba(59, 130, 246, 0.16);
+	color: #60a5fa;
 }
 </style>
