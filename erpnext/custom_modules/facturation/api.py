@@ -931,7 +931,8 @@ def render_facture_achat_pdf(name: str = "", doc_json: str = "", template: str =
 	data = _facture_achat_to_canonical(doc_dict)
 	html_content = ""
 	pdf_bytes = b""
-	engine_label = "Built-in A4 · Chrome/Print Designer PDF"
+	pdf_error = ""
+	engine_label = "Built-in A4 · Print Designer HTML/PDF"
 	used_template = ""
 
 	if chosen and chosen.get("editor_mode") == "HTML/CSS":
@@ -957,19 +958,23 @@ def render_facture_achat_pdf(name: str = "", doc_json: str = "", template: str =
 				if paths and os.path.isfile(paths[0]):
 					with open(paths[0], "r", encoding="utf-8") as handle:
 						html_content = handle.read()
-					pdf_bytes = get_pdf(html_content, options={"page-size": "A4"})
 					used_template = chosen["name"]
 					engine_label = f"Payable Print Format: {tpl_doc.template_title or tpl_doc.name}"
 		except Exception:
 			html_content = ""
-			pdf_bytes = b""
 
 	if not html_content:
 		html_content = _default_facture_achat_html(data)
+
+	try:
 		pdf_bytes = get_pdf(html_content, options={"page-size": "A4"})
+	except Exception as exc:
+		pdf_bytes = b""
+		pdf_error = str(exc).splitlines()[0][:240]
 
 	return {
-		"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+		"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii") if pdf_bytes else "",
+		"pdf_error": pdf_error,
 		"html": html_content,
 		"filename": f"{(doc_dict.get('reference_number') or doc_dict.get('mvt') or 'facture-achat').replace('/', '_')}.pdf",
 		"engine": engine_label,
