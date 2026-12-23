@@ -1,0 +1,357 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-23 16:15:00.000000",
+ "default_view": "List",
+ "doctype": "DocType",
+ "document_type": "Document",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "mvt",
+  "journal",
+  "entreprise",
+  "exercice",
+  "lcn_number",
+  "reference_number",
+  "creation_place",
+  "posting_date",
+  "due_date",
+  "days_to_maturity",
+  "transfer_date",
+  "file_name",
+  "attachment",
+  "status",
+  "section_parties",
+  "supplier",
+  "drawer_name",
+  "order_of",
+  "drawee_name",
+  "protestable",
+  "rib",
+  "domiciliation",
+  "bank_account",
+  "aval",
+  "stamp_label",
+  "acceptation_present",
+  "signature_present",
+  "section_amount",
+  "amount",
+  "currency",
+  "linked_facture_achat",
+  "amount_in_words",
+  "section_audit",
+  "sent_by",
+  "description",
+  "entry_doctype",
+  "entry",
+  "ocr_status",
+  "ocr_confidence",
+  "entry_status",
+  "ocr_boxes_json",
+  "ocr_raw_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "mvt",
+   "fieldtype": "Data",
+   "label": "MVT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "journal",
+   "fieldtype": "Data",
+   "label": "Journal",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entreprise",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Entreprise",
+   "options": "Entreprise",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "exercice",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Exercice",
+   "options": "Exercice",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "lcn_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "N\u00b0 LCN (12 chiffres)"
+  },
+  {
+   "fieldname": "reference_number",
+   "fieldtype": "Data",
+   "label": "Reference Number"
+  },
+  {
+   "fieldname": "creation_place",
+   "fieldtype": "Data",
+   "label": "Lieu de cr\u00e9ation"
+  },
+  {
+   "default": "Today",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date de cr\u00e9ation",
+   "reqd": 1
+  },
+  {
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date d'\u00e9ch\u00e9ance"
+  },
+  {
+   "default": "0",
+   "fieldname": "days_to_maturity",
+   "fieldtype": "Int",
+   "label": "Jours jusqu'\u00e0 \u00e9ch\u00e9ance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transfer_date",
+   "fieldtype": "Date",
+   "label": "Date transfert",
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "label": "Nom fichier",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attachment",
+   "fieldtype": "Attach",
+   "label": "Attachment"
+  },
+  {
+   "default": "Pending",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Statut",
+   "options": "Pending\nProcessed\nRejected"
+  },
+  {
+   "fieldname": "section_parties",
+   "fieldtype": "Section Break",
+   "label": "Parties & Domiciliation"
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Fournisseur (Tireur)",
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "drawer_name",
+   "fieldtype": "Data",
+   "label": "Tireur / Fournisseur"
+  },
+  {
+   "fieldname": "order_of",
+   "fieldtype": "Data",
+   "label": "Payer \u00e0 l'ordre de"
+  },
+  {
+   "fieldname": "drawee_name",
+   "fieldtype": "Data",
+   "label": "Tir\u00e9 (Entreprise)"
+  },
+  {
+   "default": "Oui",
+   "fieldname": "protestable",
+   "fieldtype": "Select",
+   "label": "Protestable",
+   "options": "Oui\nNon"
+  },
+  {
+   "fieldname": "rib",
+   "fieldtype": "Data",
+   "label": "RIB / RIP du Tir\u00e9"
+  },
+  {
+   "fieldname": "domiciliation",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Domiciliation bancaire"
+  },
+  {
+   "fieldname": "bank_account",
+   "fieldtype": "Link",
+   "label": "Banque domicili\u00e9e",
+   "options": "Banque"
+  },
+  {
+   "fieldname": "aval",
+   "fieldtype": "Data",
+   "label": "Aval"
+  },
+  {
+   "fieldname": "stamp_label",
+   "fieldtype": "Data",
+   "label": "Tampon / Cachet"
+  },
+  {
+   "default": "0",
+   "fieldname": "acceptation_present",
+   "fieldtype": "Check",
+   "label": "Acceptation pr\u00e9sente"
+  },
+  {
+   "default": "0",
+   "fieldname": "signature_present",
+   "fieldtype": "Check",
+   "label": "Signature tir\u00e9 pr\u00e9sente"
+  },
+  {
+   "fieldname": "section_amount",
+   "fieldtype": "Section Break",
+   "label": "Montant & Rattachement Payable"
+  },
+  {
+   "default": "0",
+   "fieldname": "amount",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Montant (TND)",
+   "precision": "3"
+  },
+  {
+   "default": "TND",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Devise",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "linked_facture_achat",
+   "fieldtype": "Link",
+   "label": "Facture Achat li\u00e9e",
+   "options": "Facture Achat"
+  },
+  {
+   "fieldname": "amount_in_words",
+   "fieldtype": "Data",
+   "label": "Montant en lettres"
+  },
+  {
+   "fieldname": "section_audit",
+   "fieldtype": "Section Break",
+   "label": "Suivi & Audit"
+  },
+  {
+   "fieldname": "sent_by",
+   "fieldtype": "Link",
+   "label": "Envoy\u00e9 par",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "entry_doctype",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Entry Doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entry",
+   "fieldtype": "Dynamic Link",
+   "label": "Entry",
+   "options": "entry_doctype",
+   "read_only": 1
+  },
+  {
+   "default": "Non traite",
+   "fieldname": "ocr_status",
+   "fieldtype": "Select",
+   "label": "S. OCR",
+   "options": "Non traite\nEn cours\nTermine\nEchec",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "ocr_confidence",
+   "fieldtype": "Percent",
+   "label": "Confiance OCR",
+   "read_only": 1
+  },
+  {
+   "default": "Non saisie",
+   "fieldname": "entry_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Entry Status",
+   "options": "Non saisie\nBrouillon\nComptabilisee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ocr_boxes_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Bounding Boxes JSON"
+  },
+  {
+   "fieldname": "ocr_raw_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Raw JSON"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-23 16:15:00.000000",
+ "modified_by": "Administrator",
+ "module": "Facturation",
+ "name": "Lettre de Change",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "due_date",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "mvt",
+ "track_changes": 1
+}
