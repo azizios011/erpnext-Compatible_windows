@@ -23,6 +23,7 @@ ALLOWED_FACTURATION_DOCTYPES = {
 	"Facture Vente",
 	"RS Vente",
 	"Releve Vente",
+	"Releve Bancaire",
 }
 
 
