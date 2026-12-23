@@ -31,6 +31,7 @@ def attachment_file_name(url: str) -> str:
 JOURNAL_BY_DOCTYPE = {
 	"Facture Achat": "AC",
 	"Releve Achat": "AC",
+	"Lettre de Change": "AC",
 	"Facture Vente": "VT",
 	"Releve Vente": "VT",
 	"RS Achat": "RS",
@@ -48,6 +49,7 @@ ENTRY_DOCTYPE_BY_DOCTYPE = {
 	"Facture Achat": "Payable Transaction",
 	"RS Achat": "Payable Transaction",
 	"Releve Achat": "Payable Transaction",
+	"Lettre de Change": "Payable Transaction",
 	"Facture Vente": "Receivable Transaction",
 	"RS Vente": "Receivable Transaction",
 	"Releve Vente": "Receivable Transaction",

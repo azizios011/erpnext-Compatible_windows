@@ -32,7 +32,7 @@ def get_upload_targets() -> dict:
 	"""Type document options: the Facturation doctypes the user may create,
 	grouped Payable / Receivable / Treasury / Declaration."""
 	groups = {
-		"Payable": ("Facture Achat", "RS Achat", "Releve Achat"),
+		"Payable": ("Facture Achat", "RS Achat", "Releve Achat", "Lettre de Change"),
 		"Receivable": ("Facture Vente", "RS Vente", "Releve Vente"),
 		"Treasury": ("Releve Bancaire", "Remise de Cheque", "Versement Espece"),
 		"Declaration": ("Mensuelle",),

@@ -418,6 +418,7 @@ permission_query_conditions.update(
 			"Facture Achat",
 			"Releve Achat",
 			"RS Achat",
+			"Lettre de Change",
 			"Facture Vente",
 			"RS Vente",
 			"Releve Vente",
