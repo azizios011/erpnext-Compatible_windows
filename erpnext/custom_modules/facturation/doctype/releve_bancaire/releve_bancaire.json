@@ -1,62 +1,389 @@
 {
- "actions": [],
- "autoname": "",
- "naming_rule": "By script",
- "creation": "2026-08-14 00:00:00.000000",
- "default_view": "List",
- "doctype": "DocType",
- "document_type": "Document",
- "editable_grid": 1,
- "engine": "InnoDB",
- "field_order": [
-  "mvt",
-  "journal",
-  "entreprise",
-  "exercice",
-  "bank_account",
-  "posting_date",
-  "period_from",
-  "period_to",
-  "reference_number",
-  "attachment",
-  "description",
-  "status",
-  "entry_doctype",
-  "entry",
-  "ocr_status",
-  "entry_status"
- ],
- "fields": [
-  {"fieldname": "mvt", "fieldtype": "Data", "read_only": 1, "label": "MVT"},
-  {"fieldname": "journal", "fieldtype": "Data", "read_only": 1, "label": "Journal"},
-  {"fieldname": "entreprise", "fieldtype": "Link", "options": "Entreprise", "read_only": 1, "hidden": 1, "search_index": 1, "label": "Entreprise"},
-  {"fieldname": "exercice", "fieldtype": "Link", "options": "Exercice", "read_only": 1, "hidden": 1, "search_index": 1, "label": "Exercice"},
-  {"fieldname": "bank_account", "fieldtype": "Link", "options": "Banque", "reqd": 1, "in_list_view": 1, "label": "Banque"},
-  {"fieldname": "posting_date", "fieldtype": "Date", "reqd": 1, "in_list_view": 1, "default": "Today", "label": "Date piece"},
-  {"fieldname": "period_from", "fieldtype": "Date", "in_list_view": 1, "label": "Period From"},
-  {"fieldname": "period_to", "fieldtype": "Date", "in_list_view": 1, "label": "Period To"},
-  {"fieldname": "reference_number", "fieldtype": "Data", "label": "Reference Number"},
-  {"fieldname": "attachment", "fieldtype": "Attach", "label": "Attachment"},
-  {"fieldname": "description", "fieldtype": "Small Text", "in_list_view": 1, "label": "Description"},
-  {"fieldname": "status", "fieldtype": "Select", "options": "Pending\nProcessed\nRejected", "default": "Pending", "in_list_view": 1, "label": "Status"},
-  {"fieldname": "entry_doctype", "fieldtype": "Data", "read_only": 1, "hidden": 1, "label": "Entry Doctype"},
-  {"fieldname": "entry", "fieldtype": "Dynamic Link", "options": "entry_doctype", "read_only": 1, "label": "Entry"},
-  {"fieldname": "ocr_status", "fieldtype": "Select", "options": "Non traite\nEn cours\nTermine\nEchec", "default": "Non traite", "read_only": 1, "label": "S. OCR"},
-  {"fieldname": "entry_status", "fieldtype": "Select", "options": "Non saisie\nBrouillon\nComptabilisee", "default": "Non saisie", "read_only": 1, "in_list_view": 1, "label": "Entry Status"}
- ],
- "links": [],
- "modified": "2026-11-08 23:45:00.000000",
- "modified_by": "Administrator",
- "module": "Facturation",
- "name": "Releve Bancaire",
- "owner": "Administrator",
- "permissions": [
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts User", "share": 1, "write": 1},
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts Manager", "share": 1, "write": 1}
- ],
- "sort_field": "posting_date",
- "sort_order": "DESC",
- "states": [],
- "title_field": "mvt",
- "track_changes": 1
+"actions": [],
+"autoname": "",
+"creation": "2026-08-14 00:00:00.000000",
+"default_view": "List",
+"doctype": "DocType",
+"document_type": "Document",
+"editable_grid": 1,
+"engine": "InnoDB",
+"field_order": [
+"mvt",
+"journal",
+"entreprise",
+"exercice",
+"bank_account",
+"posting_date",
+"transfer_date",
+"period_from",
+"period_to",
+"period_label",
+"page_count",
+"reference_number",
+"file_name",
+"attachment",
+"status",
+"section_bank_meta",
+"bank_name",
+"branch",
+"account_holder",
+"company_address",
+"account_number",
+"currency",
+"rib",
+"iban",
+"swift_bic",
+"section_totals",
+"opening_balance",
+"total_debit",
+"total_credit",
+"closing_balance",
+"balance_diff",
+"control_status",
+"row_count",
+"section_lines",
+"lines",
+"section_audit",
+"sent_by",
+"description",
+"entry_doctype",
+"entry",
+"ocr_status",
+"ocr_confidence",
+"entry_status",
+"ocr_boxes_json",
+"ocr_raw_json"
+],
+"fields": [
+{
+"fieldname": "mvt",
+"fieldtype": "Data",
+"label": "MVT",
+"read_only": 1
+},
+{
+"fieldname": "journal",
+"fieldtype": "Data",
+"label": "Journal",
+"read_only": 1
+},
+{
+"fieldname": "entreprise",
+"fieldtype": "Link",
+"hidden": 1,
+"label": "Entreprise",
+"options": "Entreprise",
+"read_only": 1,
+"search_index": 1
+},
+{
+"fieldname": "exercice",
+"fieldtype": "Link",
+"hidden": 1,
+"label": "Exercice",
+"options": "Exercice",
+"read_only": 1,
+"search_index": 1
+},
+{
+"fieldname": "bank_account",
+"fieldtype": "Link",
+"in_list_view": 1,
+"label": "Banque",
+"options": "Banque",
+"reqd": 1
+},
+{
+"default": "Today",
+"fieldname": "posting_date",
+"fieldtype": "Date",
+"in_list_view": 1,
+"label": "Date piece",
+"reqd": 1
+},
+{
+"fieldname": "transfer_date",
+"fieldtype": "Date",
+"label": "Date transfert",
+"read_only": 1
+},
+{
+"fieldname": "period_from",
+"fieldtype": "Date",
+"in_list_view": 1,
+"label": "Period From"
+},
+{
+"fieldname": "period_to",
+"fieldtype": "Date",
+"in_list_view": 1,
+"label": "Period To"
+},
+{
+"fieldname": "period_label",
+"fieldtype": "Data",
+"in_list_view": 1,
+"label": "Période"
+},
+{
+"default": "0",
+"fieldname": "page_count",
+"fieldtype": "Int",
+"label": "Pages PDF"
+},
+{
+"fieldname": "reference_number",
+"fieldtype": "Data",
+"label": "Reference Number"
+},
+{
+"fieldname": "file_name",
+"fieldtype": "Data",
+"in_list_view": 1,
+"label": "Nom fichier",
+"read_only": 1
+},
+{
+"fieldname": "attachment",
+"fieldtype": "Attach",
+"label": "Attachment"
+},
+{
+"default": "Pending",
+"fieldname": "status",
+"fieldtype": "Select",
+"in_list_view": 1,
+"label": "Status",
+"options": "Pending\nProcessed\nRejected"
+},
+{
+"fieldname": "section_bank_meta",
+"fieldtype": "Section Break",
+"label": "Coordonnées du relevé"
+},
+{
+"fieldname": "bank_name",
+"fieldtype": "Data",
+"label": "Nom de la banque"
+},
+{
+"fieldname": "branch",
+"fieldtype": "Data",
+"label": "Agence"
+},
+{
+"fieldname": "account_holder",
+"fieldtype": "Data",
+"label": "Titulaire du compte"
+},
+{
+"fieldname": "company_address",
+"fieldtype": "Data",
+"label": "Adresse titulaire"
+},
+{
+"fieldname": "account_number",
+"fieldtype": "Data",
+"label": "N° de compte"
+},
+{
+"default": "TND",
+"fieldname": "currency",
+"fieldtype": "Link",
+"label": "Devise",
+"options": "Currency"
+},
+{
+"fieldname": "rib",
+"fieldtype": "Data",
+"label": "RIB"
+},
+{
+"fieldname": "iban",
+"fieldtype": "Data",
+"label": "IBAN"
+},
+{
+"fieldname": "swift_bic",
+"fieldtype": "Data",
+"label": "SWIFT / BIC"
+},
+{
+"fieldname": "section_totals",
+"fieldtype": "Section Break",
+"label": "Contrôle de solde (TND)"
+},
+{
+"default": "0",
+"fieldname": "opening_balance",
+"fieldtype": "Float",
+"in_list_view": 1,
+"label": "Solde ouverture",
+"precision": "3"
+},
+{
+"default": "0",
+"fieldname": "total_debit",
+"fieldtype": "Float",
+"in_list_view": 1,
+"label": "Totaux Débit",
+"precision": "3"
+},
+{
+"default": "0",
+"fieldname": "total_credit",
+"fieldtype": "Float",
+"in_list_view": 1,
+"label": "Totaux Crédit",
+"precision": "3"
+},
+{
+"default": "0",
+"fieldname": "closing_balance",
+"fieldtype": "Float",
+"in_list_view": 1,
+"label": "Solde clôture",
+"precision": "3"
+},
+{
+"default": "0",
+"fieldname": "balance_diff",
+"fieldtype": "Float",
+"label": "Écart de contrôle",
+"precision": "3",
+"read_only": 1
+},
+{
+"default": "Non vérifié",
+"fieldname": "control_status",
+"fieldtype": "Select",
+"label": "Statut contrôle",
+"options": "Non vérifié\nVérifié\nÉcart",
+"read_only": 1
+},
+{
+"default": "0",
+"fieldname": "row_count",
+"fieldtype": "Int",
+"label": "Nombre de lignes",
+"read_only": 1
+},
+{
+"fieldname": "section_lines",
+"fieldtype": "Section Break",
+"label": "Lignes extraites"
+},
+{
+"fieldname": "lines",
+"fieldtype": "Table",
+"label": "Lignes Relevé Bancaire",
+"options": "Releve Bancaire Line"
+},
+{
+"fieldname": "section_audit",
+"fieldtype": "Section Break",
+"label": "Suivi & Audit"
+},
+{
+"fieldname": "sent_by",
+"fieldtype": "Link",
+"label": "Envoyé par",
+"options": "User",
+"read_only": 1
+},
+{
+"fieldname": "description",
+"fieldtype": "Small Text",
+"in_list_view": 1,
+"label": "Description"
+},
+{
+"fieldname": "entry_doctype",
+"fieldtype": "Data",
+"hidden": 1,
+"label": "Entry Doctype",
+"read_only": 1
+},
+{
+"fieldname": "entry",
+"fieldtype": "Dynamic Link",
+"label": "Entry",
+"options": "entry_doctype",
+"read_only": 1
+},
+{
+"default": "Non traite",
+"fieldname": "ocr_status",
+"fieldtype": "Select",
+"label": "S. OCR",
+"options": "Non traite\nEn cours\nTermine\nEchec",
+"read_only": 1
+},
+{
+"default": "0",
+"fieldname": "ocr_confidence",
+"fieldtype": "Percent",
+"label": "Confiance OCR",
+"read_only": 1
+},
+{
+"default": "Non saisie",
+"fieldname": "entry_status",
+"fieldtype": "Select",
+"in_list_view": 1,
+"label": "Entry Status",
+"options": "Non saisie\nBrouillon\nComptabilisee",
+"read_only": 1
+},
+{
+"fieldname": "ocr_boxes_json",
+"fieldtype": "Long Text",
+"hidden": 1,
+"label": "OCR Bounding Boxes JSON"
+},
+{
+"fieldname": "ocr_raw_json",
+"fieldtype": "Long Text",
+"hidden": 1,
+"label": "OCR Raw JSON"
+}
+],
+"links": [],
+"modified": "2026-12-23 15:45:00.000000",
+"modified_by": "Administrator",
+"module": "Facturation",
+"name": "Releve Bancaire",
+"naming_rule": "By script",
+"owner": "Administrator",
+"permissions": [
+{
+"create": 1,
+"delete": 1,
+"email": 1,
+"export": 1,
+"print": 1,
+"read": 1,
+"report": 1,
+"role": "Accounts User",
+"share": 1,
+"write": 1
+},
+{
+"create": 1,
+"delete": 1,
+"email": 1,
+"export": 1,
+"print": 1,
+"read": 1,
+"report": 1,
+"role": "Accounts Manager",
+"share": 1,
+"write": 1
+}
+],
+"sort_field": "posting_date",
+"sort_order": "DESC",
+"states": [],
+"title_field": "mvt",
+"track_changes": 1
 }
