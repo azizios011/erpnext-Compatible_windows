@@ -1,7 +1,6 @@
 {
  "actions": [],
  "autoname": "",
- "naming_rule": "By script",
  "creation": "2026-08-13 00:00:00.000000",
  "default_view": "List",
  "doctype": "DocType",
@@ -17,88 +16,126 @@
   "posting_date",
   "transfer_date",
   "reference_number",
+  "tej_uuid",
+  "fiscal_year",
+  "payment_date",
   "related_invoice",
   "attachment",
   "status",
+  "section_payer",
   "customer",
+  "payer_name",
+  "payer_id_type",
+  "payer_tax_id",
+  "payer_address",
+  "payer_activity",
+  "section_beneficiary",
+  "beneficiary_name",
+  "beneficiary_id_type",
+  "beneficiary_tax_id",
+  "beneficiary_address",
+  "beneficiary_activity",
+  "section_lines",
+  "lines",
+  "section_totals",
+  "total_ht",
+  "total_tva",
+  "total_ttc",
+  "total_tva_rs",
+  "total_retenue",
+  "total_servi",
+  "section_audit",
+  "qr_present",
+  "qr_payload",
   "sent_by",
   "description",
   "entry_doctype",
   "entry",
   "ocr_status",
-  "entry_status"
+  "ocr_confidence",
+  "entry_status",
+  "ocr_boxes_json",
+  "ocr_raw_json"
  ],
  "fields": [
   {
    "fieldname": "mvt",
    "fieldtype": "Data",
-   "read_only": 1,
-   "label": "N\u00b0 Pi\u00e8ce comptable"
+   "label": "N\u00b0 Pi\u00e8ce comptable",
+   "read_only": 1
   },
   {
    "fieldname": "journal",
    "fieldtype": "Data",
-   "read_only": 1,
-   "label": "Journal"
+   "label": "Journal",
+   "read_only": 1
   },
   {
    "fieldname": "entreprise",
    "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Entreprise",
    "options": "Entreprise",
    "read_only": 1,
-   "hidden": 1,
-   "search_index": 1,
-   "label": "Entreprise"
+   "search_index": 1
   },
   {
    "fieldname": "exercice",
    "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Exercice",
    "options": "Exercice",
    "read_only": 1,
-   "hidden": 1,
-   "search_index": 1,
-   "label": "Exercice"
+   "search_index": 1
   },
   {
    "fieldname": "file_name",
    "fieldtype": "Data",
-   "read_only": 1,
    "in_list_view": 1,
-   "label": "Nom fichier"
+   "label": "Nom fichier",
+   "read_only": 1
   },
   {
-   "fieldname": "customer",
-   "fieldtype": "Link",
-   "options": "Customer",
-   "reqd": 1,
-   "label": "Client",
-   "in_list_view": 1
-  },
-  {
+   "default": "Today",
    "fieldname": "posting_date",
    "fieldtype": "Date",
-   "reqd": 1,
    "in_list_view": 1,
-   "default": "Today",
-   "label": "Date pi\u00e8ce"
+   "label": "Date pi\u00e8ce",
+   "reqd": 1
   },
   {
    "fieldname": "transfer_date",
    "fieldtype": "Date",
-   "read_only": 1,
    "in_list_view": 1,
-   "label": "Date transfert"
+   "label": "Date transfert",
+   "read_only": 1
   },
   {
    "fieldname": "reference_number",
    "fieldtype": "Data",
-   "label": "Reference Number"
+   "label": "N\u00b0 chez le d\u00e9clarant"
+  },
+  {
+   "fieldname": "tej_uuid",
+   "fieldtype": "Data",
+   "label": "R\u00e9f\u00e9rence Plateforme TEJ (UUID)",
+   "search_index": 1
+  },
+  {
+   "fieldname": "fiscal_year",
+   "fieldtype": "Data",
+   "label": "Exercice de facturation"
+  },
+  {
+   "fieldname": "payment_date",
+   "fieldtype": "Date",
+   "label": "Date de paiement"
   },
   {
    "fieldname": "related_invoice",
    "fieldtype": "Link",
-   "options": "Facture Vente",
-   "label": "Related Invoice"
+   "label": "Facture Vente li\u00e9e",
+   "options": "Facture Vente"
   },
   {
    "fieldname": "attachment",
@@ -106,20 +143,167 @@
    "label": "Attachment"
   },
   {
+   "default": "Pending",
    "fieldname": "status",
    "fieldtype": "Select",
-   "options": "Pending\nProcessed\nRejected",
-   "default": "Pending",
    "in_list_view": 1,
-   "label": "Statut"
+   "label": "Statut",
+   "options": "Pending\nProcessed\nRejected"
+  },
+  {
+   "fieldname": "section_payer",
+   "fieldtype": "Section Break",
+   "label": "Payeur (Client / Tiers)"
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Client",
+   "options": "Customer",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payer_name",
+   "fieldtype": "Data",
+   "label": "Nom / Raison sociale (Payeur)"
+  },
+  {
+   "default": "Matricule fiscal",
+   "fieldname": "payer_id_type",
+   "fieldtype": "Data",
+   "label": "Type identifiant (Payeur)"
+  },
+  {
+   "fieldname": "payer_tax_id",
+   "fieldtype": "Data",
+   "label": "Identifiant MF (Payeur)"
+  },
+  {
+   "fieldname": "payer_address",
+   "fieldtype": "Small Text",
+   "label": "Adresse (Payeur)"
+  },
+  {
+   "fieldname": "payer_activity",
+   "fieldtype": "Data",
+   "label": "Activit\u00e9 / Profession (Payeur)"
+  },
+  {
+   "fieldname": "section_beneficiary",
+   "fieldtype": "Section Break",
+   "label": "B\u00e9n\u00e9ficiaire (Notre Soci\u00e9t\u00e9)"
+  },
+  {
+   "fieldname": "beneficiary_name",
+   "fieldtype": "Data",
+   "label": "Nom / Raison sociale (B\u00e9n\u00e9ficiaire)"
+  },
+  {
+   "default": "Matricule fiscal",
+   "fieldname": "beneficiary_id_type",
+   "fieldtype": "Data",
+   "label": "Type identifiant (B\u00e9n\u00e9ficiaire)"
+  },
+  {
+   "fieldname": "beneficiary_tax_id",
+   "fieldtype": "Data",
+   "label": "Identifiant MF (B\u00e9n\u00e9ficiaire)"
+  },
+  {
+   "fieldname": "beneficiary_address",
+   "fieldtype": "Small Text",
+   "label": "Adresse (B\u00e9n\u00e9ficiaire)"
+  },
+  {
+   "fieldname": "beneficiary_activity",
+   "fieldtype": "Data",
+   "label": "Activit\u00e9 / Profession (B\u00e9n\u00e9ficiaire)"
+  },
+  {
+   "fieldname": "section_lines",
+   "fieldtype": "Section Break",
+   "label": "D\u00e9tail de la Retenue \u00e0 la Source"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lignes Retenue",
+   "options": "RS Achat Line"
+  },
+  {
+   "fieldname": "section_totals",
+   "fieldtype": "Section Break",
+   "label": "Totaux Retenue (TND)"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_ht",
+   "fieldtype": "Float",
+   "label": "Total HT",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_tva",
+   "fieldtype": "Float",
+   "label": "Total TVA due",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_ttc",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Total TTC (Base RS)",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_tva_rs",
+   "fieldtype": "Float",
+   "label": "Total TVA RS",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_retenue",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Montant Retenue",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_servi",
+   "fieldtype": "Float",
+   "label": "Montant Servi (Net)",
+   "precision": "3"
+  },
+  {
+   "fieldname": "section_audit",
+   "fieldtype": "Section Break",
+   "label": "QR & Suivi"
+  },
+  {
+   "default": "Present (Bottom-Left)",
+   "fieldname": "qr_present",
+   "fieldtype": "Select",
+   "label": "QR Authentification TEJ",
+   "options": "\nPresent (Bottom-Left)\nMissing"
+  },
+  {
+   "fieldname": "qr_payload",
+   "fieldtype": "Small Text",
+   "label": "QR Payload"
   },
   {
    "fieldname": "sent_by",
    "fieldtype": "Link",
-   "options": "User",
-   "read_only": 1,
    "in_list_view": 1,
-   "label": "Envoy\u00e9 par"
+   "label": "Envoy\u00e9 par",
+   "options": "User",
+   "read_only": 1
   },
   {
    "fieldname": "description",
@@ -130,41 +314,61 @@
   {
    "fieldname": "entry_doctype",
    "fieldtype": "Data",
-   "read_only": 1,
    "hidden": 1,
-   "label": "Entry Doctype"
+   "label": "Entry Doctype",
+   "read_only": 1
   },
   {
    "fieldname": "entry",
    "fieldtype": "Dynamic Link",
+   "label": "Entry",
    "options": "entry_doctype",
-   "read_only": 1,
-   "label": "Entry"
+   "read_only": 1
   },
   {
+   "default": "Non traite",
    "fieldname": "ocr_status",
    "fieldtype": "Select",
-   "options": "Non traite\nEn cours\nTermine\nEchec",
-   "default": "Non traite",
-   "read_only": 1,
    "in_list_view": 1,
-   "label": "S. OCR"
+   "label": "S. OCR",
+   "options": "Non traite\nEn cours\nTermine\nEchec",
+   "read_only": 1
   },
   {
+   "default": "0",
+   "fieldname": "ocr_confidence",
+   "fieldtype": "Percent",
+   "label": "Confiance OCR",
+   "read_only": 1
+  },
+  {
+   "default": "Non saisie",
    "fieldname": "entry_status",
    "fieldtype": "Select",
-   "options": "Non saisie\nBrouillon\nComptabilisee",
-   "default": "Non saisie",
-   "read_only": 1,
    "in_list_view": 1,
-   "label": "S. \u00c9crit."
+   "label": "S. \u00c9crit.",
+   "options": "Non saisie\nBrouillon\nComptabilisee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ocr_boxes_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Bounding Boxes JSON"
+  },
+  {
+   "fieldname": "ocr_raw_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Raw JSON"
   }
  ],
  "links": [],
- "modified": "2026-11-12 17:35:17.327",
+ "modified": "2026-12-23 14:45:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "RS Vente",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
   {
