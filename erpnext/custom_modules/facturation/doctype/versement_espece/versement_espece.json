@@ -1,7 +1,6 @@
 {
  "actions": [],
  "autoname": "",
- "naming_rule": "By script",
  "creation": "2026-11-07 00:00:00.000000",
  "default_view": "List",
  "doctype": "DocType",
@@ -15,40 +14,364 @@
   "exercice",
   "bank_account",
   "posting_date",
+  "transfer_date",
+  "operation_time",
   "reference_number",
+  "file_name",
   "attachment",
-  "description",
   "status",
+  "section_bank_meta",
+  "bank_name",
+  "branch",
+  "caisse",
+  "account_number",
+  "currency",
+  "stamp_label",
+  "signature_present",
+  "section_depositor",
+  "account_holder",
+  "depositor_name",
+  "id_document",
+  "origin_of_funds",
+  "relation_nature",
+  "section_amounts",
+  "gross_amount",
+  "commission_amount",
+  "tva_amount",
+  "net_amount",
+  "diff_amount",
+  "control_status",
+  "amount_in_words",
+  "use_transit_account",
+  "section_audit",
+  "sent_by",
+  "description",
   "entry_doctype",
   "entry",
   "ocr_status",
-  "entry_status"
+  "ocr_confidence",
+  "entry_status",
+  "ocr_boxes_json",
+  "ocr_raw_json"
  ],
  "fields": [
-  {"fieldname": "mvt", "fieldtype": "Data", "read_only": 1, "label": "MVT"},
-  {"fieldname": "journal", "fieldtype": "Data", "read_only": 1, "label": "Journal"},
-  {"fieldname": "entreprise", "fieldtype": "Link", "options": "Entreprise", "read_only": 1, "hidden": 1, "search_index": 1, "label": "Entreprise"},
-  {"fieldname": "exercice", "fieldtype": "Link", "options": "Exercice", "read_only": 1, "hidden": 1, "search_index": 1, "label": "Exercice"},
-  {"fieldname": "bank_account", "fieldtype": "Link", "options": "Banque", "reqd": 1, "in_list_view": 1, "label": "Banque"},
-  {"fieldname": "posting_date", "fieldtype": "Date", "reqd": 1, "in_list_view": 1, "default": "Today", "label": "Date piece"},
-  {"fieldname": "reference_number", "fieldtype": "Data", "label": "Reference Number"},
-  {"fieldname": "attachment", "fieldtype": "Attach", "label": "Attachment"},
-  {"fieldname": "description", "fieldtype": "Small Text", "in_list_view": 1, "label": "Description"},
-  {"fieldname": "status", "fieldtype": "Select", "options": "Pending\nProcessed\nRejected", "default": "Pending", "in_list_view": 1, "label": "Status"},
-  {"fieldname": "entry_doctype", "fieldtype": "Data", "read_only": 1, "hidden": 1, "label": "Entry Doctype"},
-  {"fieldname": "entry", "fieldtype": "Dynamic Link", "options": "entry_doctype", "read_only": 1, "label": "Entry"},
-  {"fieldname": "ocr_status", "fieldtype": "Select", "options": "Non traite\nEn cours\nTermine\nEchec", "default": "Non traite", "read_only": 1, "label": "S. OCR"},
-  {"fieldname": "entry_status", "fieldtype": "Select", "options": "Non saisie\nBrouillon\nComptabilisee", "default": "Non saisie", "read_only": 1, "in_list_view": 1, "label": "Entry Status"}
+  {
+   "fieldname": "mvt",
+   "fieldtype": "Data",
+   "label": "MVT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "journal",
+   "fieldtype": "Data",
+   "label": "Journal",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entreprise",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Entreprise",
+   "options": "Entreprise",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "exercice",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Exercice",
+   "options": "Exercice",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "bank_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Banque",
+   "options": "Banque",
+   "reqd": 1
+  },
+  {
+   "default": "Today",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date piece",
+   "reqd": 1
+  },
+  {
+   "fieldname": "transfer_date",
+   "fieldtype": "Date",
+   "label": "Date transfert",
+   "read_only": 1
+  },
+  {
+   "fieldname": "operation_time",
+   "fieldtype": "Data",
+   "label": "Heure op\u00e9ration"
+  },
+  {
+   "fieldname": "reference_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "R\u00e9f. Transaction (TT)"
+  },
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "label": "Nom fichier",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attachment",
+   "fieldtype": "Attach",
+   "label": "Attachment"
+  },
+  {
+   "default": "Pending",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Pending\nProcessed\nRejected"
+  },
+  {
+   "fieldname": "section_bank_meta",
+   "fieldtype": "Section Break",
+   "label": "Op\u00e9ration & Agence bancaire"
+  },
+  {
+   "fieldname": "bank_name",
+   "fieldtype": "Data",
+   "label": "Banque"
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Data",
+   "label": "Agence"
+  },
+  {
+   "fieldname": "caisse",
+   "fieldtype": "Data",
+   "label": "N\u00b0 Caisse"
+  },
+  {
+   "fieldname": "account_number",
+   "fieldtype": "Data",
+   "label": "N\u00b0 Compte cr\u00e9dit\u00e9"
+  },
+  {
+   "default": "TND",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Devise",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "stamp_label",
+   "fieldtype": "Data",
+   "label": "Cachet banque / Visa"
+  },
+  {
+   "default": "0",
+   "fieldname": "signature_present",
+   "fieldtype": "Check",
+   "label": "Signature versante"
+  },
+  {
+   "fieldname": "section_depositor",
+   "fieldtype": "Section Break",
+   "label": "Titulaire, Partie versante & Origine des fonds"
+  },
+  {
+   "fieldname": "account_holder",
+   "fieldtype": "Data",
+   "label": "Titulaire du compte"
+  },
+  {
+   "fieldname": "depositor_name",
+   "fieldtype": "Data",
+   "label": "Vers\u00e9 par"
+  },
+  {
+   "fieldname": "id_document",
+   "fieldtype": "Data",
+   "label": "N\u00b0 pi\u00e8ce d'identit\u00e9 / MF"
+  },
+  {
+   "fieldname": "origin_of_funds",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Origine des fonds (LBA/FT)"
+  },
+  {
+   "fieldname": "relation_nature",
+   "fieldtype": "Data",
+   "label": "Nature de la relation"
+  },
+  {
+   "fieldname": "section_amounts",
+   "fieldtype": "Section Break",
+   "label": "Montants & Contr\u00f4le (TND)"
+  },
+  {
+   "default": "0",
+   "fieldname": "gross_amount",
+   "fieldtype": "Float",
+   "label": "Montant brut (TND)",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "commission_amount",
+   "fieldtype": "Float",
+   "label": "Commission (TND)",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "tva_amount",
+   "fieldtype": "Float",
+   "label": "TVA (TND)",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "net_amount",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Montant Net (TND)",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "diff_amount",
+   "fieldtype": "Float",
+   "label": "\u00c9cart de contr\u00f4le",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "default": "Non v\u00e9rifi\u00e9",
+   "fieldname": "control_status",
+   "fieldtype": "Select",
+   "label": "Statut contr\u00f4le",
+   "options": "Non v\u00e9rifi\u00e9\nV\u00e9rifi\u00e9\n\u00c9cart",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_in_words",
+   "fieldtype": "Data",
+   "label": "Montant en lettres"
+  },
+  {
+   "default": "0",
+   "fieldname": "use_transit_account",
+   "fieldtype": "Check",
+   "label": "Utiliser compte transit 580000"
+  },
+  {
+   "fieldname": "section_audit",
+   "fieldtype": "Section Break",
+   "label": "Suivi & Audit"
+  },
+  {
+   "fieldname": "sent_by",
+   "fieldtype": "Link",
+   "label": "Envoy\u00e9 par",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "entry_doctype",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Entry Doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "entry",
+   "fieldtype": "Dynamic Link",
+   "label": "Entry",
+   "options": "entry_doctype",
+   "read_only": 1
+  },
+  {
+   "default": "Non traite",
+   "fieldname": "ocr_status",
+   "fieldtype": "Select",
+   "label": "S. OCR",
+   "options": "Non traite\nEn cours\nTermine\nEchec",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "ocr_confidence",
+   "fieldtype": "Percent",
+   "label": "Confiance OCR",
+   "read_only": 1
+  },
+  {
+   "default": "Non saisie",
+   "fieldname": "entry_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Entry Status",
+   "options": "Non saisie\nBrouillon\nComptabilisee",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ocr_boxes_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Bounding Boxes JSON"
+  },
+  {
+   "fieldname": "ocr_raw_json",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "OCR Raw JSON"
+  }
  ],
  "links": [],
- "modified": "2026-11-08 23:45:00.000000",
+ "modified": "2026-12-23 16:05:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Versement Espece",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts User", "share": 1, "write": 1},
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts Manager", "share": 1, "write": 1}
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
  ],
  "sort_field": "posting_date",
  "sort_order": "DESC",

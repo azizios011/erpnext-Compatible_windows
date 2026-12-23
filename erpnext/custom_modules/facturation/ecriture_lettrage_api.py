@@ -25,6 +25,7 @@ ALLOWED_FACTURATION_DOCTYPES = {
 	"Releve Vente",
 	"Releve Bancaire",
 	"Remise de Cheque",
+	"Versement Espece",
 }
 
 
