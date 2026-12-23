@@ -48,8 +48,8 @@
    "is_default_module": 0,
    "keep_closed": 0,
    "label": "Treasury Transaction",
-   "link_to": "Treasury Transaction",
-   "link_type": "DocType",
+   "link_to": "treasury",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"
@@ -71,7 +71,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-11-15 00:00:00.000000",
+ "modified": "2026-12-23 16:40:00.000000",
  "modified_by": "Administrator",
  "module": "Entries",
  "name": "Entries",

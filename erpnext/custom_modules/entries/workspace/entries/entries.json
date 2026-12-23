@@ -136,9 +136,20 @@
   },
   {
    "hidden": 0,
+   "icon": "plus",
+   "is_query_report": 0,
+   "label": "Saisie Trésorerie (Treasury)",
+   "link_count": 0,
+   "link_to": "treasury",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
    "icon": "landmark",
    "is_query_report": 0,
-   "label": "Trésorerie (Banque / Caisse)",
+   "label": "Écritures Trésorerie",
    "link_count": 0,
    "link_to": "Treasury Transaction",
    "link_type": "DocType",
@@ -190,7 +201,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-18 16:30:00.000000",
+ "modified": "2026-12-23 16:40:00.000000",
  "modified_by": "Administrator",
  "module": "Entries",
  "name": "Entries",
@@ -216,10 +227,9 @@
   },
   {
    "color": "Cyan",
-   "doc_view": "List",
    "label": "Trésorerie",
-   "link_to": "Treasury Transaction",
-   "type": "DocType"
+   "link_to": "treasury",
+   "type": "Page"
   },
   {
    "color": "Purple",
@@ -276,8 +286,8 @@
    "indent": 0,
    "keep_closed": 0,
    "label": "Treasury Transaction",
-   "link_to": "Treasury Transaction",
-   "link_type": "DocType",
+   "link_to": "treasury",
+   "link_type": "Page",
    "type": "Link"
   },
   {

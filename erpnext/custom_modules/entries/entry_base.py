@@ -40,12 +40,13 @@ PARTY_RULE_BY_DOCTYPE = {
 	"Receivable Transaction": {"prefix": "411", "side": "Debit", "label": "Client"},
 }
 
-# The island pages (Frappe UI) serving Payable / Receivable: the entries
-# resolver and the Ledger Data report build their routes from these. Treasury
-# / Declaration stay on the classic forms.
+# The island pages (Frappe UI) serving Payable / Receivable / Treasury: the
+# entries resolver and the Ledger Data report build their routes from these.
+# Declaration stays on the classic form.
 PAGE_BY_ENTRY_DOCTYPE = {
 	"Payable Transaction": "payable",
 	"Receivable Transaction": "receivable",
+	"Treasury Transaction": "treasury",
 }
 
 
