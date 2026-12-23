@@ -386,7 +386,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.rappro-page { display: flex; flex-direction: column; gap: 10px; color: var(--text-color); }
+.rappro-page { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; padding: 12px 16px; color: var(--text-color); }
 .rappro-error { background: var(--danger-bg, var(--bg-color)); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 10px; }
 .rappro-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; }
 .rappro-filter { display: flex; flex-direction: column; gap: 3px; min-width: 140px; }

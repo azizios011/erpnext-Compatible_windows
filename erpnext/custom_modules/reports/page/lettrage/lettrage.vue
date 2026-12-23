@@ -1178,6 +1178,8 @@ onBeforeUnmount(() => {
 	gap: 12px;
 	height: calc(100vh - var(--page-head-height, 48px) - 18px);
 	min-height: 540px;
+	box-sizing: border-box;
+	padding: 12px 16px;
 	position: relative;
 	font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	color: var(--lt-text);
