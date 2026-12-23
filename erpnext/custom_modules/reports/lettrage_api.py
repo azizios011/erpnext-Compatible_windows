@@ -711,8 +711,8 @@ def get_lettrage_data(filters: str | dict | None = None) -> dict:
 
 	account = (parsed.get("account") or "").strip()
 	journals = [
-		{"value": j.name, "label": f"{j.name} — {j.libelle}" if j.get("libelle") else j.name}
-		for j in frappe.get_all("Journal", fields=["name", "libelle"], order_by="name asc")
+		{"value": j.name, "label": f"{j.name} — {j.journal_name}" if j.get("journal_name") else j.name}
+		for j in frappe.get_all("Journal", fields=["name", "journal_name"], order_by="name asc")
 	]
 
 	if not account:
