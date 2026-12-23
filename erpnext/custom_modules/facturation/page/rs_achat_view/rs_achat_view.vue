@@ -1336,23 +1336,86 @@ function status_theme(st) {
 }
 .rs-island.is-dark :deep(.bg-white\/80),
 :global([data-theme="dark"] .rs-island .bg-white\/80) {
-	background-color: rgba(31, 31, 31, 0.9) !important;
+	background-color: rgba(31, 31, 31, 0.92) !important;
 }
 .rs-island.is-dark :deep(.bg-gray-50),
+.rs-island.is-dark :deep(.bg-gray-50\/80),
+.rs-island.is-dark :deep(.bg-gray-50\/70),
+.rs-island.is-dark :deep(.bg-gray-50\/60),
+.rs-island.is-dark :deep(.bg-gray-50\/50),
 .rs-island.is-dark :deep(.bg-\[\#f8f9fb\]),
 .rs-island.is-dark :deep(.bg-\[\#f4f5f7\]),
 .rs-island.is-dark :deep(.bg-\[\#f5f6f8\]),
 :global([data-theme="dark"] .rs-island .bg-gray-50),
+:global([data-theme="dark"] .rs-island .bg-gray-50\/80),
+:global([data-theme="dark"] .rs-island .bg-gray-50\/70),
+:global([data-theme="dark"] .rs-island .bg-gray-50\/60),
+:global([data-theme="dark"] .rs-island .bg-gray-50\/50),
 :global([data-theme="dark"] .rs-island .bg-\[\#f8f9fb\]),
 :global([data-theme="dark"] .rs-island .bg-\[\#f4f5f7\]),
 :global([data-theme="dark"] .rs-island .bg-\[\#f5f6f8\]) {
-	background-color: #242424 !important;
+	background-color: #1a1a1a !important;
 }
 .rs-island.is-dark :deep(.bg-\[\#e9edf2\]),
 .rs-island.is-dark :deep(.bg-gray-100),
 :global([data-theme="dark"] .rs-island .bg-\[\#e9edf2\]),
 :global([data-theme="dark"] .rs-island .bg-gray-100) {
-	background-color: #171717 !important;
+	background-color: #242424 !important;
+}
+.rs-island.is-dark :deep(.bg-gray-200),
+:global([data-theme="dark"] .rs-island .bg-gray-200) {
+	background-color: #2e2e2e !important;
+}
+.rs-island.is-dark :deep(.bg-blue-50),
+.rs-island.is-dark :deep(.bg-blue-50\/40),
+.rs-island.is-dark :deep(.bg-blue-50\/30),
+.rs-island.is-dark :deep(.bg-blue-50\/25),
+.rs-island.is-dark :deep(.bg-blue-100),
+.rs-island.is-dark :deep(.rs-chip-blue),
+:global([data-theme="dark"] .rs-island .bg-blue-50),
+:global([data-theme="dark"] .rs-island .bg-blue-50\/40),
+:global([data-theme="dark"] .rs-island .bg-blue-50\/30),
+:global([data-theme="dark"] .rs-island .bg-blue-50\/25),
+:global([data-theme="dark"] .rs-island .bg-blue-100),
+:global([data-theme="dark"] .rs-island .rs-chip-blue) {
+	background-color: rgba(37, 99, 235, 0.18) !important;
+}
+.rs-island.is-dark :deep(.bg-emerald-50),
+.rs-island.is-dark :deep(.bg-emerald-50\/40),
+.rs-island.is-dark :deep(.bg-emerald-100),
+:global([data-theme="dark"] .rs-island .bg-emerald-50),
+:global([data-theme="dark"] .rs-island .bg-emerald-50\/40),
+:global([data-theme="dark"] .rs-island .bg-emerald-100) {
+	background-color: rgba(5, 150, 105, 0.18) !important;
+}
+.rs-island.is-dark :deep(.bg-amber-50),
+.rs-island.is-dark :deep(.bg-amber-50\/70),
+.rs-island.is-dark :deep(.bg-amber-50\/40),
+.rs-island.is-dark :deep(.bg-amber-100),
+:global([data-theme="dark"] .rs-island .bg-amber-50),
+:global([data-theme="dark"] .rs-island .bg-amber-50\/70),
+:global([data-theme="dark"] .rs-island .bg-amber-50\/40),
+:global([data-theme="dark"] .rs-island .bg-amber-100) {
+	background-color: rgba(217, 119, 6, 0.18) !important;
+}
+.rs-island.is-dark :deep(.bg-violet-50),
+:global([data-theme="dark"] .rs-island .bg-violet-50) {
+	background-color: rgba(139, 92, 246, 0.18) !important;
+}
+.rs-island.is-dark :deep(.bg-cyan-50),
+:global([data-theme="dark"] .rs-island .bg-cyan-50) {
+	background-color: rgba(6, 182, 212, 0.18) !important;
+}
+.rs-island.is-dark :deep(.bg-rose-50),
+.rs-island.is-dark :deep(.bg-red-50),
+:global([data-theme="dark"] .rs-island .bg-rose-50),
+:global([data-theme="dark"] .rs-island .bg-red-50) {
+	background-color: rgba(225, 29, 72, 0.18) !important;
+}
+.rs-island.is-dark :deep(.rs-field-card.is-active),
+:global([data-theme="dark"] .rs-island .rs-field-card.is-active) {
+	background-color: rgba(36, 144, 239, 0.12) !important;
+	border-color: #2490ef !important;
 }
 .rs-island.is-dark :deep(.border-gray-300),
 .rs-island.is-dark :deep(.border-gray-200),
@@ -1362,29 +1425,101 @@ function status_theme(st) {
 :global([data-theme="dark"] .rs-island .border-gray-100) {
 	border-color: #383838 !important;
 }
+.rs-island.is-dark :deep(.border-blue-200),
+:global([data-theme="dark"] .rs-island .border-blue-200) {
+	border-color: rgba(59, 130, 246, 0.35) !important;
+}
+.rs-island.is-dark :deep(.border-emerald-200),
+.rs-island.is-dark :deep(.border-emerald-200\/70),
+:global([data-theme="dark"] .rs-island .border-emerald-200),
+:global([data-theme="dark"] .rs-island .border-emerald-200\/70) {
+	border-color: rgba(16, 185, 129, 0.35) !important;
+}
+.rs-island.is-dark :deep(.border-amber-200),
+:global([data-theme="dark"] .rs-island .border-amber-200) {
+	border-color: rgba(245, 158, 11, 0.35) !important;
+}
+.rs-island.is-dark :deep(.border-violet-200),
+:global([data-theme="dark"] .rs-island .border-violet-200) {
+	border-color: rgba(139, 92, 246, 0.35) !important;
+}
+.rs-island.is-dark :deep(.border-cyan-200),
+:global([data-theme="dark"] .rs-island .border-cyan-200) {
+	border-color: rgba(6, 182, 212, 0.35) !important;
+}
+.rs-island.is-dark :deep(.border-rose-200),
+.rs-island.is-dark :deep(.border-red-200),
+:global([data-theme="dark"] .rs-island .border-rose-200),
+:global([data-theme="dark"] .rs-island .border-red-200) {
+	border-color: rgba(244, 63, 94, 0.35) !important;
+}
 .rs-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
 .rs-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
 :global([data-theme="dark"] .rs-island .divide-gray-100 > :not([hidden]) ~ :not([hidden])),
 :global([data-theme="dark"] .rs-island .divide-gray-200 > :not([hidden]) ~ :not([hidden])) {
-	border-color: #292929 !important;
+	border-color: #2c2c2c !important;
 }
 .rs-island.is-dark :deep(.text-gray-900),
 .rs-island.is-dark :deep(.text-gray-800),
-:global([data-theme="dark"] .rs-island .text-gray-900),
-:global([data-theme="dark"] .rs-island .text-gray-800) {
-	color: #f8f8f8 !important;
-}
 .rs-island.is-dark :deep(.text-gray-700),
-.rs-island.is-dark :deep(.text-gray-600),
-:global([data-theme="dark"] .rs-island .text-gray-700),
-:global([data-theme="dark"] .rs-island .text-gray-600) {
-	color: #d9d9d9 !important;
+:global([data-theme="dark"] .rs-island .text-gray-900),
+:global([data-theme="dark"] .rs-island .text-gray-800),
+:global([data-theme="dark"] .rs-island .text-gray-700) {
+	color: #f3f3f3 !important;
 }
+.rs-island.is-dark :deep(.text-gray-600),
 .rs-island.is-dark :deep(.text-gray-500),
 .rs-island.is-dark :deep(.text-gray-400),
+.rs-island.is-dark :deep(.rs-label),
+:global([data-theme="dark"] .rs-island .text-gray-600),
 :global([data-theme="dark"] .rs-island .text-gray-500),
-:global([data-theme="dark"] .rs-island .text-gray-400) {
-	color: #999999 !important;
+:global([data-theme="dark"] .rs-island .text-gray-400),
+:global([data-theme="dark"] .rs-island .rs-label) {
+	color: #a3a3a3 !important;
+}
+.rs-island.is-dark :deep(.text-blue-900),
+.rs-island.is-dark :deep(.text-blue-800),
+.rs-island.is-dark :deep(.text-blue-700),
+.rs-island.is-dark :deep(.text-blue-600),
+.rs-island.is-dark :deep(.rs-chip-blue),
+:global([data-theme="dark"] .rs-island .text-blue-900),
+:global([data-theme="dark"] .rs-island .text-blue-800),
+:global([data-theme="dark"] .rs-island .text-blue-700),
+:global([data-theme="dark"] .rs-island .text-blue-600),
+:global([data-theme="dark"] .rs-island .rs-chip-blue) {
+	color: #93c5fd !important;
+}
+.rs-island.is-dark :deep(.text-amber-900),
+.rs-island.is-dark :deep(.text-amber-800),
+.rs-island.is-dark :deep(.text-amber-700),
+:global([data-theme="dark"] .rs-island .text-amber-900),
+:global([data-theme="dark"] .rs-island .text-amber-800),
+:global([data-theme="dark"] .rs-island .text-amber-700) {
+	color: #fcd34d !important;
+}
+.rs-island.is-dark :deep(.text-emerald-900),
+.rs-island.is-dark :deep(.text-emerald-800),
+.rs-island.is-dark :deep(.text-emerald-700),
+.rs-island.is-dark :deep(.text-emerald-600),
+:global([data-theme="dark"] .rs-island .text-emerald-900),
+:global([data-theme="dark"] .rs-island .text-emerald-800),
+:global([data-theme="dark"] .rs-island .text-emerald-700),
+:global([data-theme="dark"] .rs-island .text-emerald-600) {
+	color: #6ee7b7 !important;
+}
+.rs-island.is-dark :deep(.text-violet-700),
+:global([data-theme="dark"] .rs-island .text-violet-700) {
+	color: #c4b5fd !important;
+}
+.rs-island.is-dark :deep(.text-cyan-700),
+:global([data-theme="dark"] .rs-island .text-cyan-700) {
+	color: #67e8f9 !important;
+}
+.rs-island.is-dark :deep(.text-rose-700),
+.rs-island.is-dark :deep(.text-red-700),
+:global([data-theme="dark"] .rs-island .text-rose-700),
+:global([data-theme="dark"] .rs-island .text-red-700) {
+	color: #fda4af !important;
 }
 .rs-island.is-dark :deep(input),
 .rs-island.is-dark :deep(select),
@@ -1393,18 +1528,35 @@ function status_theme(st) {
 :global([data-theme="dark"] .rs-island select),
 :global([data-theme="dark"] .rs-island textarea) {
 	background-color: #242424 !important;
-	border-color: #424242 !important;
+	border-color: #3e3e3e !important;
 	color: #f8f8f8 !important;
 	color-scheme: dark;
 }
+.rs-island.is-dark :deep(.rs-cell-inp),
+:global([data-theme="dark"] .rs-island .rs-cell-inp) {
+	background-color: transparent !important;
+	border-color: transparent !important;
+	color: #f3f3f3 !important;
+}
+.rs-island.is-dark :deep(.rs-cell-inp:focus),
+:global([data-theme="dark"] .rs-island .rs-cell-inp:focus) {
+	background-color: #262626 !important;
+	border-color: #2490ef !important;
+}
 .rs-island.is-dark :deep(tr:hover),
 :global([data-theme="dark"] .rs-island tr:hover) {
-	background-color: #292929 !important;
+	background-color: #262626 !important;
 }
 .rs-island.is-dark :deep(.hover\:bg-gray-50:hover),
 .rs-island.is-dark :deep(.hover\:bg-gray-100:hover),
+.rs-island.is-dark :deep(.hover\:bg-blue-50:hover),
+.rs-island.is-dark :deep(.hover\:bg-blue-50\/40:hover),
+.rs-island.is-dark :deep(.hover\:bg-blue-50\/30:hover),
 :global([data-theme="dark"] .rs-island .hover\:bg-gray-50:hover),
-:global([data-theme="dark"] .rs-island .hover\:bg-gray-100:hover) {
+:global([data-theme="dark"] .rs-island .hover\:bg-gray-100:hover),
+:global([data-theme="dark"] .rs-island .hover\:bg-blue-50:hover),
+:global([data-theme="dark"] .rs-island .hover\:bg-blue-50\/40:hover),
+:global([data-theme="dark"] .rs-island .hover\:bg-blue-50\/30:hover) {
 	background-color: #292929 !important;
 }
 </style>
