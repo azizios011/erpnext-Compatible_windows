@@ -158,6 +158,17 @@
   },
   {
    "hidden": 0,
+   "icon": "plus",
+   "is_query_report": 0,
+   "label": "Saisie Déclarations (Declaration)",
+   "link_count": 0,
+   "link_to": "declaration",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
    "icon": "file-text",
    "is_query_report": 0,
    "label": "Déclarations Fiscales",
@@ -201,7 +212,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-23 16:40:00.000000",
+ "modified": "2026-12-23 16:50:00.000000",
  "modified_by": "Administrator",
  "module": "Entries",
  "name": "Entries",
@@ -233,10 +244,9 @@
   },
   {
    "color": "Purple",
-   "doc_view": "List",
    "label": "Déclarations",
-   "link_to": "Declaration Transaction",
-   "type": "DocType"
+   "link_to": "declaration",
+   "type": "Page"
   }
  ],
  "sidebar_items": [
@@ -296,8 +306,8 @@
    "indent": 0,
    "keep_closed": 0,
    "label": "Declaration Transaction",
-   "link_to": "Declaration Transaction",
-   "link_type": "DocType",
+   "link_to": "declaration",
+   "link_type": "Page",
    "type": "Link"
   },
   {
