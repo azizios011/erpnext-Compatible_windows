@@ -1,0 +1,104 @@
+{
+ "actions": [],
+ "creation": "2026-12-23 15:20:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "supplier_code",
+  "supplier_name",
+  "operation",
+  "reference",
+  "date",
+  "net_ht",
+  "tva_pct",
+  "tva_deductible",
+  "ttc",
+  "rs_eligible"
+ ],
+ "fields": [
+  {
+   "fieldname": "supplier_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Code Fournisseur"
+  },
+  {
+   "fieldname": "supplier_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Fournisseur"
+  },
+  {
+   "default": "Facture",
+   "fieldname": "operation",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Op\u00e9ration",
+   "options": "Facture\nAvoir"
+  },
+  {
+   "fieldname": "reference",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "R\u00e9f. Facture"
+  },
+  {
+   "fieldname": "date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date"
+  },
+  {
+   "default": "0",
+   "fieldname": "net_ht",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Net HT",
+   "precision": "3"
+  },
+  {
+   "default": "19",
+   "fieldname": "tva_pct",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "TVA%"
+  },
+  {
+   "default": "0",
+   "fieldname": "tva_deductible",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "TVA D\u00e9d.",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "ttc",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "TTC",
+   "precision": "3"
+  },
+  {
+   "default": "0",
+   "fieldname": "rs_eligible",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "RS \u2265 1000",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-23 15:20:00.000000",
+ "modified_by": "Administrator",
+ "module": "Facturation",
+ "name": "Releve Achat Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
