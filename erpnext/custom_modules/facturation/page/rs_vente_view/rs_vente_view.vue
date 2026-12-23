@@ -1062,10 +1062,6 @@ onBeforeUnmount(() => {
 										<label class="rsv-label">{{ __("Date de paiement") }}</label>
 										<input v-model="doc.payment_date" type="date" class="rsv-input font-mono" :disabled="is_readonly" @focus="select_field('date_paiement')" />
 									</div>
-									<div>
-										<label class="rsv-label">{{ __("Exercice facturation") }}</label>
-										<input v-model="doc.fiscal_year" type="text" class="rsv-input font-mono" :disabled="is_readonly" placeholder="2026" />
-									</div>
 									<div class="relative">
 										<label class="rsv-label">{{ __("Facture Vente liée") }}</label>
 										<input v-model="doc.related_invoice" type="text" class="rsv-input font-mono" :disabled="is_readonly" :placeholder="__('Lier une facture…')" @focus="invoice_dropdown = true; search_invoices(doc.related_invoice || '')" @input="search_invoices(doc.related_invoice || '')" @blur="setTimeout(() => invoice_dropdown = false, 160)" />

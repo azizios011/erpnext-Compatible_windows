@@ -733,7 +733,6 @@ function status_theme(st) {
 											<option v-for="m in MONTHS" :key="m.v" :value="m.v">{{ m.l }}</option>
 										</select>
 									</div>
-									<div><label class="dm-label">Année</label><input v-model.number="doc.period_year" :disabled="is_readonly" type="number" class="dm-input font-mono" /></div>
 									<div>
 										<label class="dm-label">Status</label>
 										<select v-model="doc.status" :disabled="is_readonly" class="dm-input">
