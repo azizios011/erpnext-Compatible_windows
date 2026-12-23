@@ -6,6 +6,7 @@ import json
 
 import frappe
 import requests
+from frappe.utils import flt
 
 from erpnext.custom_modules.facturation.facturation_base import FacturationDocument
 
@@ -13,21 +14,102 @@ from erpnext.custom_modules.facturation.facturation_base import FacturationDocum
 class FactureVente(FacturationDocument):
 	journal_code = "VT"
 
+	def validate(self):
+		super().validate()
+		self.calculate_totals()
 
-EXTRACTION_PROMPT = """You are extracting structured data from a Tunisian sales invoice (facture de vente).
-Return ONLY a single JSON object, with no markdown formatting, no code fences, and no commentary before or after it.
+	def calculate_totals(self):
+		"""Recompute line amounts, TVA breakdown (Facture Vente Tax), and document
+		totals using Tunisian fiscal rules (3-decimal millime precision)."""
+		items = self.get("items") or []
+		timbre = flt(self.timbre_fiscal, 3)
 
-The JSON object must exactly match this shape:
+		if items:
+			brut = 0.0
+			remise = 0.0
+			net_ht = 0.0
+			tva = 0.0
+			by_rate = {}
+
+			for row in items:
+				qty = flt(row.qty)
+				pu_brut = flt(row.pu_brut, 3)
+				rem_pct = flt(row.rem_pct)
+				tva_pct = flt(row.tva_pct)
+
+				row_brut = qty * pu_brut
+				row_rem = row_brut * (rem_pct / 100.0)
+				row_net = row_brut - row_rem
+				row_tva = row_net * (tva_pct / 100.0)
+				row_ttc = row_net + row_tva
+
+				row.net_ht = flt(row_net, 3)
+				row.total_ttc = flt(row_ttc, 3)
+
+				brut += row_brut
+				remise += row_rem
+				net_ht += row_net
+				tva += row_tva
+
+				rate_key = flt(tva_pct, 2)
+				bucket = by_rate.setdefault(rate_key, {"base": 0.0, "tax": 0.0})
+				bucket["base"] += row_net
+				bucket["tax"] += row_tva
+
+			self.total_brut_ht = flt(brut, 3)
+			self.total_remise = flt(remise, 3)
+			self.total_net_ht = flt(net_ht, 3)
+			self.total_tva_base = flt(net_ht, 3)
+			self.total_tva = flt(tva, 3)
+			self.total_ttc = flt(net_ht + tva + timbre, 3)
+
+			self.set("taxes", [])
+			for rate_key in sorted(by_rate.keys()):
+				bucket = by_rate[rate_key]
+				self.append(
+					"taxes",
+					{
+						"charge_type": "TVA",
+						"rate": rate_key,
+						"base_amount": flt(bucket["base"], 3),
+						"tax_amount": flt(bucket["tax"], 3),
+					},
+				)
+		elif self.get("taxes"):
+			tva_base = sum(flt(t.base_amount, 3) for t in self.taxes)
+			tva = sum(flt(t.tax_amount, 3) for t in self.taxes)
+			self.total_tva_base = flt(tva_base, 3)
+			self.total_tva = flt(tva, 3)
+			if not self.total_net_ht:
+				self.total_net_ht = flt(tva_base, 3)
+			self.total_ttc = flt(flt(self.total_net_ht, 3) + tva + timbre, 3)
+		elif any(flt(v) for v in (self.total_brut_ht, self.total_net_ht, self.total_tva)):
+			net_ht = flt(self.total_net_ht, 3) or flt(
+				flt(self.total_brut_ht, 3) - flt(self.total_remise, 3), 3
+			)
+			self.total_net_ht = net_ht
+			self.total_tva_base = flt(self.total_tva_base, 3) or net_ht
+			self.total_ttc = flt(net_ht + flt(self.total_tva, 3) + timbre, 3)
+
+
+EXTRACTION_PROMPT = """Tu es un extracteur comptable tunisien expert des Factures de Vente (B.L FACTURE).
+Return ONLY a single JSON object, with no markdown formatting, no code fences, and no commentary.
+
+The JSON object must match this shape:
 {
-  "posting_date": "string or null (invoice date, formatted as YYYY-MM-DD)",
-  "reference_number": "string or null (the invoice number as printed, e.g. Facture N)"
+  "enterprise": { "name": null, "mf": null, "rc": null, "address": null, "tel": null, "email": null },
+  "invoice": { "number": null, "date": null, "due_date": null },
+  "client": { "code": null, "name": null, "mf": null, "address": null, "nbc": null },
+  "lines": [
+    { "code_art": null, "designation": null, "unit": null, "qty": 1, "pu_ht": 0, "remise_pct": 0, "tva_pct": 19, "total_ht": 0 }
+  ],
+  "totals": { "total_brut": 0, "remise": 0, "total_ht": 0, "tva": 0, "timbre_fiscal": 1.000, "net_a_payer": 0 }
 }
 
 Rules:
-- The form only carries these two fields plus the attachment; the customer is
-  picked manually on the Link field, so no party data is extracted.
-- If a value is not present on the invoice, use null.
-- Do not compute or include any other fields."""
+- Format dates as YYYY-MM-DD.
+- If a value is not present on the invoice, use null (or 0 for missing numeric amounts).
+- Verify: total_ht = sum(qty * pu_ht * (1 - remise_pct/100)) and net_a_payer = total_ht + tva + timbre_fiscal."""
 
 
 def _get_settings():
@@ -78,7 +160,7 @@ def _call_anthropic(api_key, model, content, ext):
 		},
 		json={
 			"model": model,
-			"max_tokens": 2000,
+			"max_tokens": 2500,
 			"messages": [
 				{
 					"role": "user",
@@ -121,7 +203,7 @@ def _call_openrouter(api_key, model, content, ext):
 		},
 		json={
 			"model": model,
-			"max_tokens": 2000,
+			"max_tokens": 2500,
 			"messages": [
 				{
 					"role": "user",
@@ -183,10 +265,16 @@ def extract_invoice_data(attachment: str) -> dict:
 	except Exception as e:
 		return {"success": False, "error": f"Could not parse the extraction response: {e}"}
 
-	# the upload form carries only the base fields: drop anything else the
-	# model may have produced instead of failing
-	extracted = {
-		key: extracted[key] for key in ("posting_date", "reference_number") if key in extracted
+	invoice = extracted.get("invoice") if isinstance(extracted.get("invoice"), dict) else {}
+	data = {
+		"posting_date": invoice.get("date") or extracted.get("posting_date"),
+		"due_date": invoice.get("due_date") or extracted.get("due_date"),
+		"reference_number": invoice.get("number") or extracted.get("reference_number"),
+		"enterprise": extracted.get("enterprise") or {},
+		"client": extracted.get("client") or {},
+		"lines": extracted.get("lines") or [],
+		"totals": extracted.get("totals") or {},
+		"raw": extracted,
 	}
 
-	return {"success": True, "data": extracted}
+	return {"success": True, "data": data}
