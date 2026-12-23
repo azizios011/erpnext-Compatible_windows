@@ -1009,10 +1009,6 @@ function status_theme(st) {
 										<label class="rs-label"><span>Référence Plateforme TEJ (UUID)</span><span class="rs-chip-blue">unique key</span></label>
 										<input v-model="doc.tej_uuid" :disabled="is_readonly" class="rs-input font-mono text-xs" type="text" placeholder="c2313379-b03c-4598-8f6a-a6710c49c726" />
 									</div>
-									<div class="rs-field-card rounded-lg border border-transparent p-1 -m-1" :class="{ 'is-active': active_field === 'exercice' }" data-field="exercice" @click="select_field('exercice')">
-										<label class="rs-label"><span>Exercice</span></label>
-										<input v-model="doc.fiscal_year" :disabled="is_readonly" class="rs-input font-mono" type="text" placeholder="2026" />
-									</div>
 									<div class="rs-field-card rounded-lg border border-transparent p-1 -m-1" :class="{ 'is-active': active_field === 'date_paiement' }" data-field="date_paiement" @click="select_field('date_paiement')">
 										<label class="rs-label"><span>Date de paiement</span></label>
 										<input v-model="doc.payment_date" :disabled="is_readonly" class="rs-input" type="date" />
