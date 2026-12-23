@@ -248,8 +248,7 @@ def open_entry(entry_doctype: str = "", mode: str = "auto", name: str = "", sour
 
 	Returns {"entry_doctype", "mode", "name", "kind", "route", "query",
 	"defaults", "can_modify"}: kind "page" drives the payable / receivable /
-	treasury islands (route + query land in the island's props), kind "form"
-	keeps Declaration on the classic form.
+	treasury / declaration islands (route + query land in the island's props).
 	"""
 	mode = (mode or "auto").strip().lower()
 	if mode not in ("auto", "creation", "modify", "inspect"):
