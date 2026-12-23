@@ -247,9 +247,9 @@ def open_entry(entry_doctype: str = "", mode: str = "auto", name: str = "", sour
 	is modified, one without is created), "creation", "modify" or "inspect".
 
 	Returns {"entry_doctype", "mode", "name", "kind", "route", "query",
-	"defaults", "can_modify"}: kind "page" drives the payable / receivable
-	islands (route + query land in the island's props), kind "form" keeps
-	Treasury / Declaration on the classic forms.
+	"defaults", "can_modify"}: kind "page" drives the payable / receivable /
+	treasury islands (route + query land in the island's props), kind "form"
+	keeps Declaration on the classic form.
 	"""
 	mode = (mode or "auto").strip().lower()
 	if mode not in ("auto", "creation", "modify", "inspect"):
@@ -429,3 +429,57 @@ def render_source_pdf_page(source_doctype: str, source_name: str, page: int = 1,
 	finally:
 		pdf_doc.close()
 
+
+@frappe.whitelist()
+def get_treasury_list_stats(date_from: str = "", date_to: str = "") -> dict:
+	"""Aggregate counts and volume by journal for the Treasury Transaction island
+	list KPIs and journal filter pills, scoped to the current Entreprise/Exercice."""
+	if not frappe.has_permission("Treasury Transaction", "read"):
+		frappe.throw(_("Permission insuffisante sur Treasury Transaction."), frappe.PermissionError)
+
+	entreprise, exercice = context_for_read()
+	conditions = ["entreprise = %(entreprise)s", "exercice = %(exercice)s"]
+	params: dict = {"entreprise": entreprise, "exercice": exercice}
+	if date_from:
+		conditions.append("date_operation >= %(date_from)s")
+		params["date_from"] = date_from
+	if date_to:
+		conditions.append("date_operation <= %(date_to)s")
+		params["date_to"] = date_to
+
+	where_sql = " AND ".join(conditions)
+	rows = frappe.db.sql(
+		f"""
+		SELECT
+			COALESCE(journal, '') AS journal,
+			COUNT(name) AS count,
+			COALESCE(SUM(total_debit), 0) AS total_debit,
+			COALESCE(SUM(total_credit), 0) AS total_credit,
+			SUM(CASE WHEN status = 'Comptabilise' THEN 1 ELSE 0 END) AS posted_count
+		FROM `tabTreasury Transaction`
+		WHERE {where_sql}
+		GROUP BY journal
+		ORDER BY count DESC, journal ASC
+		""",
+		params,
+		as_dict=True,
+	)
+	total_count = sum(int(r.count or 0) for r in rows)
+	total_debit = sum(float(r.total_debit or 0) for r in rows)
+	total_credit = sum(float(r.total_credit or 0) for r in rows)
+	posted_count = sum(int(r.posted_count or 0) for r in rows)
+	return {
+		"total_count": total_count,
+		"total_debit": total_debit,
+		"total_credit": total_credit,
+		"posted_count": posted_count,
+		"by_journal": [
+			{
+				"journal": r.journal or "—",
+				"count": int(r.count or 0),
+				"total_debit": float(r.total_debit or 0),
+				"total_credit": float(r.total_credit or 0),
+			}
+			for r in rows
+		],
+	}
