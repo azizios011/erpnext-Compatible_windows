@@ -1,50 +1,74 @@
 <!-- Envoi Multiple des documents — upload several files and create one
-     Facturation document per file, grouped by the chosen month/year.
+     Facturation document per file, grouped by the chosen month and the
+     accounting context's Exercice year (no Année dropdown).
 
-     Frappe UI island page: built from frappe-ui components (FormControl,
-     Progress, Badge, Button) and the desk tailwind tokens, porting the old
-     envoi_multiple.js behavior 1:1 — exercice-driven period selects,
-     extension allowlist, sequential uploads with per-file progress, batched
-     send_documents with per-file retry, cancel, and the Pending-list
-     redirect. Backend calls are unchanged. -->
+     Frappe UI island page following the exact design rhythm and Espresso dark
+     mode tokens of the Entries / Facturation studio islands. Preserves all
+     backend calls 1:1 (get_upload_targets, upload_file, send_documents,
+     preview_mensuelle_workbook, import_mensuelle_workbook). -->
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
+import { useHost } from "@framework/ui/island";
 import { Badge, Button, FormControl, Progress } from "frappe-ui";
 
 const frappe = window.frappe;
 const __ = window.__;
+const host = useHost();
+const is_dark = computed(
+	() => host?.theme === "dark" || document.documentElement.getAttribute("data-theme") === "dark"
+);
 
 const ALLOWED = ["pdf", "jpg", "jpeg", "png", "tif", "tiff", "xlsx"];
 const MONTHS = [
 	"Janvier",
-	"Fevrier",
+	"Février",
 	"Mars",
 	"Avril",
 	"Mai",
 	"Juin",
 	"Juillet",
-	"Aout",
+	"Août",
 	"Septembre",
 	"Octobre",
 	"Novembre",
-	"Decembre",
+	"Décembre",
 ];
 
-// the dock context's Exercice drives the period: the year defaults to the
-// Exercice's and the month list is limited to the months inside it
-// (send_documents re-validates server-side)
-const exercice_debut = frappe.boot.axeane_context?.date_debut
-	? frappe.datetime.str_to_obj(frappe.boot.axeane_context.date_debut)
-	: null;
-const exercice_fin = frappe.boot.axeane_context?.date_fin
-	? frappe.datetime.str_to_obj(frappe.boot.axeane_context.date_fin)
-	: null;
+// ── Render error guard ───────────────────────────────────────────────────────
+const render_error = ref(null);
+onErrorCaptured((error, _instance, info) => {
+	render_error.value = `${error?.message || String(error)} (${info})`;
+	return false;
+});
+
+// ── Accounting context (fiscal year chooser drives the year automatically) ───
+function get_context() {
+	return window.axeane?.context?.get?.() || frappe.boot?.axeane_context || {};
+}
+const ctx_ref = ref(get_context());
+const context_headline = computed(() => {
+	const ctx = ctx_ref.value || {};
+	return [ctx.entreprise_label || ctx.entreprise, ctx.exercice_label || ctx.exercice]
+		.filter(Boolean)
+		.join(" · ");
+});
+const exercice_debut = computed(() =>
+	ctx_ref.value?.date_debut ? frappe.datetime.str_to_obj(ctx_ref.value.date_debut) : null
+);
+const exercice_fin = computed(() =>
+	ctx_ref.value?.date_fin ? frappe.datetime.str_to_obj(ctx_ref.value.date_fin) : null
+);
+const year = computed(() => {
+	if (ctx_ref.value?.annee) return parseInt(ctx_ref.value.annee, 10);
+	if (exercice_debut.value) return exercice_debut.value.getFullYear();
+	return new Date().getFullYear();
+});
 
 const month = ref(null);
-const year = ref(exercice_debut ? exercice_debut.getFullYear() : new Date().getFullYear());
 const doctype = ref(null);
 const type_groups = ref([]);
 const types_error = ref(false);
+const types_loading = ref(false);
 
 const items = ref([]);
 const summary = ref("");
@@ -53,8 +77,7 @@ const sending = ref(false);
 const dragging = ref(false);
 const file_input = ref(null);
 
-// Mensuelle workbooks: one Mensuelle per monthly sheet, confirmed through a
-// preview before anything is created (never auto-import)
+// Mensuelle workbooks: preview before confirming import
 const is_mensuelle = computed(() => doctype.value === "Mensuelle");
 const previews = ref({}); // file_url -> {sheets: [...], recap_months: [...]}
 const overwrite = ref(false);
@@ -65,35 +88,34 @@ const can_import = computed(
 );
 
 const month_options = computed(() => {
-	const y = parseInt(year.value, 10) || (exercice_debut ? exercice_debut.getFullYear() : new Date().getFullYear());
+	const y = year.value;
 	let first = 1;
 	let last = 12;
-	if (exercice_debut) {
-		if (exercice_debut.getFullYear() > y) {
-			first = 13; // the year sits before the Exercice: no month at all
-		} else if (exercice_debut.getFullYear() === y) {
-			first = exercice_debut.getMonth() + 1;
+	if (exercice_debut.value) {
+		if (exercice_debut.value.getFullYear() > y) {
+			first = 13;
+		} else if (exercice_debut.value.getFullYear() === y) {
+			first = exercice_debut.value.getMonth() + 1;
 		}
-		if (exercice_fin) {
-			if (exercice_fin.getFullYear() === y) {
-				last = Math.min(last, exercice_fin.getMonth() + 1);
-			} else if (exercice_fin.getFullYear() < y) {
+		if (exercice_fin.value) {
+			if (exercice_fin.value.getFullYear() === y) {
+				last = Math.min(last, exercice_fin.value.getMonth() + 1);
+			} else if (exercice_fin.value.getFullYear() < y) {
 				last = 0;
 			}
 		}
 	}
 	const options = [];
 	for (let m = first; m <= last; m++) {
-		options.push({ label: MONTHS[m - 1], value: m });
+		options.push({ label: `${String(m).padStart(2, "0")} — ${MONTHS[m - 1]}`, value: m });
 	}
 	return options;
 });
 
-// a year change re-clamps the months; keep the selection when still inside
+// Keep month valid when context year changes
 watch(year, () => {
 	const value = parseInt(month.value, 10) || 0;
-	const valid = month_options.value.some((option) => option.value === value);
-	if (value && !valid) {
+	if (value && !month_options.value.some((o) => o.value === value)) {
 		month.value = null;
 	}
 });
@@ -101,49 +123,67 @@ watch(year, () => {
 const type_options = computed(() => {
 	const options = [];
 	type_groups.value.forEach((group) => {
-		group.doctypes.forEach((dt) => options.push({ label: dt, value: dt }));
+		(group.doctypes || []).forEach((dt) => options.push({ label: dt, value: dt }));
 	});
 	return options;
 });
 
+const period_label = computed(() => {
+	if (is_mensuelle.value) return __("Multi-mois");
+	if (!month.value) return `— / ${year.value}`;
+	return `${String(month.value).padStart(2, "0")}/${year.value}`;
+});
+
+// ── KPI counters (real queue states only — no "Découpé" status) ──────────────
+const kpi_pending = computed(() => items.value.filter((i) => i.status === "idle").length);
+const kpi_running = computed(() => items.value.filter((i) => i.status === "uploading").length);
+const kpi_done = computed(() => items.value.filter((i) => i.status === "sent" || i.status === "uploaded").length);
+const kpi_error = computed(() => items.value.filter((i) => i.status === "error").length);
+
 const pending_items = computed(() => items.value.filter((item) => !item.done && !item.error));
-const uploading_count = computed(
-	() => items.value.filter((item) => item.status === "uploading").length
-);
 const can_send = computed(
-	() =>
-		Boolean(
-			doctype.value && pending_items.value.length && (is_mensuelle.value || (month.value && year.value))
-		)
+	() => Boolean(doctype.value && pending_items.value.length && (is_mensuelle.value || (month.value && year.value)))
 );
-const can_cancel = computed(() => uploading_count.value > 0);
+const can_cancel = computed(() => items.value.length > 0 || kpi_running.value > 0);
+const send_btn_label = computed(() => {
+	if (is_mensuelle.value) return pending_items.value.length ? `${__("Analyser")} (${pending_items.value.length})` : __("Analyser");
+	return pending_items.value.length ? `${__("Envoyer")} (${pending_items.value.length})` : __("Envoyer le lot");
+});
 
-function status_of(item) {
-	if (item.status === "error") return { theme: "red", label: __("Erreur") };
-	if (item.status === "sent") return { theme: "green", label: __("Envoye") };
-	if (item.status === "uploaded") return { theme: "blue", label: __("Pret") };
-	if (item.status === "uploading") return null;
-	return { theme: "gray", label: __("En attente") };
+function status_meta(item) {
+	if (item.status === "error") return { cls: "em-pill-err", label: __("Erreur") };
+	if (item.status === "sent") return { cls: "em-pill-ok", label: __("Envoyé") };
+	if (item.status === "uploaded") return { cls: "em-pill-blue", label: __("Prêt") };
+	if (item.status === "uploading") return { cls: "em-pill-blue", label: __("Envoi..."), spin: true };
+	return { cls: "em-pill-neutral", label: __("En attente") };
 }
 
+function file_ext(name) {
+	return String(name || "").split(".").pop().toLowerCase();
+}
+function file_kind(name) {
+	const ext = file_ext(name);
+	if (ext === "xlsx") return "xlsx";
+	if (ext === "pdf") return "pdf";
+	return "img";
+}
 function allowed(file) {
-	const ext = (file.name || "").split(".").pop().toLowerCase();
-	return ALLOWED.indexOf(ext) !== -1;
+	return ALLOWED.includes(file_ext(file.name));
 }
-
 function fmt_size(bytes) {
-	if (bytes > 1048576) return (bytes / 1048576).toFixed(1) + " Mo";
+	if (bytes > 1048576) return (bytes / 1048576).toFixed(2) + " Mo";
 	return Math.max(1, Math.round(bytes / 1024)) + " Ko";
 }
 
+// ── File queue management ────────────────────────────────────────────────────
 let item_seq = 0;
 
 function add_files(files) {
-	[...files].forEach((file) => {
+	[...(files || [])].forEach((file) => {
 		if (!allowed(file)) {
 			frappe.msgprint({
 				title: file.name,
-				message: __("Type de fichier non supporte (pdf, jpg, jpeg, png, tif, tiff, xlsx)."),
+				message: __("Type de fichier non supporté (pdf, jpg, jpeg, png, tif, tiff, xlsx)."),
 				indicator: "red",
 			});
 			return;
@@ -158,6 +198,7 @@ function add_files(files) {
 			error: "",
 			file_url: "",
 			docname: "",
+			done: false,
 			controller: null,
 		});
 	});
@@ -172,17 +213,16 @@ function remove_item(item) {
 function pick_files() {
 	file_input.value?.click();
 }
-
 function on_pick(e) {
 	add_files(e.target.files);
 	e.target.value = "";
 }
-
 function on_drop(e) {
 	dragging.value = false;
 	add_files(e.dataTransfer?.files || []);
 }
 
+// ── Upload & send (unchanged backend calls) ──────────────────────────────────
 function upload_one(item) {
 	return new Promise((resolve) => {
 		const xhr = new XMLHttpRequest();
@@ -211,17 +251,17 @@ function upload_one(item) {
 						? JSON.parse(body._server_messages)
 								.map((m) => (JSON.parse(m) || {}).message || "")
 								.join(" ")
-						: __("Upload failed") + " (" + xhr.status + ")";
+						: __("Échec de l'upload") + " (" + xhr.status + ")";
 					item.status = "error";
 				}
-			} catch (error) {
-				item.error = __("Upload failed") + " (" + xhr.status + ")";
+			} catch {
+				item.error = __("Échec de l'upload") + " (" + xhr.status + ")";
 				item.status = "error";
 			}
 			resolve();
 		};
 		xhr.onerror = () => {
-			item.error = __("Upload failed");
+			item.error = __("Échec de l'upload");
 			item.status = "error";
 			resolve();
 		};
@@ -247,15 +287,12 @@ async function send() {
 	const target_year = parseInt(year.value, 10);
 	sending.value = true;
 
-	// one upload at a time, in list order — same as the old chain
 	const pending = items.value.filter((item) => !item.done && !item.error && !item.file_url);
 	for (const item of pending) {
 		item.status = "uploading";
 		await upload_one(item);
 	}
 
-	// documents are created in batches of 50; the backend rolls back one
-	// file's savepoint on failure, so results are matched per file_url
 	const ready = items.value.filter((item) => item.file_url && !item.done);
 	for (const batch of chunks(ready, 50)) {
 		try {
@@ -276,21 +313,21 @@ async function send() {
 					item.status = "sent";
 					item.docname = row.name;
 				} else {
-					item.error = row.error || __("Creation failed");
+					item.error = row.error || __("Échec de création");
 					item.file_url = "";
 					item.status = "error";
 				}
 			});
 		} catch (error) {
 			batch.forEach((item) => {
-				item.error = error?.message || __("Creation failed");
+				item.error = error?.message || __("Échec de création");
 				item.status = "error";
 			});
 		}
 	}
 
 	const ok_count = items.value.filter((item) => item.status === "sent").length;
-	summary.value = __("{0} documents envoyes", [ok_count]);
+	summary.value = __("{0} document(s) envoyé(s)", [ok_count]);
 	const failures = items.value.filter((item) => item.error);
 	if (!failures.length && ok_count) {
 		setTimeout(() => open_list(target_doctype), 1000);
@@ -301,9 +338,6 @@ async function send() {
 }
 
 // ── Mensuelle workbook flow ──────────────────────────────────────────────────
-// The workbook is SPLIT: one Mensuelle per monthly sheet (DM 01..dm 10);
-// RECAP and the scratch sheets are ignored. The preview lists month, layout
-// and errors per sheet and the user confirms before anything is created.
 async function mensuelle_flow() {
 	sending.value = true;
 	try {
@@ -327,8 +361,8 @@ async function mensuelle_flow() {
 				item.status = "error";
 			}
 		}
-		summary.value = previews.value
-			? __("Classeurs analyses: {0} — confirmez l'import ci-dessous", [preview_count.value])
+		summary.value = preview_count.value
+			? __("Classeurs analysés : {0} — confirmez l'import ci-dessous", [preview_count.value])
 			: "";
 	} finally {
 		sending.value = false;
@@ -339,7 +373,7 @@ async function import_workbooks() {
 	if (!can_import.value || importing.value) return;
 	importing.value = true;
 	try {
-		for (const [file_url, preview] of Object.entries(previews.value)) {
+		for (const [file_url] of Object.entries(previews.value)) {
 			const item = items.value.find((q) => q.file_url === file_url);
 			try {
 				const result = await frappe.xcall(
@@ -354,12 +388,12 @@ async function import_workbooks() {
 					item.status = failed ? "error" : "sent";
 					item.docname = (result?.results || []).find((row) => row.ok && !row.skipped)?.name || "";
 					item.error = failed
-						? __("{} feuille(s) en erreur", [failed])
+						? __("{0} feuille(s) en erreur", [failed])
 						: skipped
-							? __("{} feuille(s) ignoree(s) (deja presentes)", [skipped])
+							? __("{0} feuille(s) ignorée(s) (déjà présentes)", [skipped])
 							: "";
 				}
-				summary.value = __("Mensuelles creees/remplacees: {0}, ignorees: {1}, echecs: {2}", [
+				summary.value = __("Mensuelles créées/remplacées : {0}, ignorées : {1}, échecs : {2}", [
 					created,
 					skipped,
 					failed,
@@ -395,6 +429,7 @@ function sheet_status_theme(sheet) {
 function cancel() {
 	items.value.forEach((item) => item.status === "uploading" && item.controller?.abort());
 	items.value.splice(0, items.value.length);
+	previews.value = {};
 	summary.value = "";
 	open_list_doctype.value = "";
 }
@@ -404,196 +439,557 @@ function open_list(target_doctype) {
 	frappe.set_route("List", target_doctype);
 }
 
-onMounted(async () => {
+async function load_targets() {
+	types_loading.value = true;
+	types_error.value = false;
 	try {
-		const result = await frappe.xcall(
-			"erpnext.custom_modules.facturation.api.get_upload_targets"
-		);
+		const result = await frappe.xcall("erpnext.custom_modules.facturation.api.get_upload_targets");
 		type_groups.value = result?.groups || [];
 		types_error.value = !type_groups.value.length;
-	} catch (error) {
+	} catch {
 		types_error.value = true;
+	} finally {
+		types_loading.value = false;
 	}
+}
+
+function refresh_page() {
+	ctx_ref.value = get_context();
+	load_targets();
+	frappe.show_alert({ message: __("File d'attente et contexte actualisés"), indicator: "blue" });
+}
+
+// ── Native Frappe Desk page-head buttons (matches all other islands) ─────────
+function get_desk_page() {
+	return window.frappe?.get_current_page?.() || window.cur_page?.page?.page || null;
+}
+function clear_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+function sync_desk_buttons() {
+	const p = get_desk_page();
+	if (!p) return;
+	clear_desk_buttons();
+	p.add_inner_button(__("Actualiser"), () => refresh_page());
+	if (open_list_doctype.value) {
+		p.add_inner_button(__("Ouvrir la liste"), () => open_list(open_list_doctype.value));
+	}
+	if (can_send.value && !sending.value) {
+		p.set_primary_action(send_btn_label.value, () => send());
+	}
+}
+
+watch([can_send, sending, send_btn_label, open_list_doctype], () => nextTick(sync_desk_buttons));
+
+function on_context_changed() {
+	ctx_ref.value = get_context();
+}
+
+onMounted(async () => {
+	window.$(document).on("page-change.envoi-multiple-island", () => nextTick(sync_desk_buttons));
+	window.$(document).on("axeane-context-change.envoi-multiple-island", on_context_changed);
+	setTimeout(sync_desk_buttons, 60);
+	await load_targets();
+});
+
+onUnmounted(() => {
+	window.$(document).off("page-change.envoi-multiple-island");
+	window.$(document).off("axeane-context-change.envoi-multiple-island");
+	clear_desk_buttons();
 });
 </script>
 
 <template>
-	<div class="h-full overflow-y-auto pb-10">
-		<div class="mx-auto w-full max-w-3xl px-6">
-			<!-- Mensuelle workbooks: the months come from the sheets -->
-			<div
-				v-if="is_mensuelle"
-				class="rounded-lg border border-surface-gray-2 bg-surface-gray-1 px-4 py-3 text-p-sm text-ink-gray-6"
-			>
-				{{
-					__(
-						"Classeur de declaration mensuelle: il est decoupe en une Mensuelle par feuille mensuelle (DM 01 a dm 10). L'onglet RECAP sert de controle et les feuilles de travail sont ignorees."
-					)
-				}}
-			</div>
+	<div class="envoi-island h-full overflow-y-auto" :class="is_dark ? 'is-dark' : ''">
+		<div v-if="render_error" class="mx-auto w-full max-w-[1320px] px-4 pt-4">
+			<pre class="em-err-box whitespace-pre-wrap rounded-xl p-3.5 text-[13px]">{{ render_error }}</pre>
+		</div>
 
-			<!-- Period and document type -->
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-[170px_120px_1fr]">
-				<FormControl
-					v-if="!is_mensuelle"
-					type="select"
-					:label="__('Mois')"
-					v-model="month"
-					:options="month_options"
-					:placeholder="types_error ? __('Erreur de chargement') : __('Choisir mois')"
-					size="md"
-					fill-width
-				/>
-				<FormControl v-if="!is_mensuelle" type="number" :label="__('Annee')" v-model="year" size="md" fill-width />
-				<FormControl
-					type="select"
-					:label="__('Type document')"
-					v-model="doctype"
-					:options="type_options"
-					:placeholder="types_error ? __('Erreur de chargement') : __('Choisir type')"
-					size="md"
-					fill-width
-				/>
-			</div>
-
-			<!-- Dropzone -->
-			<div
-				class="mt-6 flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-10 text-center transition-colors"
-				:class="
-					dragging
-						? 'border-ink-gray-4 bg-surface-gray-2'
-						: 'border-surface-gray-3 bg-surface-gray-1 hover:bg-surface-gray-2'
-				"
-				@click="pick_files"
-				@dragover.prevent="dragging = true"
-				@dragleave.prevent="dragging = false"
-				@drop.prevent="on_drop"
-			>
-				<svg
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.5"
-					class="size-8 text-ink-gray-3"
-				>
-					<path d="M12 16V4m0 0 4 4m-4-4L8 8" stroke-linecap="round" stroke-linejoin="round" />
-					<path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" />
-				</svg>
-				<div class="text-p-medium text-ink-gray-6">{{ __("Faites glisser des fichiers ici") }}</div>
-				<div class="text-p-sm text-ink-gray-4">
-					{{ __("pdf, jpg, jpeg, png, tif, tiff ou xlsx") }}
+		<main class="mx-auto w-full max-w-[1320px] space-y-4 p-4 pb-16">
+			<!-- Context Sub-bar -->
+			<div class="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+				<div class="em-lbl flex items-center gap-2">
+					<span class="size-1.5 rounded-full bg-emerald-500"></span>
+					<span class="em-strong font-semibold">{{ context_headline || __("Contexte comptable") }}</span>
+					<span class="em-faint">·</span>
+					<span>{{ __("Import groupé PDF, images et XLSX") }}</span>
 				</div>
-				<Button variant="solid" size="sm" class="mt-2" @click.stop="pick_files">
-					{{ __("Choisir des documents") }}
-				</Button>
+				<span class="em-pill-blue rounded-full px-2.5 py-0.5 text-[11px] font-medium">
+					{{ __("Batch Upload") }}
+				</span>
 			</div>
-			<input ref="file_input" type="file" multiple class="hidden" :accept="ALLOWED.map((ext) => '.' + ext).join(',')" @change="on_pick" />
 
-			<!-- File queue -->
-			<div
-				v-if="items.length"
-				class="mt-6 divide-y divide-surface-gray-2 rounded-lg border border-surface-gray-2 bg-surface-white"
-			>
-				<div v-for="item in items" :key="item.id" class="flex items-center gap-4 px-4 py-3">
-					<div class="min-w-0 flex-1">
-						<div class="truncate text-p-medium text-ink-gray-9">{{ item.name }}</div>
-						<div class="text-p-sm text-ink-gray-5">{{ fmt_size(item.size) }}</div>
+			<!-- KPI Summary Strip -->
+			<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+				<div class="em-card rounded-xl p-3.5">
+					<div class="em-lbl text-[11px] font-semibold uppercase tracking-wider">{{ __("En attente d'envoi") }}</div>
+					<div class="em-strong mt-1 font-mono text-[20px] font-bold tabular-nums">{{ kpi_pending }}</div>
+					<div class="em-lbl mt-0.5 text-[12px]">{{ __("Fichiers prêts dans la file") }}</div>
+				</div>
+				<div class="em-card rounded-xl p-3.5">
+					<div class="em-blue-text text-[11px] font-semibold uppercase tracking-wider">{{ __("En cours d'envoi") }}</div>
+					<div class="em-blue-text mt-1 font-mono text-[20px] font-bold tabular-nums">{{ kpi_running }}</div>
+					<div class="em-lbl mt-0.5 text-[12px]">{{ __("Transfert & création") }}</div>
+				</div>
+				<div class="em-card rounded-xl p-3.5">
+					<div class="em-ok-text text-[11px] font-semibold uppercase tracking-wider">{{ __("Envoyés / Prêts") }}</div>
+					<div class="em-ok-text mt-1 font-mono text-[20px] font-bold tabular-nums">{{ kpi_done }}</div>
+					<div class="em-lbl mt-0.5 text-[12px]">{{ __("Documents créés ou analysés") }}</div>
+				</div>
+				<div class="em-card rounded-xl p-3.5">
+					<div class="em-err-text text-[11px] font-semibold uppercase tracking-wider">{{ __("Erreurs") }}</div>
+					<div class="em-err-text mt-1 font-mono text-[20px] font-bold tabular-nums">{{ kpi_error }}</div>
+					<div class="em-lbl mt-0.5 text-[12px]">{{ __("À vérifier ou renvoyer") }}</div>
+				</div>
+			</div>
+
+			<!-- Upload Configuration & Dropzone Card -->
+			<section class="em-card space-y-4 rounded-xl p-5">
+				<!-- Mensuelle info banner -->
+				<div v-if="is_mensuelle" class="em-info-box rounded-xl px-4 py-3 text-[12.5px]">
+					{{
+						__(
+							"Classeur de déclaration mensuelle : il est analysé en une Mensuelle par feuille mensuelle (DM 01 à dm 10). L'onglet RECAP sert de contrôle et les feuilles de travail sont ignorées."
+						)
+					}}
+				</div>
+
+				<!-- Mois + Type document (NO Année dropdown — fiscal year comes from context chooser) -->
+				<div class="em-form-grid grid grid-cols-1 gap-4" :class="is_mensuelle ? 'md:grid-cols-1' : 'md:grid-cols-2'">
+					<div v-if="!is_mensuelle">
+						<FormControl
+							v-model="month"
+							type="select"
+							:label="__('Mois')"
+							:options="month_options"
+							:placeholder="types_error ? __('Erreur de chargement') : __('Choisir mois')"
+							size="md"
+							fill-width
+						/>
+						<div class="em-faint mt-1 text-[11px]">
+							{{ __("Exercice actif :") }} <strong class="font-mono">{{ year }}</strong>
+						</div>
 					</div>
-					<div class="w-40 shrink-0">
-						<Progress :value="item.progress" />
-					</div>
-					<div class="w-24 shrink-0 text-center" :title="item.error || ''">
-						<Badge
-							v-if="status_of(item)"
-							variant="subtle"
-							size="sm"
-							:theme="status_of(item).theme"
-							:label="status_of(item).label"
+					<div>
+						<FormControl
+							v-model="doctype"
+							type="select"
+							:label="__('Type document')"
+							:options="type_options"
+							:placeholder="types_loading ? __('Chargement...') : types_error ? __('Erreur de chargement') : __('Choisir type')"
+							size="md"
+							fill-width
 						/>
 					</div>
-					<Button
-						variant="ghost"
-						:label="__('Retirer')"
-						:disabled="item.status === 'uploading' || sending"
-						@click="remove_item(item)"
-					/>
 				</div>
-			</div>
 
-			<!-- Mensuelle workbook preview: one row per monthly sheet -->
-			<div v-if="preview_count" class="mt-6 space-y-4">
+				<!-- Drag & Drop Zone -->
 				<div
-					v-for="(preview, file_url) in previews"
-					:key="file_url"
-					class="rounded-lg border border-surface-gray-2 bg-surface-white"
+					class="em-dropzone cursor-pointer rounded-xl p-8 text-center transition-all"
+					:class="dragging ? 'is-dragover' : ''"
+					@click="pick_files"
+					@dragover.prevent="dragging = true"
+					@dragleave.prevent="dragging = false"
+					@drop.prevent="on_drop"
 				>
-					<div class="flex items-center justify-between border-b border-surface-gray-2 px-4 py-2">
-						<div class="text-p-medium text-ink-gray-9">{{ file_url.split('/').pop() }}</div>
-						<label class="flex items-center gap-2 text-p-sm text-ink-gray-6">
-							<input type="checkbox" v-model="overwrite" />
-							{{ __("Remplacer les documents Pending existants") }}
-						</label>
+					<input
+						ref="file_input"
+						type="file"
+						multiple
+						class="hidden"
+						:accept="ALLOWED.map((ext) => '.' + ext).join(',')"
+						@change="on_pick"
+					/>
+					<div class="em-drop-icon mx-auto mb-3 flex size-12 items-center justify-center rounded-xl">
+						<svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
+							<path d="M12 12v9" />
+							<path d="m16 16-4-4-4 4" />
+						</svg>
 					</div>
-					<table class="w-full border-collapse text-left">
+					<div class="em-strong text-[14px] font-semibold">{{ __("Faites glisser des fichiers ici") }}</div>
+					<div class="em-lbl mt-1 text-[12px]">
+						{{ __("pdf, jpg, jpeg, png, tif, tiff ou xlsx · Jusqu'à 50 fichiers par lot") }}
+					</div>
+					<button
+						type="button"
+						class="em-btn em-btn-outline mt-4 h-9 px-4 text-[12px] font-semibold shadow-sm"
+						@click.stop="pick_files"
+					>
+						<span>{{ __("Choisir des documents") }}</span>
+					</button>
+				</div>
+
+				<!-- Actions Row -->
+				<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+					<div class="flex flex-wrap items-center gap-3 text-[12px]">
+						<span v-if="summary" class="em-lbl font-medium">{{ summary }}</span>
+						<button
+							v-if="open_list_doctype"
+							type="button"
+							class="em-blue-text font-semibold hover:underline"
+							@click="open_list(open_list_doctype)"
+						>
+							{{ __("Ouvrir la liste →") }}
+						</button>
+					</div>
+					<div class="flex items-center gap-2">
+						<button
+							type="button"
+							class="em-btn em-btn-outline h-9 px-3.5 text-[12px]"
+							:disabled="!can_cancel || sending"
+							@click="cancel"
+						>
+							{{ __("Annuler") }}
+						</button>
+						<button
+							type="button"
+							class="em-btn em-btn-primary h-9 px-4 text-[12px] font-semibold shadow-sm"
+							:disabled="!can_send || sending"
+							@click="send"
+						>
+							<span>{{ sending ? __("Envoi en cours...") : send_btn_label }}</span>
+						</button>
+					</div>
+				</div>
+			</section>
+
+			<!-- Staging Queue Table Card -->
+			<section class="em-card overflow-hidden rounded-xl">
+				<div class="em-card-bar flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+					<div class="flex items-center gap-2">
+						<h2 class="em-strong text-[12px] font-semibold uppercase tracking-wider">{{ __("File d'envoi") }}</h2>
+						<span class="em-pill-neutral rounded-full px-2 py-0.5 font-mono text-[11px] font-medium">
+							{{ items.length }} {{ items.length > 1 ? __("fichiers") : __("fichier") }}
+						</span>
+					</div>
+					<div class="em-lbl text-[11px]">
+						{{ __("Période cible :") }} <strong class="font-mono">{{ period_label }}</strong>
+					</div>
+				</div>
+
+				<div v-if="items.length" class="overflow-x-auto">
+					<table class="w-full min-w-[760px] border-collapse text-left text-[12px]">
 						<thead>
-							<tr class="bg-surface-gray-1 text-p-xs uppercase text-ink-gray-5">
-								<th class="px-4 py-2">{{ __("Feuille") }}</th>
-								<th class="px-4 py-2">{{ __("Mois") }}</th>
-								<th class="px-4 py-2">{{ __("Layout") }}</th>
-								<th class="px-4 py-2">{{ __("Mensuelle") }}</th>
-								<th class="px-4 py-2">{{ __("Declaration (Entries)") }}</th>
-								<th class="px-4 py-2">{{ __("Erreurs") }}</th>
+							<tr class="em-grid-head text-[10.5px] uppercase tracking-wider">
+								<th class="min-w-[240px] px-3 py-2.5 font-semibold">{{ __("Fichier") }}</th>
+								<th class="w-[175px] px-2 py-2.5 font-semibold">{{ __("Type document") }}</th>
+								<th class="w-[100px] px-2 py-2.5 font-semibold">{{ __("Période") }}</th>
+								<th class="w-[90px] px-2 py-2.5 text-right font-semibold">{{ __("Taille") }}</th>
+								<th class="w-[155px] px-2 py-2.5 font-semibold">{{ __("Progression") }}</th>
+								<th class="w-[140px] px-3 py-2.5 font-semibold">{{ __("Statut") }}</th>
+								<th class="w-10 px-2 py-2.5"></th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-surface-gray-2">
-							<tr v-for="sheet in preview.sheets" :key="sheet.sheet">
-								<td class="px-4 py-2 text-p-sm text-ink-gray-9">{{ sheet.sheet }}</td>
-								<td class="px-4 py-2 text-p-sm text-ink-gray-7">{{ sheet.month }}</td>
-								<td class="px-4 py-2 text-p-sm text-ink-gray-7">{{ sheet.layout }}</td>
-								<td class="px-4 py-2 text-p-sm">
-									<Badge
-										variant="subtle"
-										size="sm"
-										:theme="sheet_status_theme(sheet)"
-										:label="sheet.existing_mensuelle ? sheet.existing_mensuelle + ' (' + sheet.existing_status + ')' : '—'"
-									/>
+						<tbody class="em-grid-body">
+							<tr v-for="item in items" :key="item.id" class="em-grid-row transition-colors">
+								<td class="px-3 py-2.5">
+									<div class="flex min-w-0 items-center gap-2.5">
+										<span class="em-file-icon flex size-7 shrink-0 items-center justify-center rounded-lg">
+											<svg v-if="file_kind(item.name) === 'xlsx'" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+												<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+												<path d="M14 2v6h6M8 13h8M8 17h8M12 13v4" />
+											</svg>
+											<svg v-else-if="file_kind(item.name) === 'pdf'" class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+												<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+												<path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
+											</svg>
+											<svg v-else class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+												<rect x="3" y="3" width="18" height="18" rx="2" />
+												<circle cx="9" cy="9" r="2" />
+												<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+											</svg>
+										</span>
+										<div class="min-w-0">
+											<div class="em-strong truncate font-medium">{{ item.name }}</div>
+											<div v-if="item.error" class="em-err-text truncate text-[11px]" :title="item.error">{{ item.error }}</div>
+										</div>
+									</div>
 								</td>
-								<td class="px-4 py-2 text-p-sm text-ink-gray-7">
-									{{ sheet.declaration ? sheet.declaration + ' (' + sheet.declaration_status + ')' : '—' }}
+								<td class="px-2 py-2">
+									<span class="em-pill-neutral rounded-md px-2 py-0.5 text-[11px] font-medium">
+										{{ doctype || "—" }}
+									</span>
 								</td>
-								<td class="px-4 py-2 text-p-sm" :class="sheet.errors.length ? 'text-ink-red-6' : 'text-ink-gray-5'">
-									{{ sheet.errors.length ? sheet.errors.join(' ; ') : '—' }}
+								<td class="em-lbl px-2 py-2 font-mono">{{ period_label }}</td>
+								<td class="em-lbl px-2 py-2 text-right font-mono tabular-nums">{{ fmt_size(item.size) }}</td>
+								<td class="px-2 py-2">
+									<div class="flex items-center gap-2">
+										<div class="flex-1">
+											<Progress :value="item.progress" />
+										</div>
+										<span class="em-faint w-8 text-right font-mono text-[10.5px]">{{ item.progress }}%</span>
+									</div>
+								</td>
+								<td class="px-3 py-2" :title="item.error || ''">
+									<span class="em-pill" :class="status_meta(item).cls">
+										<span v-if="status_meta(item).spin" class="size-2.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+										{{ status_meta(item).label }}
+									</span>
+								</td>
+								<td class="px-2 py-2 text-center">
+									<button
+										type="button"
+										class="em-remove-btn rounded p-1"
+										:disabled="item.status === 'uploading' || sending"
+										:title="__('Retirer')"
+										@click="remove_item(item)"
+									>
+										<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+											<path d="M18 6 6 18M6 6l12 12" />
+										</svg>
+									</button>
 								</td>
 							</tr>
 						</tbody>
 					</table>
 				</div>
-				<Button variant="solid" :label="__('Importer les declarations')" :loading="importing" :disabled="!can_import" @click="import_workbooks" />
-			</div>
 
-			<!-- Actions -->
-			<div class="mt-6 flex items-center gap-3">
-				<Button
-					variant="solid"
-					:label="is_mensuelle ? __('Analyser') : __('Envoyer')"
-					:loading="sending"
-					:disabled="!can_send"
-					@click="send"
-				/>
-				<Button
-					variant="subtle"
-					:label="__('Annuler')"
-					:disabled="!can_cancel || sending"
-					@click="cancel"
-				/>
-				<span v-if="summary" class="text-p-sm text-ink-gray-5">{{ summary }}</span>
-				<Button
-					v-if="open_list_doctype"
-					variant="ghost"
-					:label="__('Ouvrir la liste')"
-					@click="open_list(open_list_doctype)"
-				/>
-			</div>
-		</div>
+				<div v-else class="em-lbl py-10 text-center text-[12.5px]">
+					{{ __("Aucun document dans la file — glissez vos fichiers PDF, images ou Excel ci-dessus.") }}
+				</div>
+			</section>
+
+			<!-- Mensuelle workbook preview: one row per monthly sheet -->
+			<section v-if="preview_count" class="space-y-4">
+				<div
+					v-for="(preview, file_url) in previews"
+					:key="file_url"
+					class="em-card overflow-hidden rounded-xl"
+				>
+					<div class="em-card-bar flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+						<div class="em-strong text-[13px] font-semibold">{{ file_url.split("/").pop() }}</div>
+						<label class="em-lbl flex cursor-pointer items-center gap-2 text-[12px]">
+							<input v-model="overwrite" type="checkbox" class="size-4 rounded border-slate-300 text-blue-600" />
+							<span>{{ __("Remplacer les documents Pending existants") }}</span>
+						</label>
+					</div>
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[700px] border-collapse text-left text-[12px]">
+							<thead>
+								<tr class="em-grid-head text-[10.5px] uppercase tracking-wider">
+									<th class="px-4 py-2 font-semibold">{{ __("Feuille") }}</th>
+									<th class="px-4 py-2 font-semibold">{{ __("Mois") }}</th>
+									<th class="px-4 py-2 font-semibold">{{ __("Layout") }}</th>
+									<th class="px-4 py-2 font-semibold">{{ __("Mensuelle") }}</th>
+									<th class="px-4 py-2 font-semibold">{{ __("Declaration (Entries)") }}</th>
+									<th class="px-4 py-2 font-semibold">{{ __("Erreurs") }}</th>
+								</tr>
+							</thead>
+							<tbody class="em-grid-body">
+								<tr v-for="sheet in preview.sheets" :key="sheet.sheet" class="em-grid-row">
+									<td class="em-strong px-4 py-2 font-medium">{{ sheet.sheet }}</td>
+									<td class="em-lbl px-4 py-2 font-mono">{{ sheet.month }}</td>
+									<td class="em-lbl px-4 py-2">{{ sheet.layout }}</td>
+									<td class="px-4 py-2">
+										<Badge
+											variant="subtle"
+											size="sm"
+											:theme="sheet_status_theme(sheet)"
+											:label="sheet.existing_mensuelle ? `${sheet.existing_mensuelle} (${sheet.existing_status})` : '—'"
+										/>
+									</td>
+									<td class="em-lbl px-4 py-2">
+										{{ sheet.declaration ? `${sheet.declaration} (${sheet.declaration_status})` : "—" }}
+									</td>
+									<td class="px-4 py-2" :class="sheet.errors.length ? 'em-err-text font-medium' : 'em-lbl'">
+										{{ sheet.errors.length ? sheet.errors.join(" ; ") : "—" }}
+									</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+				<div class="flex justify-end">
+					<Button
+						variant="solid"
+						:label="__('Importer les déclarations')"
+						:loading="importing"
+						:disabled="!can_import"
+						@click="import_workbooks"
+					/>
+				</div>
+			</section>
+		</main>
 	</div>
 </template>
+
+<style scoped>
+/* ── Light Design Tokens ─────────────────────────────────────────────────── */
+.envoi-island {
+	--em-canvas: #f5f6f8;
+	--em-surface: #ffffff;
+	--em-surface-alt: rgba(248, 250, 252, 0.72);
+	--em-surface-head: #f8fafc;
+	--em-surface-track: #f1f5f9;
+	--em-surface-hover: rgba(239, 246, 255, 0.45);
+	--em-border: #e2e8f0;
+	--em-border-input: #d1d5db;
+	--em-divider: #f1f5f9;
+	--em-text: #0f172a;
+	--em-text-secondary: #334155;
+	--em-text-muted: #64748b;
+	--em-text-faint: #94a3b8;
+	--em-blue-bg: #eff6ff;
+	--em-blue-fg: #1d4ed8;
+	--em-blue-bd: #bfdbfe;
+	--em-accent: #1d4ed8;
+	--em-accent-hover: #1e40af;
+	--em-ok-bg: #ecfdf5;
+	--em-ok-fg: #047857;
+	--em-ok-bd: #a7f3d0;
+	--em-err-bg: #fef2f2;
+	--em-err-fg: #b91c1c;
+	--em-err-bd: #fecaca;
+	--em-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+
+	background: var(--em-canvas);
+	color: var(--em-text);
+	font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* ── Exact Frappe Espresso Dark Mode Tokens ──────────────────────────────── */
+.envoi-island.is-dark,
+:global([data-theme="dark"] .envoi-island) {
+	--em-canvas: #171717;
+	--em-surface: #1f1f1f;
+	--em-surface-alt: #242424;
+	--em-surface-head: #242424;
+	--em-surface-track: #292929;
+	--em-surface-hover: #292929;
+	--em-border: #383838;
+	--em-border-input: #424242;
+	--em-divider: #292929;
+	--em-text: #f8f8f8;
+	--em-text-secondary: #d9d9d9;
+	--em-text-muted: #999999;
+	--em-text-faint: #7a7a7a;
+	--em-blue-bg: #0f233d;
+	--em-blue-fg: #76bef9;
+	--em-blue-bd: #063465;
+	--em-accent: #2563eb;
+	--em-accent-hover: #3b82f6;
+	--em-ok-bg: #0a3020;
+	--em-ok-fg: #7edaa1;
+	--em-ok-bd: #173b2c;
+	--em-err-bg: #4c0d0d;
+	--em-err-fg: #f79596;
+	--em-err-bd: #6b1515;
+	--em-shadow: none;
+
+	color-scheme: dark;
+}
+
+.em-card { background: var(--em-surface); border: 1px solid var(--em-border); box-shadow: var(--em-shadow); }
+.em-card-bar { background: var(--em-surface-alt); border-bottom: 1px solid var(--em-border); }
+.em-grid-head { background: var(--em-surface-head); border-bottom: 1px solid var(--em-border); color: var(--em-text-muted); }
+.em-grid-body > tr + tr { border-top: 1px solid var(--em-divider); }
+.em-grid-row:hover { background: var(--em-surface-hover); }
+.em-strong { color: var(--em-text); }
+.em-lbl { color: var(--em-text-muted); }
+.em-faint { color: var(--em-text-faint); }
+.em-blue-text { color: var(--em-blue-fg); }
+.em-ok-text { color: var(--em-ok-fg); }
+.em-err-text { color: var(--em-err-fg); }
+
+.em-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border-radius: 9999px;
+	font-size: 11px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.em-pill-neutral { background: var(--em-surface-track); color: var(--em-text-secondary); border: 1px solid var(--em-border); }
+.em-pill-blue { background: var(--em-blue-bg); color: var(--em-blue-fg); border: 1px solid var(--em-blue-bd); }
+.em-pill-ok { background: var(--em-ok-bg); color: var(--em-ok-fg); border: 1px solid var(--em-ok-bd); }
+.em-pill-err { background: var(--em-err-bg); color: var(--em-err-fg); border: 1px solid var(--em-err-bd); }
+.em-info-box { background: var(--em-blue-bg); border: 1px solid var(--em-blue-bd); color: var(--em-blue-fg); }
+.em-err-box { background: var(--em-err-bg); border: 1px solid var(--em-err-bd); color: var(--em-err-fg); }
+
+.em-file-icon {
+	background: var(--em-surface-track);
+	border: 1px solid var(--em-border);
+	color: var(--em-text-muted);
+}
+
+.em-dropzone {
+	border: 2px dashed var(--em-border-input);
+	background: var(--em-surface-head);
+}
+.em-dropzone:hover,
+.em-dropzone.is-dragover {
+	border-color: var(--em-blue-fg);
+	background: var(--em-blue-bg);
+}
+.em-drop-icon {
+	background: var(--em-blue-bg);
+	color: var(--em-blue-fg);
+	border: 1px solid var(--em-blue-bd);
+}
+
+.em-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	border-radius: 8px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.em-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.em-btn-outline {
+	background: var(--em-surface);
+	border: 1px solid var(--em-border);
+	color: var(--em-text-secondary);
+}
+.em-btn-outline:hover:not(:disabled) {
+	background: var(--em-surface-track);
+	color: var(--em-text);
+}
+.em-btn-primary {
+	background: var(--em-accent);
+	border: 1px solid var(--em-accent);
+	color: #ffffff;
+}
+.em-btn-primary:hover:not(:disabled) {
+	background: var(--em-accent-hover);
+	border-color: var(--em-accent-hover);
+}
+.em-remove-btn { color: var(--em-text-faint); cursor: pointer; }
+.em-remove-btn:hover:not(:disabled) { background: var(--em-err-bg); color: var(--em-err-fg); }
+.em-remove-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.em-form-grid :deep(label),
+.em-form-grid :deep([data-slot="label"]) {
+	font-size: 11px !important;
+	font-weight: 600 !important;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--em-text-muted) !important;
+	margin-bottom: 5px !important;
+}
+.em-form-grid :deep(select),
+.em-form-grid :deep(input) {
+	height: 36px !important;
+	min-height: 36px !important;
+	border-radius: 8px !important;
+	border: 1px solid var(--em-border-input) !important;
+	background-color: var(--em-surface) !important;
+	color: var(--em-text) !important;
+	font-size: 12.5px !important;
+}
+.envoi-island.is-dark .em-form-grid :deep(select),
+.envoi-island.is-dark .em-form-grid :deep(input),
+:global([data-theme="dark"] .envoi-island .em-form-grid select),
+:global([data-theme="dark"] .envoi-island .em-form-grid input) {
+	background-color: #242424 !important;
+}
+</style>
