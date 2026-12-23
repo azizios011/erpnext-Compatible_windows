@@ -918,27 +918,65 @@ onBeforeUnmount(() => {
 .ra-cell { width: 100%; background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 3px 5px; font-size: 11.5px; }
 .ra-cell:focus { outline: none; background: #fff; border-color: #2490ef; }
 
-/* Espresso dark mode (scoped per Frappe island convention) */
-.ra-island.is-dark, :global([data-theme="dark"] .ra-island) { background: #171717 !important; color: #f3f3f3 !important; }
-.ra-island.is-dark .ra-card, :global([data-theme="dark"] .ra-island .ra-card) { background: #1f1f1f !important; border-color: #343434 !important; }
-.ra-island.is-dark .bg-white, :global([data-theme="dark"] .ra-island .bg-white) { background-color: #1f1f1f !important; }
-.ra-island.is-dark .bg-gray-50, .ra-island.is-dark .bg-gray-50\/70, .ra-island.is-dark .bg-\[\#f8f9fb\],
-:global([data-theme="dark"] .ra-island .bg-gray-50), :global([data-theme="dark"] .ra-island .bg-gray-50\/70), :global([data-theme="dark"] .ra-island .bg-\[\#f8f9fb\]) { background-color: #1a1a1a !important; }
-.ra-island.is-dark .ra-kpi-blue, :global([data-theme="dark"] .ra-island .ra-kpi-blue) { background: rgba(37, 99, 235, 0.12) !important; border-color: rgba(59, 130, 246, 0.35) !important; }
-.ra-island.is-dark .ra-kpi-amber, :global([data-theme="dark"] .ra-island .ra-kpi-amber) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; }
-.ra-island.is-dark .ra-dropdown, :global([data-theme="dark"] .ra-island .ra-dropdown) { background: #262626 !important; border-color: #3f3f3f !important; }
-.ra-island.is-dark .border-gray-200, .ra-island.is-dark .border-gray-100,
-:global([data-theme="dark"] .ra-island .border-gray-200), :global([data-theme="dark"] .ra-island .border-gray-100) { border-color: #343434 !important; }
-.ra-island.is-dark .text-gray-900, .ra-island.is-dark .text-gray-800, .ra-island.is-dark .text-gray-700,
+/* Espresso dark mode (deep + global so PDF viewer and child panels inherit) */
+.ra-island.is-dark, :global([data-theme="dark"] .ra-island) { background: #171717 !important; color: #f8f8f8 !important; color-scheme: dark; }
+.ra-island.is-dark :deep(.ra-card), :global([data-theme="dark"] .ra-island .ra-card) { background: #1f1f1f !important; border-color: #343434 !important; }
+.ra-island.is-dark :deep(.bg-white), :global([data-theme="dark"] .ra-island .bg-white) { background-color: #1f1f1f !important; }
+.ra-island.is-dark :deep(.bg-white\/80), :global([data-theme="dark"] .ra-island .bg-white\/80) { background-color: rgba(31, 31, 31, 0.92) !important; }
+.ra-island.is-dark :deep(.bg-gray-50), .ra-island.is-dark :deep(.bg-gray-50\/70), .ra-island.is-dark :deep(.bg-gray-50\/50),
+.ra-island.is-dark :deep(.bg-\[\#f8f9fb\]), .ra-island.is-dark :deep(.bg-\[\#f4f5f7\]), .ra-island.is-dark :deep(.bg-\[\#f5f6f8\]),
+:global([data-theme="dark"] .ra-island .bg-gray-50), :global([data-theme="dark"] .ra-island .bg-gray-50\/70), :global([data-theme="dark"] .ra-island .bg-gray-50\/50),
+:global([data-theme="dark"] .ra-island .bg-\[\#f8f9fb\]), :global([data-theme="dark"] .ra-island .bg-\[\#f4f5f7\]), :global([data-theme="dark"] .ra-island .bg-\[\#f5f6f8\]) { background-color: #1a1a1a !important; }
+.ra-island.is-dark :deep(.bg-\[\#e9edf2\]), .ra-island.is-dark :deep(.bg-gray-100),
+:global([data-theme="dark"] .ra-island .bg-\[\#e9edf2\]), :global([data-theme="dark"] .ra-island .bg-gray-100) { background-color: #171717 !important; }
+.ra-island.is-dark :deep(.bg-gray-200), :global([data-theme="dark"] .ra-island .bg-gray-200) { background-color: #2e2e2e !important; }
+.ra-island.is-dark :deep(.bg-blue-50), .ra-island.is-dark :deep(.bg-blue-50\/25), .ra-island.is-dark :deep(.bg-blue-50\/40), .ra-island.is-dark :deep(.bg-blue-100),
+:global([data-theme="dark"] .ra-island .bg-blue-50), :global([data-theme="dark"] .ra-island .bg-blue-50\/25), :global([data-theme="dark"] .ra-island .bg-blue-50\/40), :global([data-theme="dark"] .ra-island .bg-blue-100) { background-color: rgba(37, 99, 235, 0.16) !important; }
+.ra-island.is-dark :deep(.bg-emerald-50), .ra-island.is-dark :deep(.bg-emerald-50\/40), .ra-island.is-dark :deep(.bg-emerald-100),
+:global([data-theme="dark"] .ra-island .bg-emerald-50), :global([data-theme="dark"] .ra-island .bg-emerald-50\/40), :global([data-theme="dark"] .ra-island .bg-emerald-100) { background-color: rgba(5, 150, 105, 0.16) !important; }
+.ra-island.is-dark :deep(.bg-amber-50), .ra-island.is-dark :deep(.bg-amber-50\/40), .ra-island.is-dark :deep(.bg-amber-50\/70), .ra-island.is-dark :deep(.bg-amber-100),
+:global([data-theme="dark"] .ra-island .bg-amber-50), :global([data-theme="dark"] .ra-island .bg-amber-50\/40), :global([data-theme="dark"] .ra-island .bg-amber-50\/70), :global([data-theme="dark"] .ra-island .bg-amber-100) { background-color: rgba(217, 119, 6, 0.18) !important; }
+.ra-island.is-dark :deep(.bg-rose-50), .ra-island.is-dark :deep(.bg-red-50),
+:global([data-theme="dark"] .ra-island .bg-rose-50), :global([data-theme="dark"] .ra-island .bg-red-50) { background-color: rgba(225, 29, 72, 0.16) !important; }
+.ra-island.is-dark :deep(.ra-info-banner), :global([data-theme="dark"] .ra-island .ra-info-banner) { background: rgba(37, 99, 235, 0.12) !important; border-color: rgba(59, 130, 246, 0.35) !important; color: #bfdbfe !important; }
+.ra-island.is-dark :deep(.ra-warn-banner), :global([data-theme="dark"] .ra-island .ra-warn-banner) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; color: #fde68a !important; }
+.ra-island.is-dark :deep(.ra-party-payer), .ra-island.is-dark :deep(.ra-party-cli), .ra-island.is-dark :deep(.ra-kpi-blue),
+:global([data-theme="dark"] .ra-island .ra-party-payer), :global([data-theme="dark"] .ra-island .ra-party-cli), :global([data-theme="dark"] .ra-island .ra-kpi-blue) { background: rgba(37, 99, 235, 0.09) !important; border-color: rgba(59, 130, 246, 0.3) !important; }
+.ra-island.is-dark :deep(.ra-party-benef), .ra-island.is-dark :deep(.ra-party-ent), .ra-island.is-dark :deep(.ra-kpi-neutral),
+:global([data-theme="dark"] .ra-island .ra-party-benef), :global([data-theme="dark"] .ra-island .ra-party-ent), :global([data-theme="dark"] .ra-island .ra-kpi-neutral) { background: #1c1c1c !important; border-color: #343434 !important; }
+.ra-island.is-dark :deep(.ra-kpi-amber), :global([data-theme="dark"] .ra-island .ra-kpi-amber) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; }
+.ra-island.is-dark :deep(.ra-kpi-green), :global([data-theme="dark"] .ra-island .ra-kpi-green) { background: rgba(5, 150, 105, 0.14) !important; border-color: rgba(16, 185, 129, 0.35) !important; }
+.ra-island.is-dark :deep(.ra-dropdown), :global([data-theme="dark"] .ra-island .ra-dropdown) { background: #262626 !important; border-color: #3f3f3f !important; }
+.ra-island.is-dark :deep(.border-gray-300), .ra-island.is-dark :deep(.border-gray-200), .ra-island.is-dark :deep(.border-gray-100),
+:global([data-theme="dark"] .ra-island .border-gray-300), :global([data-theme="dark"] .ra-island .border-gray-200), :global([data-theme="dark"] .ra-island .border-gray-100) { border-color: #383838 !important; }
+.ra-island.is-dark :deep(.border-blue-200), :global([data-theme="dark"] .ra-island .border-blue-200) { border-color: rgba(59, 130, 246, 0.35) !important; }
+.ra-island.is-dark :deep(.border-emerald-200), :global([data-theme="dark"] .ra-island .border-emerald-200) { border-color: rgba(16, 185, 129, 0.35) !important; }
+.ra-island.is-dark :deep(.border-amber-200), :global([data-theme="dark"] .ra-island .border-amber-200) { border-color: rgba(245, 158, 11, 0.35) !important; }
+.ra-island.is-dark :deep(.border-rose-200), .ra-island.is-dark :deep(.border-red-200),
+:global([data-theme="dark"] .ra-island .border-rose-200), :global([data-theme="dark"] .ra-island .border-red-200) { border-color: rgba(244, 63, 94, 0.35) !important; }
+.ra-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+.ra-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"] .ra-island .divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"] .ra-island .divide-gray-200 > :not([hidden]) ~ :not([hidden])) { border-color: #2c2c2c !important; }
+.ra-island.is-dark :deep(.text-gray-900), .ra-island.is-dark :deep(.text-gray-800), .ra-island.is-dark :deep(.text-gray-700),
 :global([data-theme="dark"] .ra-island .text-gray-900), :global([data-theme="dark"] .ra-island .text-gray-800), :global([data-theme="dark"] .ra-island .text-gray-700) { color: #f3f3f3 !important; }
-.ra-island.is-dark .text-gray-600, .ra-island.is-dark .text-gray-500, .ra-island.is-dark .ra-label,
-:global([data-theme="dark"] .ra-island .text-gray-600), :global([data-theme="dark"] .ra-island .text-gray-500), :global([data-theme="dark"] .ra-island .ra-label) { color: #a3a3a3 !important; }
-.ra-island.is-dark .text-blue-700, .ra-island.is-dark .text-blue-900, .ra-island.is-dark .text-blue-600,
-:global([data-theme="dark"] .ra-island .text-blue-700), :global([data-theme="dark"] .ra-island .text-blue-900), :global([data-theme="dark"] .ra-island .text-blue-600) { color: #93c5fd !important; }
-.ra-island.is-dark .text-amber-800, .ra-island.is-dark .text-amber-900, .ra-island.is-dark .text-amber-700,
+.ra-island.is-dark :deep(.text-gray-600), .ra-island.is-dark :deep(.text-gray-500), .ra-island.is-dark :deep(.text-gray-400), .ra-island.is-dark :deep(.ra-label),
+:global([data-theme="dark"] .ra-island .text-gray-600), :global([data-theme="dark"] .ra-island .text-gray-500), :global([data-theme="dark"] .ra-island .text-gray-400), :global([data-theme="dark"] .ra-island .ra-label) { color: #a3a3a3 !important; }
+.ra-island.is-dark :deep(.text-amber-800), .ra-island.is-dark :deep(.text-amber-900), .ra-island.is-dark :deep(.text-amber-700),
 :global([data-theme="dark"] .ra-island .text-amber-800), :global([data-theme="dark"] .ra-island .text-amber-900), :global([data-theme="dark"] .ra-island .text-amber-700) { color: #fcd34d !important; }
-.ra-island.is-dark .text-emerald-700, :global([data-theme="dark"] .ra-island .text-emerald-700) { color: #6ee7b7 !important; }
-.ra-island.is-dark .text-rose-700, :global([data-theme="dark"] .ra-island .text-rose-700) { color: #fda4af !important; }
-.ra-island.is-dark .ra-input, :global([data-theme="dark"] .ra-island .ra-input) { background: #262626 !important; color: #f3f3f3 !important; border-color: #383838 !important; }
-.ra-island.is-dark .ra-cell, :global([data-theme="dark"] .ra-island .ra-cell) { color: #f3f3f3 !important; }
+.ra-island.is-dark :deep(.text-emerald-700), .ra-island.is-dark :deep(.text-emerald-800), .ra-island.is-dark :deep(.text-emerald-900), .ra-island.is-dark :deep(.text-emerald-600),
+:global([data-theme="dark"] .ra-island .text-emerald-700), :global([data-theme="dark"] .ra-island .text-emerald-800), :global([data-theme="dark"] .ra-island .text-emerald-900), :global([data-theme="dark"] .ra-island .text-emerald-600) { color: #6ee7b7 !important; }
+.ra-island.is-dark :deep(.text-blue-900), .ra-island.is-dark :deep(.text-blue-800), .ra-island.is-dark :deep(.text-blue-700), .ra-island.is-dark :deep(.text-blue-600),
+:global([data-theme="dark"] .ra-island .text-blue-900), :global([data-theme="dark"] .ra-island .text-blue-800), :global([data-theme="dark"] .ra-island .text-blue-700), :global([data-theme="dark"] .ra-island .text-blue-600) { color: #93c5fd !important; }
+.ra-island.is-dark :deep(.text-rose-700), .ra-island.is-dark :deep(.text-red-700),
+:global([data-theme="dark"] .ra-island .text-rose-700), :global([data-theme="dark"] .ra-island .text-red-700) { color: #fda4af !important; }
+.ra-island.is-dark :deep(input), .ra-island.is-dark :deep(select), .ra-island.is-dark :deep(textarea),
+:global([data-theme="dark"] .ra-island input), :global([data-theme="dark"] .ra-island select), :global([data-theme="dark"] .ra-island textarea) { background-color: #242424 !important; border-color: #3e3e3e !important; color: #f8f8f8 !important; color-scheme: dark; }
+.ra-island.is-dark :deep(.ra-cell), .ra-island.is-dark :deep(.ra-cell-inp),
+:global([data-theme="dark"] .ra-island .ra-cell), :global([data-theme="dark"] .ra-island .ra-cell-inp) { background-color: transparent !important; border-color: transparent !important; color: #f3f3f3 !important; }
+.ra-island.is-dark :deep(.ra-cell:focus), .ra-island.is-dark :deep(.ra-cell-inp:focus),
+:global([data-theme="dark"] .ra-island .ra-cell:focus), :global([data-theme="dark"] .ra-island .ra-cell-inp:focus) { background-color: #262626 !important; border-color: #2490ef !important; }
+.ra-island.is-dark :deep(tr:hover), :global([data-theme="dark"] .ra-island tr:hover) { background-color: #262626 !important; }
+.ra-island.is-dark :deep(.hover\:bg-gray-50:hover), .ra-island.is-dark :deep(.hover\:bg-gray-100:hover),
+:global([data-theme="dark"] .ra-island .hover\:bg-gray-50:hover), :global([data-theme="dark"] .ra-island .hover\:bg-gray-100:hover) { background-color: #292929 !important; }
 </style>
