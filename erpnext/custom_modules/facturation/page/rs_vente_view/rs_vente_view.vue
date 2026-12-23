@@ -1409,30 +1409,65 @@ onBeforeUnmount(() => {
 .rsv-input:disabled { opacity: 0.72; cursor: not-allowed; }
 .rsv-label { display: flex; font-size: 11px; font-weight: 500; color: #4b5563; margin-bottom: 3px; }
 
-/* Espresso dark mode (scoped per Frappe island convention) */
-.rsv-island.is-dark, :global([data-theme="dark"] .rsv-island) { background: #171717 !important; color: #f3f3f3 !important; }
-.rsv-island.is-dark .rsv-card, :global([data-theme="dark"] .rsv-island .rsv-card) { background: #1f1f1f !important; border-color: #343434 !important; }
-.rsv-island.is-dark .bg-white, :global([data-theme="dark"] .rsv-island .bg-white) { background-color: #1f1f1f !important; }
-.rsv-island.is-dark .bg-gray-50, .rsv-island.is-dark .bg-gray-50\/70, .rsv-island.is-dark .bg-gray-50\/50, .rsv-island.is-dark .bg-\[\#f8f9fb\],
-:global([data-theme="dark"] .rsv-island .bg-gray-50), :global([data-theme="dark"] .rsv-island .bg-gray-50\/70), :global([data-theme="dark"] .rsv-island .bg-gray-50\/50), :global([data-theme="dark"] .rsv-island .bg-\[\#f8f9fb\]) { background-color: #1a1a1a !important; }
-.rsv-island.is-dark .rsv-info-banner, :global([data-theme="dark"] .rsv-island .rsv-info-banner) { background: rgba(37, 99, 235, 0.12) !important; border-color: rgba(59, 130, 246, 0.35) !important; color: #bfdbfe !important; }
-.rsv-island.is-dark .rsv-party-payer, :global([data-theme="dark"] .rsv-island .rsv-party-payer) { background: rgba(37, 99, 235, 0.08) !important; border-color: rgba(59, 130, 246, 0.3) !important; }
-.rsv-island.is-dark .rsv-party-benef, :global([data-theme="dark"] .rsv-island .rsv-party-benef) { background: #1c1c1c !important; border-color: #343434 !important; }
-.rsv-island.is-dark .rsv-kpi-neutral, :global([data-theme="dark"] .rsv-island .rsv-kpi-neutral) { background: #262626 !important; border-color: #3a3a3a !important; }
-.rsv-island.is-dark .rsv-kpi-amber, :global([data-theme="dark"] .rsv-island .rsv-kpi-amber) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; }
-.rsv-island.is-dark .rsv-kpi-green, :global([data-theme="dark"] .rsv-island .rsv-kpi-green) { background: rgba(5, 150, 105, 0.14) !important; border-color: rgba(16, 185, 129, 0.35) !important; }
-.rsv-island.is-dark .rsv-dropdown, :global([data-theme="dark"] .rsv-island .rsv-dropdown) { background: #262626 !important; border-color: #3f3f3f !important; }
-.rsv-island.is-dark .border-gray-200, .rsv-island.is-dark .border-gray-100,
-:global([data-theme="dark"] .rsv-island .border-gray-200), :global([data-theme="dark"] .rsv-island .border-gray-100) { border-color: #343434 !important; }
-.rsv-island.is-dark .text-gray-900, .rsv-island.is-dark .text-gray-800, .rsv-island.is-dark .text-gray-700,
+/* Espresso dark mode (deep + global so PDF viewer and child panels inherit) */
+.rsv-island.is-dark, :global([data-theme="dark"] .rsv-island) { background: #171717 !important; color: #f8f8f8 !important; color-scheme: dark; }
+.rsv-island.is-dark :deep(.rsv-card), :global([data-theme="dark"] .rsv-island .rsv-card) { background: #1f1f1f !important; border-color: #343434 !important; }
+.rsv-island.is-dark :deep(.bg-white), :global([data-theme="dark"] .rsv-island .bg-white) { background-color: #1f1f1f !important; }
+.rsv-island.is-dark :deep(.bg-white\/80), :global([data-theme="dark"] .rsv-island .bg-white\/80) { background-color: rgba(31, 31, 31, 0.92) !important; }
+.rsv-island.is-dark :deep(.bg-gray-50), .rsv-island.is-dark :deep(.bg-gray-50\/70), .rsv-island.is-dark :deep(.bg-gray-50\/50),
+.rsv-island.is-dark :deep(.bg-\[\#f8f9fb\]), .rsv-island.is-dark :deep(.bg-\[\#f4f5f7\]), .rsv-island.is-dark :deep(.bg-\[\#f5f6f8\]),
+:global([data-theme="dark"] .rsv-island .bg-gray-50), :global([data-theme="dark"] .rsv-island .bg-gray-50\/70), :global([data-theme="dark"] .rsv-island .bg-gray-50\/50),
+:global([data-theme="dark"] .rsv-island .bg-\[\#f8f9fb\]), :global([data-theme="dark"] .rsv-island .bg-\[\#f4f5f7\]), :global([data-theme="dark"] .rsv-island .bg-\[\#f5f6f8\]) { background-color: #1a1a1a !important; }
+.rsv-island.is-dark :deep(.bg-\[\#e9edf2\]), .rsv-island.is-dark :deep(.bg-gray-100),
+:global([data-theme="dark"] .rsv-island .bg-\[\#e9edf2\]), :global([data-theme="dark"] .rsv-island .bg-gray-100) { background-color: #171717 !important; }
+.rsv-island.is-dark :deep(.bg-gray-200), :global([data-theme="dark"] .rsv-island .bg-gray-200) { background-color: #2e2e2e !important; }
+.rsv-island.is-dark :deep(.bg-blue-50), .rsv-island.is-dark :deep(.bg-blue-50\/25), .rsv-island.is-dark :deep(.bg-blue-50\/40), .rsv-island.is-dark :deep(.bg-blue-100),
+:global([data-theme="dark"] .rsv-island .bg-blue-50), :global([data-theme="dark"] .rsv-island .bg-blue-50\/25), :global([data-theme="dark"] .rsv-island .bg-blue-50\/40), :global([data-theme="dark"] .rsv-island .bg-blue-100) { background-color: rgba(37, 99, 235, 0.16) !important; }
+.rsv-island.is-dark :deep(.bg-emerald-50), .rsv-island.is-dark :deep(.bg-emerald-50\/40), .rsv-island.is-dark :deep(.bg-emerald-100),
+:global([data-theme="dark"] .rsv-island .bg-emerald-50), :global([data-theme="dark"] .rsv-island .bg-emerald-50\/40), :global([data-theme="dark"] .rsv-island .bg-emerald-100) { background-color: rgba(5, 150, 105, 0.16) !important; }
+.rsv-island.is-dark :deep(.bg-amber-50), .rsv-island.is-dark :deep(.bg-amber-50\/40), .rsv-island.is-dark :deep(.bg-amber-50\/70), .rsv-island.is-dark :deep(.bg-amber-100),
+:global([data-theme="dark"] .rsv-island .bg-amber-50), :global([data-theme="dark"] .rsv-island .bg-amber-50\/40), :global([data-theme="dark"] .rsv-island .bg-amber-50\/70), :global([data-theme="dark"] .rsv-island .bg-amber-100) { background-color: rgba(217, 119, 6, 0.18) !important; }
+.rsv-island.is-dark :deep(.bg-rose-50), .rsv-island.is-dark :deep(.bg-red-50),
+:global([data-theme="dark"] .rsv-island .bg-rose-50), :global([data-theme="dark"] .rsv-island .bg-red-50) { background-color: rgba(225, 29, 72, 0.16) !important; }
+.rsv-island.is-dark :deep(.rsv-info-banner), :global([data-theme="dark"] .rsv-island .rsv-info-banner) { background: rgba(37, 99, 235, 0.12) !important; border-color: rgba(59, 130, 246, 0.35) !important; color: #bfdbfe !important; }
+.rsv-island.is-dark :deep(.rsv-warn-banner), :global([data-theme="dark"] .rsv-island .rsv-warn-banner) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; color: #fde68a !important; }
+.rsv-island.is-dark :deep(.rsv-party-payer), .rsv-island.is-dark :deep(.rsv-party-cli), .rsv-island.is-dark :deep(.rsv-kpi-blue),
+:global([data-theme="dark"] .rsv-island .rsv-party-payer), :global([data-theme="dark"] .rsv-island .rsv-party-cli), :global([data-theme="dark"] .rsv-island .rsv-kpi-blue) { background: rgba(37, 99, 235, 0.09) !important; border-color: rgba(59, 130, 246, 0.3) !important; }
+.rsv-island.is-dark :deep(.rsv-party-benef), .rsv-island.is-dark :deep(.rsv-party-ent), .rsv-island.is-dark :deep(.rsv-kpi-neutral),
+:global([data-theme="dark"] .rsv-island .rsv-party-benef), :global([data-theme="dark"] .rsv-island .rsv-party-ent), :global([data-theme="dark"] .rsv-island .rsv-kpi-neutral) { background: #1c1c1c !important; border-color: #343434 !important; }
+.rsv-island.is-dark :deep(.rsv-kpi-amber), :global([data-theme="dark"] .rsv-island .rsv-kpi-amber) { background: rgba(217, 119, 6, 0.14) !important; border-color: rgba(245, 158, 11, 0.35) !important; }
+.rsv-island.is-dark :deep(.rsv-kpi-green), :global([data-theme="dark"] .rsv-island .rsv-kpi-green) { background: rgba(5, 150, 105, 0.14) !important; border-color: rgba(16, 185, 129, 0.35) !important; }
+.rsv-island.is-dark :deep(.rsv-dropdown), :global([data-theme="dark"] .rsv-island .rsv-dropdown) { background: #262626 !important; border-color: #3f3f3f !important; }
+.rsv-island.is-dark :deep(.border-gray-300), .rsv-island.is-dark :deep(.border-gray-200), .rsv-island.is-dark :deep(.border-gray-100),
+:global([data-theme="dark"] .rsv-island .border-gray-300), :global([data-theme="dark"] .rsv-island .border-gray-200), :global([data-theme="dark"] .rsv-island .border-gray-100) { border-color: #383838 !important; }
+.rsv-island.is-dark :deep(.border-blue-200), :global([data-theme="dark"] .rsv-island .border-blue-200) { border-color: rgba(59, 130, 246, 0.35) !important; }
+.rsv-island.is-dark :deep(.border-emerald-200), :global([data-theme="dark"] .rsv-island .border-emerald-200) { border-color: rgba(16, 185, 129, 0.35) !important; }
+.rsv-island.is-dark :deep(.border-amber-200), :global([data-theme="dark"] .rsv-island .border-amber-200) { border-color: rgba(245, 158, 11, 0.35) !important; }
+.rsv-island.is-dark :deep(.border-rose-200), .rsv-island.is-dark :deep(.border-red-200),
+:global([data-theme="dark"] .rsv-island .border-rose-200), :global([data-theme="dark"] .rsv-island .border-red-200) { border-color: rgba(244, 63, 94, 0.35) !important; }
+.rsv-island.is-dark :deep(.divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+.rsv-island.is-dark :deep(.divide-gray-200 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"] .rsv-island .divide-gray-100 > :not([hidden]) ~ :not([hidden])),
+:global([data-theme="dark"] .rsv-island .divide-gray-200 > :not([hidden]) ~ :not([hidden])) { border-color: #2c2c2c !important; }
+.rsv-island.is-dark :deep(.text-gray-900), .rsv-island.is-dark :deep(.text-gray-800), .rsv-island.is-dark :deep(.text-gray-700),
 :global([data-theme="dark"] .rsv-island .text-gray-900), :global([data-theme="dark"] .rsv-island .text-gray-800), :global([data-theme="dark"] .rsv-island .text-gray-700) { color: #f3f3f3 !important; }
-.rsv-island.is-dark .text-gray-600, .rsv-island.is-dark .text-gray-500, .rsv-island.is-dark .rsv-label,
-:global([data-theme="dark"] .rsv-island .text-gray-600), :global([data-theme="dark"] .rsv-island .text-gray-500), :global([data-theme="dark"] .rsv-island .rsv-label) { color: #a3a3a3 !important; }
-.rsv-island.is-dark .text-amber-800, .rsv-island.is-dark .text-amber-900,
-:global([data-theme="dark"] .rsv-island .text-amber-800), :global([data-theme="dark"] .rsv-island .text-amber-900) { color: #fcd34d !important; }
-.rsv-island.is-dark .text-emerald-700, .rsv-island.is-dark .text-emerald-800, .rsv-island.is-dark .text-emerald-900,
-:global([data-theme="dark"] .rsv-island .text-emerald-700), :global([data-theme="dark"] .rsv-island .text-emerald-800), :global([data-theme="dark"] .rsv-island .text-emerald-900) { color: #6ee7b7 !important; }
-.rsv-island.is-dark .text-blue-800, .rsv-island.is-dark .text-blue-700,
-:global([data-theme="dark"] .rsv-island .text-blue-800), :global([data-theme="dark"] .rsv-island .text-blue-700) { color: #93c5fd !important; }
-.rsv-island.is-dark .rsv-input, :global([data-theme="dark"] .rsv-island .rsv-input) { background: #262626 !important; color: #f3f3f3 !important; border-color: #383838 !important; }
+.rsv-island.is-dark :deep(.text-gray-600), .rsv-island.is-dark :deep(.text-gray-500), .rsv-island.is-dark :deep(.text-gray-400), .rsv-island.is-dark :deep(.rsv-label),
+:global([data-theme="dark"] .rsv-island .text-gray-600), :global([data-theme="dark"] .rsv-island .text-gray-500), :global([data-theme="dark"] .rsv-island .text-gray-400), :global([data-theme="dark"] .rsv-island .rsv-label) { color: #a3a3a3 !important; }
+.rsv-island.is-dark :deep(.text-amber-800), .rsv-island.is-dark :deep(.text-amber-900), .rsv-island.is-dark :deep(.text-amber-700),
+:global([data-theme="dark"] .rsv-island .text-amber-800), :global([data-theme="dark"] .rsv-island .text-amber-900), :global([data-theme="dark"] .rsv-island .text-amber-700) { color: #fcd34d !important; }
+.rsv-island.is-dark :deep(.text-emerald-700), .rsv-island.is-dark :deep(.text-emerald-800), .rsv-island.is-dark :deep(.text-emerald-900), .rsv-island.is-dark :deep(.text-emerald-600),
+:global([data-theme="dark"] .rsv-island .text-emerald-700), :global([data-theme="dark"] .rsv-island .text-emerald-800), :global([data-theme="dark"] .rsv-island .text-emerald-900), :global([data-theme="dark"] .rsv-island .text-emerald-600) { color: #6ee7b7 !important; }
+.rsv-island.is-dark :deep(.text-blue-900), .rsv-island.is-dark :deep(.text-blue-800), .rsv-island.is-dark :deep(.text-blue-700), .rsv-island.is-dark :deep(.text-blue-600),
+:global([data-theme="dark"] .rsv-island .text-blue-900), :global([data-theme="dark"] .rsv-island .text-blue-800), :global([data-theme="dark"] .rsv-island .text-blue-700), :global([data-theme="dark"] .rsv-island .text-blue-600) { color: #93c5fd !important; }
+.rsv-island.is-dark :deep(.text-rose-700), .rsv-island.is-dark :deep(.text-red-700),
+:global([data-theme="dark"] .rsv-island .text-rose-700), :global([data-theme="dark"] .rsv-island .text-red-700) { color: #fda4af !important; }
+.rsv-island.is-dark :deep(input), .rsv-island.is-dark :deep(select), .rsv-island.is-dark :deep(textarea),
+:global([data-theme="dark"] .rsv-island input), :global([data-theme="dark"] .rsv-island select), :global([data-theme="dark"] .rsv-island textarea) { background-color: #242424 !important; border-color: #3e3e3e !important; color: #f8f8f8 !important; color-scheme: dark; }
+.rsv-island.is-dark :deep(.rsv-cell), .rsv-island.is-dark :deep(.rsv-cell-inp),
+:global([data-theme="dark"] .rsv-island .rsv-cell), :global([data-theme="dark"] .rsv-island .rsv-cell-inp) { background-color: transparent !important; border-color: transparent !important; color: #f3f3f3 !important; }
+.rsv-island.is-dark :deep(.rsv-cell:focus), .rsv-island.is-dark :deep(.rsv-cell-inp:focus),
+:global([data-theme="dark"] .rsv-island .rsv-cell:focus), :global([data-theme="dark"] .rsv-island .rsv-cell-inp:focus) { background-color: #262626 !important; border-color: #2490ef !important; }
+.rsv-island.is-dark :deep(tr:hover), :global([data-theme="dark"] .rsv-island tr:hover) { background-color: #262626 !important; }
+.rsv-island.is-dark :deep(.hover\:bg-gray-50:hover), .rsv-island.is-dark :deep(.hover\:bg-gray-100:hover),
+:global([data-theme="dark"] .rsv-island .hover\:bg-gray-50:hover), :global([data-theme="dark"] .rsv-island .hover\:bg-gray-100:hover) { background-color: #292929 !important; }
 </style>
