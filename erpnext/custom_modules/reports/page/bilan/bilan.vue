@@ -1094,7 +1094,8 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	padding-bottom: 24px;
+	box-sizing: border-box;
+	padding: 12px 16px 24px;
 	font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	color: var(--bl-text);
 	-webkit-font-smoothing: antialiased;
