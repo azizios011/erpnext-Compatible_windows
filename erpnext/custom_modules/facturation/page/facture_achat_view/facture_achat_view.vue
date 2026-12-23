@@ -16,6 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reacti
 import { Badge, Button } from "frappe-ui";
 
 import FacturePdfViewer from "./facture_pdf_viewer.vue";
+import EcritureLettragePanel from "../components/ecriture_lettrage_panel.vue";
 
 const DOCTYPE = "Facture Achat";
 const PAGE = "facture-achat-view";
@@ -270,7 +271,29 @@ function back_to_list() {
 }
 
 // ── editor state ────────────────────────────────────────────────────────────
-const active_tab = ref("form"); // "form" | "schema" | "json"
+const active_tab = ref("form"); // "form" | "schema" | "json" | "od"
+const fa_preview_lines = computed(() => {
+	const ht = Math.round((parseFloat(doc.total_net_ht) || 0) * 1000) / 1000;
+	const dc = Math.round((parseFloat(doc.total_dc) || 0) * 1000) / 1000;
+	const tva = Math.round((parseFloat(doc.total_tva) || 0) * 1000) / 1000;
+	const timbre = Math.round((parseFloat(doc.timbre_fiscal) || 0) * 1000) / 1000;
+	const ttc = Math.round((parseFloat(doc.total_ttc) || (ht + dc + tva + timbre)) * 1000) / 1000;
+	if (ttc <= 0 && ht <= 0) return [];
+	const ref_no = doc.reference_number || doc.name || "";
+	const sup = doc.supplier_name_ocr || doc.supplier || "Fournisseur";
+	const lines_out = [{ account: "607000 · Achats / Charges", libelle: `Fact. Achat ${ref_no}`, debit: ht + dc, credit: 0 }];
+	if (tva) lines_out.push({ account: "436660 · TVA déductible", libelle: `TVA Fact. ${ref_no}`, debit: tva, credit: 0 });
+	if (timbre) lines_out.push({ account: "665400 · Timbre fiscal", libelle: `Timbre ${ref_no}`, debit: timbre, credit: 0 });
+	lines_out.push({ account: `401* · ${sup}`, libelle: `Fact. Achat ${ref_no}`, debit: 0, credit: ttc, tone: "accent" });
+	return lines_out;
+});
+const fa_prechecks = computed(() => {
+	const ttc = parseFloat(doc.total_ttc) || 0;
+	return [
+		{ label: __("Éligibilité Retenue à la Source (≥ 1 000,000 TND)"), value: ttc >= 1000 ? __("RS 1% applicable") : __("Non applicable"), tone: ttc >= 1000 ? "warn" : "ok" },
+		{ label: __("Fournisseur lié"), value: doc.supplier || __("À sélectionner"), tone: doc.supplier ? "accent" : "warn" },
+	];
+});
 const active_field = ref("");
 const doc_loading = ref(false);
 const saving = ref(false);
@@ -1262,6 +1285,14 @@ function status_theme(st) {
 							>
 								{{ __("JSON & Prompt") }}
 							</button>
+							<button
+								type="button"
+								class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap"
+								:class="active_tab === 'od' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'"
+								@click="active_tab = 'od'"
+							>
+								{{ __("Écriture & Lettrage") }}
+							</button>
 						</div>
 						<div class="flex items-center gap-1.5 text-[10.5px] shrink-0">
 							<span class="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-medium" :class="doc.ocr_status === 'Termine' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-gray-600 bg-gray-50 border-gray-200'">
@@ -1750,6 +1781,21 @@ function status_theme(st) {
 								</div>
 								<pre class="p-4 bg-gray-50/60 text-gray-700 text-[11.5px] font-mono whitespace-pre-wrap leading-relaxed m-0">{{ prompt_text }}</pre>
 							</div>
+						</div>
+
+						<!-- TAB 4: ÉCRITURE & LETTRAGE -->
+						<div v-show="active_tab === 'od'">
+							<EcritureLettragePanel
+								:doctype="DOCTYPE"
+								:docname="doc.name"
+								journal-label="AC"
+								tiers-title="Fournisseurs (401*)"
+								:preview-lines="fa_preview_lines"
+								:prechecks="fa_prechecks"
+								:reload-key="doc.entry_status + '-' + (doc.entry || '')"
+								@open-entry="open_entry_action"
+								@view-entry="view_entry_action"
+							/>
 						</div>
 					</div>
 				</section>

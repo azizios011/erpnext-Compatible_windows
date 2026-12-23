@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reacti
 import { Badge, Button } from "frappe-ui";
 
 import RsPdfViewer from "./rs_pdf_viewer.vue";
+import EcritureLettragePanel from "../components/ecriture_lettrage_panel.vue";
 
 const DOCTYPE = "RS Achat";
 const PAGE = "rs-achat-view";
@@ -225,6 +226,20 @@ function view_entry_action() {
 
 // ── editor state ────────────────────────────────────────────────────────────
 const active_tab = ref("form");
+const rs_preview_lines = computed(() => {
+	const rs_amt = Math.round((parseFloat(doc.total_retenue) || 0) * 1000) / 1000;
+	if (rs_amt <= 0) return [];
+	const sup = doc.beneficiary_name || doc.supplier || "Fournisseur";
+	const ref_no = doc.reference_number || doc.name || "";
+	return [
+		{ account: `401* · ${sup}`, libelle: `RS/${sup} (${ref_no})`, debit: rs_amt, credit: 0, tone: "accent" },
+		{ account: "432000 · Retenue à la source à payer", libelle: `RS/${sup} (${ref_no})`, debit: 0, credit: rs_amt },
+	];
+});
+const rs_prechecks = computed(() => [
+	{ label: __("Bénéficiaire (Fournisseur 401*)"), value: doc.supplier || doc.beneficiary_name || __("À sélectionner"), tone: doc.supplier ? "accent" : "warn" },
+	{ label: __("Montant net servi au fournisseur"), value: `${(parseFloat(doc.total_servi) || 0).toFixed(3)} TND`, tone: "ok" },
+]);
 const active_field = ref("");
 const doc_loading = ref(false);
 const saving = ref(false);
@@ -953,6 +968,7 @@ function status_theme(st) {
 							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'form' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'form'">RS Achat Fields</button>
 							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'schema' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'schema'">Structure & VLM Rules</button>
 							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'json' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'json'">JSON & Prompt</button>
+							<button type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === 'od' ? 'font-semibold border-[#2490ef] text-[#2490ef]' : 'font-medium border-transparent text-gray-500 hover:text-gray-800'" @click="active_tab = 'od'">{{ __("Écriture & Lettrage") }}</button>
 						</div>
 						<div class="flex items-center gap-1.5 text-[10.5px] shrink-0">
 							<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border font-medium" :class="logic_ok ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-amber-700 bg-amber-50 border-amber-200'">
@@ -1239,6 +1255,21 @@ function status_theme(st) {
 								</div>
 								<pre class="p-4 bg-gray-50/60 text-gray-700 text-[11.5px] font-mono whitespace-pre-wrap leading-relaxed m-0">{{ prompt_text }}</pre>
 							</div>
+						</div>
+
+						<!-- TAB 4: ÉCRITURE & LETTRAGE -->
+						<div v-show="active_tab === 'od'">
+							<EcritureLettragePanel
+								:doctype="DOCTYPE"
+								:docname="doc.name"
+								journal-label="RS"
+								tiers-title="Fournisseurs (401*)"
+								:preview-lines="rs_preview_lines"
+								:prechecks="rs_prechecks"
+								:reload-key="doc.entry_status + '-' + (doc.entry || '')"
+								@open-entry="open_entry_action"
+								@view-entry="view_entry_action"
+							/>
 						</div>
 					</div>
 				</section>
