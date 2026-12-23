@@ -221,26 +221,52 @@ def save_releve_vente_details(name: str, rows: str | list) -> dict[str, Any]:
 	for old in existing:
 		frappe.delete_doc("Releve Vente Detail", old, ignore_permissions=False)
 	created = 0
+	sum_net = 0.0
+	sum_tva = 0.0
+	sum_ttc = 0.0
 	for item in parsed:
 		if not (item.get("client_code") or item.get("reference") or "").strip():
 			continue
+		op = (item.get("operation") or "Facture").strip()
+		net_ht = _r3(item.get("tot_net_ht"))
+		mt_tva = _r3(item.get("montant_tva"))
+		ttc = _r3(item.get("ttc"))
 		doc = frappe.get_doc(
 			{
 				"doctype": "Releve Vente Detail",
 				"releve_vente": name,
 				"client_code": (item.get("client_code") or "").strip(),
 				"client_name": (item.get("client_name") or "").strip(),
-				"operation": (item.get("operation") or "Facture").strip(),
+				"operation": op,
 				"reference": (item.get("reference") or "").strip(),
 				"date": item.get("date") or None,
-				"ttc": _r3(item.get("ttc")),
+				"ttc": ttc,
 				"ht": _r3(item.get("ht")),
 				"remise": _r3(item.get("remise")),
-				"tot_net_ht": _r3(item.get("tot_net_ht")),
+				"tot_net_ht": net_ht,
 				"tva_percent": flt(item.get("tva_percent")),
-				"montant_tva": _r3(item.get("montant_tva")),
+				"montant_tva": mt_tva,
 			}
 		)
 		doc.insert()
 		created += 1
-	return {"saved": created}
+		sum_net += net_ht
+		sum_tva += mt_tva
+		sum_ttc += (-abs(ttc) if op == "Avoir" else abs(ttc))
+	frappe.db.set_value(
+		"Releve Vente",
+		name,
+		{
+			"row_count": created,
+			"total_ht": _r3(sum_net),
+			"total_tva": _r3(sum_tva),
+			"total_ttc": _r3(sum_ttc),
+		},
+		update_modified=False,
+	)
+	return {
+		"saved": created,
+		"total_ht": _r3(sum_net),
+		"total_tva": _r3(sum_tva),
+		"total_ttc": _r3(sum_ttc),
+	}
