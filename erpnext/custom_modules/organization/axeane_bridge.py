@@ -28,9 +28,10 @@ from __future__ import annotations
 import base64
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
@@ -62,6 +63,10 @@ from erpnext.custom_modules.reports.imported_entries_logic import (
 
 LEDGER_DOCTYPE = "Ecriture Comptable"
 ALLOWED_ROLES = ("Accounts Manager", "System Manager")
+
+# Axeane sends datePiece/dateDebut/dateFin as epoch milliseconds at 00:00
+# Africa/Tunis. ZoneInfo resolves the historical DST rules (e.g. summer 2008).
+AXEANE_TZ = ZoneInfo("Africa/Tunis")
 MATRICULE_FISCAL_PATTERN = re.compile(r"^\d{7}[A-Z]{3}\d{3}$")
 
 JOURNAL_TYPE_BY_FAMILLE = {
@@ -119,7 +124,7 @@ def _to_iso_date(value: Any, fallback: str = "") -> str:
 		ts = float(value)
 		if abs(ts) > 1e11:
 			ts /= 1000.0
-		return datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat()
+		return datetime.fromtimestamp(ts, tz=AXEANE_TZ).date().isoformat()
 	s = str(value).strip()
 	if not s:
 		return fallback
@@ -127,7 +132,7 @@ def _to_iso_date(value: Any, fallback: str = "") -> str:
 		ts = float(s)
 		if abs(ts) > 1e11:
 			ts /= 1000.0
-		return datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat()
+		return datetime.fromtimestamp(ts, tz=AXEANE_TZ).date().isoformat()
 	# Handle DD/MM/YYYY or DD.MM.YYYY
 	m = re.match(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$", s)
 	if m:
@@ -311,13 +316,27 @@ def _sync_exercices(
 	entreprise: str,
 	exercices_raw: list[dict[str, Any]],
 	dry_run: bool,
-) -> tuple[dict[str, dict[str, Any]], list[tuple[str, bool]]]:
+) -> tuple[dict[str, dict[str, Any]], list[tuple[str, bool]], list[dict[str, Any]]]:
 	"""Upsert Exercices, keeping them Ouvert during import and returning
-	(by_axeane_id_and_year, [(exercice_name, was_closed_in_axeane)])."""
+	(by_axeane_id_and_year, [(exercice_name, was_closed_in_axeane)], date_report).
+
+	Existing Exercice dates are aligned with Axeane through the document
+	controller (validate_overlap kept). Records are processed in descending
+	date order so adjacent years update safely (e.g. 2025 before 2024).
+	dry_run reports old/new dates without writing anything.
+	"""
 	ex_map: dict[str, dict[str, Any]] = {}
 	to_close: list[tuple[str, bool]] = []
+	date_report: list[dict[str, Any]] = []
 
-	for ex in exercices_raw or []:
+	def _sort_key(ex: dict[str, Any]) -> tuple[int, str]:
+		annee = cint(ex.get("annee") or 0)
+		d_deb = _to_iso_date(ex.get("dateDebut") or ex.get("date_debut"))
+		if not annee and d_deb:
+			annee = getdate(d_deb).year
+		return (annee, d_deb)
+
+	for ex in sorted(exercices_raw or [], key=_sort_key, reverse=True):
 		ex_id = cstr(ex.get("exerciceId") or ex.get("id") or "")
 		annee = cint(ex.get("annee") or 0)
 		d_deb = _to_iso_date(ex.get("dateDebut") or ex.get("date_debut"))
@@ -337,13 +356,31 @@ def _sync_exercices(
 			{"entreprise": entreprise, "annee": annee},
 			"name",
 		)
+		old_deb = old_fin = None
 		if dry_run:
 			name = existing_name or f"EX-{entreprise}-{annee}"
+			if existing_name:
+				old_deb = _to_iso_date(frappe.db.get_value("Exercice", existing_name, "date_debut")) or None
+				old_fin = _to_iso_date(frappe.db.get_value("Exercice", existing_name, "date_fin")) or None
+				action = "update" if (old_deb != d_deb or old_fin != d_fin) else "unchanged"
+			else:
+				action = "create"
 		elif existing_name:
 			doc = frappe.get_doc("Exercice", existing_name)
+			old_deb = _to_iso_date(doc.date_debut) or None
+			old_fin = _to_iso_date(doc.date_fin) or None
 			if doc.status == "Cloture":
 				# Temporarily open for idempotent historical ledger sync
 				frappe.db.set_value("Exercice", existing_name, "status", "Ouvert", update_modified=False)
+				doc.status = "Ouvert"
+			if old_deb != d_deb or old_fin != d_fin:
+				doc.date_debut = d_deb
+				doc.date_fin = d_fin
+				# Keep validate_overlap() / validate_dates() enforcement
+				doc.save(ignore_permissions=True)
+				action = "update"
+			else:
+				action = "unchanged"
 			name = existing_name
 		else:
 			doc = frappe.get_doc(
@@ -358,6 +395,19 @@ def _sync_exercices(
 			)
 			doc.insert(ignore_permissions=True)
 			name = doc.name
+			action = "create"
+
+		date_report.append(
+			{
+				"name": name,
+				"annee": annee,
+				"action": action,
+				"old_date_debut": old_deb,
+				"old_date_fin": old_fin,
+				"new_date_debut": d_deb,
+				"new_date_fin": d_fin,
+			}
+		)
 
 		info = {
 			"name": name,
@@ -372,7 +422,7 @@ def _sync_exercices(
 		ex_map[f"year:{annee}"] = info
 		to_close.append((name, is_closed))
 
-	return ex_map, to_close
+	return ex_map, to_close, date_report
 
 
 def _infer_sens(code: str, raw_sens: Any = None) -> str:
@@ -1061,7 +1111,7 @@ def sync_axeane_bundle(
 	entreprise, ent_action = _sync_entreprise(company_payload, warnings, dry, sync_master=bool(cint(sync_master)))
 
 	exercices_raw = data.get("exercices") or []
-	ex_map, to_close = _sync_exercices(entreprise, exercices_raw, dry)
+	ex_map, to_close, exercice_dates = _sync_exercices(entreprise, exercices_raw, dry)
 
 	# Collect any accounts referenced in GL rows even if missing from accounts list
 	extra_accounts: dict[str, str] = {}
@@ -1153,6 +1203,7 @@ def sync_axeane_bundle(
 		"entreprise": entreprise,
 		"entreprise_action": ent_action,
 		"exercices": len(to_close),
+		"exercice_dates": exercice_dates,
 		"accounts_inserted": acc_inserted,
 		"clients_created": tiers_counts["clients"],
 		"fournisseurs_created": tiers_counts["fournisseurs"],
