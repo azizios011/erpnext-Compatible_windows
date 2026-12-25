@@ -22,6 +22,7 @@ import requests
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, cstr
+from zoneinfo import ZoneInfo
 
 from erpnext.custom_modules.organization.axeane_bridge import (
 	_check_permissions,
@@ -30,6 +31,7 @@ from erpnext.custom_modules.organization.axeane_bridge import (
 )
 
 DEFAULT_AXEANE_URL = "https://axeaneapi.ch/service"
+AXEANE_TZ = ZoneInfo("Africa/Tunis")
 JOB_CACHE_PREFIX = "axeane_bridge_job:"
 TOKEN_CANDIDATE_PATHS = [
 	Path("/mnt/c/Repositories/Custom_Agent_SDK_Google_ADK/secrets/session_token_axeane.json"),
@@ -216,6 +218,314 @@ def _fetch_axeane_json(
 	return None
 
 
+def _fetch_axeane_bytes(
+	url: str,
+	token: str,
+	method: str = "GET",
+	data: bytes | None = None,
+	session: requests.Session | None = None,
+	timeout: float = 90.0,
+) -> bytes | None:
+	sess = session or _make_axeane_session(token)
+	headers = {"Accept": "*/*", "Content-Type": "application/json"}
+	try:
+		if method.upper() == "POST":
+			resp = sess.post(url, data=data, headers=headers, timeout=timeout)
+		else:
+			resp = sess.get(url, headers=headers, timeout=timeout)
+	except requests.RequestException:
+		return None
+	if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
+		return resp.content
+	return None
+
+
+def _fetch_axeane_pdf(
+	base_url: str,
+	piece_comptable_id: int,
+	file_path: str | None,
+	token: str,
+	session: requests.Session | None = None,
+) -> bytes | None:
+	pdf = _fetch_axeane_bytes(
+		f"{base_url}/ecritureComptable/getPdfOfPiceComptableV2/{int(piece_comptable_id)}",
+		token,
+		session=session,
+	)
+	if pdf:
+		return pdf
+	if file_path:
+		return _fetch_axeane_bytes(
+			f"{base_url}/fileuploader/getFileWithPath",
+			token,
+			method="POST",
+			data=str(file_path).encode("utf-8"),
+			session=session,
+		)
+	return None
+
+
+def _iso_to_ddmmyyyy(iso_date: str, fallback: str) -> str:
+	value = cstr(iso_date or "").strip()
+	if re.match(r"^\d{4}-\d{2}-\d{2}$", value):
+		y, m, d = value.split("-")
+		return f"{d}.{m}.{y}"
+	return fallback
+
+
+def _discover_all_companies(token: str, base_url: str, session: requests.Session | None = None) -> list[dict[str, Any]]:
+	"""Return every company reachable by the JWT (with all its exercices)."""
+	claims = _decode_jwt(token)
+	email = cstr(claims.get("sub") or "")
+	acteur_id = claims.get("acteurId") or claims.get("acteurID") or claims.get("userId")
+	sess = session or _make_axeane_session(token)
+	raw_list: list[dict[str, Any]] = []
+
+	if email:
+		try:
+			raw_ctx = _fetch_axeane_json(
+				f"{base_url}/main/getusercontext/{quote(email, safe='')}",
+				token,
+				method="GET",
+				session=sess,
+				max_retries=2,
+			)
+			if isinstance(raw_ctx, dict):
+				raw_list = raw_ctx.get("entreprises") or raw_ctx.get("listEntreprise") or []
+		except Exception:
+			raw_list = []
+
+	if not raw_list and acteur_id is not None:
+		try:
+			raw_by_user = _fetch_axeane_json(
+				f"{base_url}/entreprise/listEntreprises/byUser/{int(acteur_id)}",
+				token,
+				method="GET",
+				session=sess,
+				max_retries=2,
+			)
+			if isinstance(raw_by_user, list):
+				raw_list = raw_by_user
+		except Exception:
+			raw_list = []
+
+	companies: list[dict[str, Any]] = []
+	seen: set[int] = set()
+	for c in raw_list or []:
+		if not isinstance(c, dict):
+			continue
+		cid = c.get("entrepriseId") or c.get("id")
+		if cid is None:
+			continue
+		cid_int = cint(cid)
+		if cid_int in seen:
+			continue
+		seen.add(cid_int)
+		companies.append(
+			{
+				"entreprise_id": cid_int,
+				"code": cstr(c.get("code") or c.get("codeEntreprise") or cid_int),
+				"raison_sociale": cstr(c.get("raisonSociale") or ""),
+				"mat_fiscal": cstr(c.get("matFiscal") or ""),
+			}
+		)
+	companies.sort(key=lambda x: x["code"])
+	return companies
+
+
+def _map_dm_familles(raw_rows: Any) -> list[dict[str, Any]]:
+	out: list[dict[str, Any]] = []
+	for f in raw_rows if isinstance(raw_rows, list) else []:
+		if not isinstance(f, dict) or f.get("id") is None:
+			continue
+		out.append(
+			{
+				"id": f.get("id"),
+				"code": f.get("code"),
+				"familleCode": f.get("familleCode") or f.get("code"),
+				"libelle": cstr(f.get("libelle") or ""),
+				"inclus": bool(f.get("inclus")),
+				"entreprise_id": f.get("entrepriseId"),
+				"raw": f,
+			}
+		)
+	return out
+
+
+def _map_dm_rubriques(raw_rows: Any) -> list[dict[str, Any]]:
+	out: list[dict[str, Any]] = []
+	for r in raw_rows if isinstance(raw_rows, list) else []:
+		if not isinstance(r, dict) or r.get("id") is None:
+			continue
+		comptes_brut = [
+			str(a.get("dernierCompte"))
+			for a in (r.get("comptesComptablesBrut") or [])
+			if isinstance(a, dict) and a.get("dernierCompte")
+		]
+		comptes_retenu = [
+			str(a.get("dernierCompte"))
+			for a in (r.get("comptesComptablesRetenu") or [])
+			if isinstance(a, dict) and a.get("dernierCompte")
+		]
+		out.append(
+			{
+				"id": r.get("id"),
+				"code": cstr(r.get("code") or ""),
+				"libelle": cstr(r.get("libelle") or ""),
+				"taux": r.get("taux"),
+				"type_calcul_brut": r.get("typeCalculMontantBrut") or r.get("type_calcul_brut"),
+				"type_calcul_retenu": r.get("typeCalculRetenu") or r.get("type_calcul_retenu"),
+				"comptes_brut": comptes_brut,
+				"comptes_retenu": comptes_retenu,
+				"raw": r,
+			}
+		)
+	return out
+
+
+def _fetch_dm_config(
+	base_url: str,
+	token: str,
+	entreprise_id: int,
+	session: requests.Session,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+	familles: list[dict[str, Any]] = []
+	rubriques: list[dict[str, Any]] = []
+	try:
+		raw_f = _fetch_axeane_json(
+			f"{base_url}/familleDeclarationMensuelle/findAllByEntreprise/{int(entreprise_id)}",
+			token,
+			method="GET",
+			session=session,
+			max_retries=2,
+		)
+		familles = _map_dm_familles(raw_f)
+	except Exception:
+		familles = []
+	try:
+		raw_r = _fetch_axeane_json(
+			f"{base_url}/rubriqueDeclarationMensuelle/findAllConfiguredByEntrepriseId/{int(entreprise_id)}",
+			token,
+			method="GET",
+			session=session,
+			max_retries=2,
+		)
+		rubriques = _map_dm_rubriques(raw_r)
+	except Exception:
+		rubriques = []
+	return familles, rubriques
+
+
+def _fetch_pieces_for_exercice(
+	base_url: str,
+	token: str,
+	entreprise_id: int,
+	exercice_id: int,
+	d_deb_fr: str,
+	d_fin_fr: str,
+	session: requests.Session,
+	*,
+	include_pdfs: bool = True,
+	progress_cb: Callable[[str], None] | None = None,
+) -> list[dict[str, Any]]:
+	"""Fetch every piece (all queues, deduplicated) and optionally its PDF."""
+	endpoints = [
+		(
+			"rejected_sent",
+			f"{base_url}/pieceComptableController/getRejectedSentPiecesComptableByExerciceForComptable/{int(exercice_id)}/{d_deb_fr}/{d_fin_fr}",
+			{"contenu": "", "selectedFamilleArray": []},
+		),
+		(
+			"non_comptabilised",
+			f"{base_url}/pieceComptableController/getNonComptabilisedPiecesComptableByExerciceForComptable/{int(exercice_id)}/{d_deb_fr}/{d_fin_fr}",
+			{"contenu": "", "selectedFamilleArray": []},
+		),
+		(
+			"rejected_sent_all",
+			f"{base_url}/pieceComptableController/getRejectedSentPiecesComptableByExercice/{int(exercice_id)}/{d_deb_fr}/{d_fin_fr}",
+			None,
+		),
+	]
+	seen: set[int] = set()
+	out: list[dict[str, Any]] = []
+	for queue_name, url, payload in endpoints:
+		try:
+			raw_rows = _fetch_axeane_json(
+				url,
+				token,
+				method="POST",
+				payload=payload,
+				session=session,
+				max_retries=2,
+			)
+		except Exception:
+			continue
+		for r in raw_rows if isinstance(raw_rows, list) else []:
+			if not isinstance(r, dict):
+				continue
+			pid = r.get("pieceComptableId")
+			if pid is None:
+				continue
+			pid_int = cint(pid)
+			if pid_int in seen:
+				continue
+			seen.add(pid_int)
+			item = {
+				"piece_comptable_id": pid_int,
+				"identifiant": r.get("identifiant"),
+				"date_piece": r.get("datePiece"),
+				"type_piece": r.get("typePiece"),
+				"statut": r.get("statut"),
+				"status_ocr": r.get("statusOcr"),
+				"status_ecriture": r.get("statusEcriture"),
+				"original_file_name": r.get("originalFileName"),
+				"path": r.get("path"),
+				"ecriture_grouping_id": r.get("ecritureGroupingId"),
+				"raw": r,
+			}
+			if include_pdfs:
+				pdf = _fetch_axeane_pdf(base_url, pid_int, r.get("path"), token, session=session)
+				if pdf:
+					item["pdf_base64"] = base64.b64encode(pdf).decode("ascii")
+			out.append(item)
+		if progress_cb:
+			progress_cb(f"Pièces {queue_name}: {len(out)} trouvée(s)...")
+	return out
+
+
+@frappe.whitelist()
+def get_bridge_onboarding() -> dict[str, Any]:
+	"""Return extension installation paths and instructions for the UI."""
+	_check_permissions()
+	ext_dir = None
+	for p in TOKEN_CANDIDATE_PATHS:
+		cand = p.parent.parent / "extension"
+		if cand.is_dir():
+			ext_dir = cand
+			break
+	wsl_path = str(ext_dir) if ext_dir else "/mnt/c/Repositories/Custom_Agent_SDK_Google_ADK/extension"
+	win_path = wsl_path
+	m = re.match(r"^/mnt/([a-zA-Z])/(.*)$", wsl_path)
+	if m:
+		win_path = f"{m.group(1).upper()}:\\" + m.group(2).replace("/", "\\")
+	return {
+		"extension_dir_wsl": wsl_path,
+		"extension_dir_windows": win_path,
+		"bridge_url": "http://127.0.0.1:8787",
+		"read_only_axeane": True,
+		"full_import": True,
+		"chrome_extensions_url": "chrome://extensions",
+		"edge_extensions_url": "edge://extensions",
+		"steps": [
+			"Lancer run_token_bridge.bat sur Windows (http://127.0.0.1:8787).",
+			"Chrome: ouvrir chrome://extensions, activer Mode développeur, Charger l'extension non empaquetée -> dossier extension/.",
+			"Edge: ouvrir edge://extensions, activer Mode développeur, Charger l'extension non empaquetée -> dossier extension/.",
+			"Se connecter sur https://kompta.axeane.com puis cliquer l'icône Kompta -> Sync Bridge.",
+			"Revenir ici, cliquer Analyser le JWT puis Importer TOUT (toutes entreprises du JWT).",
+		],
+	}
+
+
 @frappe.whitelist()
 def get_cached_or_inspect_token(jwt_token: str = "", base_url: str = "") -> dict[str, Any]:
 	"""Inspect a given or locally cached Axeane JWT token and return discovered metadata."""
@@ -348,13 +658,14 @@ def _set_job_state(
 	frappe.cache.set_value(f"{JOB_CACHE_PREFIX}{bridge_job_id}", payload, expires_in_sec=3600)
 
 
-def _execute_bridge_import(
+def _extract_company_bundle(
 	token: str,
 	base_url: str,
 	eid: int,
 	selected_ex_ids: list[int],
 	opts: dict[str, Any],
-	bridge_job_id: str = "",
+	axeane_sess: requests.Session,
+	progress_cb: Callable[[float, str], None] | None = None,
 ) -> dict[str, Any]:
 	do_master = bool(cint(opts.get("import_master_data", 1)))
 	do_exercices = bool(cint(opts.get("import_exercices", 1)))
@@ -362,66 +673,96 @@ def _execute_bridge_import(
 	do_tiers = bool(cint(opts.get("create_clients_suppliers", 1)))
 	do_journals = bool(cint(opts.get("import_journals", 1)))
 	do_transactions = bool(cint(opts.get("import_transactions", 1)))
-	replace_ledger = bool(cint(opts.get("replace_existing_ledger", 1)))
-	dry_run = bool(cint(opts.get("dry_run", 0)))
+	do_pieces = bool(cint(opts.get("import_pieces", 1)))
+	include_pdfs = bool(cint(opts.get("include_pdfs", 1)))
 
-	axeane_sess = _make_axeane_session(token)
+	def _prog(frac: float, msg: str) -> None:
+		if progress_cb:
+			progress_cb(max(0.0, min(1.0, frac)), msg)
 
-	_set_job_state(bridge_job_id, "running", _("Récupération des informations Entreprise & Exercices..."), 8)
+	_prog(0.02, _("Récupération des informations Entreprise & Exercices..."))
 	raw_company = _fetch_axeane_json(
-		f"{base_url}/entreprise/getById/{eid}", token, method="GET", session=axeane_sess
+		f"{base_url}/entreprise/getById/{int(eid)}", token, method="GET", session=axeane_sess
 	) or {}
 	raw_exercices = _fetch_axeane_json(
-		f"{base_url}/exercice/navigation/{eid}", token, method="GET", session=axeane_sess
+		f"{base_url}/exercice/navigation/{int(eid)}", token, method="GET", session=axeane_sess
 	) or []
+	if not isinstance(raw_exercices, list):
+		raw_exercices = []
 
 	raw_journals = []
 	if do_journals or do_transactions:
-		_set_job_state(bridge_job_id, "running", _("Récupération des Journaux comptables..."), 15)
-		raw_journals = _fetch_axeane_json(
-			f"{base_url}/configJournaux/list/entrepriseJournaux/{eid}", token, method="GET", session=axeane_sess
-		) or []
+		_prog(0.06, _("Récupération des Journaux comptables..."))
+		try:
+			raw_journals = _fetch_axeane_json(
+				f"{base_url}/configJournaux/list/entrepriseJournaux/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+			) or []
+		except Exception:
+			raw_journals = []
 
 	raw_accounts = []
 	if do_coa or do_tiers or do_transactions:
-		_set_job_state(bridge_job_id, "running", _("Récupération du Plan Comptable (Comptes & Tiers)..."), 24)
-		raw_accounts = _fetch_axeane_json(
-			f"{base_url}/configComptesComptable/list/comptesWithAllInfo/{eid}", token, method="GET", session=axeane_sess
-		) or []
+		_prog(0.10, _("Récupération du Plan Comptable (Comptes & Tiers)..."))
+		try:
+			raw_accounts = _fetch_axeane_json(
+				f"{base_url}/configComptesComptable/list/comptesWithAllInfo/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+			) or []
+		except Exception:
+			raw_accounts = []
 
-	raw_treso = _fetch_axeane_json(
-		f"{base_url}/configFluxTresorerie/tresorerieOperationsByEntreprise/{eid}", token, method="GET", session=axeane_sess
-	) or []
+	raw_treso = []
+	try:
+		raw_treso = _fetch_axeane_json(
+			f"{base_url}/configFluxTresorerie/tresorerieOperationsByEntreprise/{int(eid)}",
+			token,
+			method="GET",
+			session=axeane_sess,
+		) or []
+	except Exception:
+		raw_treso = []
+
+	_prog(0.14, _("Récupération de la configuration DM..."))
+	dm_familles, dm_rubriques = _fetch_dm_config(base_url, token, int(eid), axeane_sess)
 
 	filtered_exercices = []
 	for ex in raw_exercices:
+		if not isinstance(ex, dict):
+			continue
 		ex_id = cint(ex.get("exerciceId") or ex.get("id"))
 		if not selected_ex_ids or ex_id in selected_ex_ids:
 			filtered_exercices.append(ex)
 
 	exercice_data: list[dict[str, Any]] = []
-	if do_transactions:
-		total_ex = len(filtered_exercices) or 1
-		for ex_idx, ex in enumerate(filtered_exercices):
-			ex_id = cint(ex.get("exerciceId") or ex.get("id"))
-			annee = cint(ex.get("annee"))
-			gl_rows: list[dict[str, Any]] = []
+	total_ex = max(1, len(filtered_exercices))
+	for ex_idx, ex in enumerate(filtered_exercices):
+		ex_id = cint(ex.get("exerciceId") or ex.get("id"))
+		annee = cint(ex.get("annee"))
+		gl_rows: list[dict[str, Any]] = []
 
-			tunis_tz = timezone(timedelta(hours=1))
-			yr = annee or datetime.now(tunis_tz).year
-			start_ms = ex.get("dateDebut")
-			end_ms = ex.get("dateFin")
-			if start_ms is None:
-				start_ms = int(datetime(yr, 1, 1, 0, 0, 0, tzinfo=tunis_tz).timestamp() * 1000)
-			if end_ms is None:
-				end_ms = int(datetime(yr, 12, 31, 23, 59, 59, 999000, tzinfo=tunis_tz).timestamp() * 1000)
+		yr = annee or datetime.now(AXEANE_TZ).year
+		start_ms = ex.get("dateDebut")
+		end_ms = ex.get("dateFin")
+		if start_ms is None:
+			start_ms = int(datetime(yr, 1, 1, 0, 0, 0, tzinfo=AXEANE_TZ).timestamp() * 1000)
+		if end_ms is None:
+			end_ms = int(datetime(yr, 12, 31, 23, 59, 59, 999000, tzinfo=AXEANE_TZ).timestamp() * 1000)
 
+		ex_frac_start = 0.16 + (ex_idx / total_ex) * 0.64
+		ex_frac_span = 0.64 / total_ex
+
+		if do_transactions:
 			page = 0
 			page_size = 500
-			max_pages = 250
+			max_pages = 1000
 			while page < max_pages:
 				if page > 0:
-					time.sleep(0.35)
+					time.sleep(0.25)
 				url = f"{base_url}/grandLivre/getGrandLivreWithPagination?page={page}&size={page_size}&sort=datePiece,asc"
 				payload = {
 					"dateDebut": str(start_ms),
@@ -454,26 +795,17 @@ def _execute_bridge_import(
 					method="POST",
 					payload=payload,
 					session=axeane_sess,
-					progress_cb=lambda msg: _set_job_state(
-						bridge_job_id, "running", msg, 30 + int((ex_idx / total_ex) * 40)
-					),
+					max_retries=3,
 				)
 				rows = data if isinstance(data, list) else (data.get("content") or []) if isinstance(data, dict) else []
 				for r in rows:
 					if isinstance(r, dict):
 						gl_rows.append(r)
-
 				total_pages = data.get("totalPages") if isinstance(data, dict) else None
-				base_pct = 30 + int(
-					((ex_idx + (page + 1) / max(1, cint(total_pages) or (page + 2))) / total_ex) * 40
-				)
-				_set_job_state(
-					bridge_job_id,
-					"running",
+				_prog(
+					ex_frac_start + ex_frac_span * 0.75,
 					f"Grand Livre {annee} : page {page + 1}{f'/{total_pages}' if total_pages else ''} ({len(gl_rows)} lignes)...",
-					min(70, base_pct),
 				)
-
 				if not rows:
 					break
 				if isinstance(data, dict):
@@ -483,49 +815,199 @@ def _execute_bridge_import(
 					break
 				page += 1
 
-			exercice_data.append(
-				{
-					"exercice_id": ex_id,
-					"annee": annee,
-					"grand_livre": gl_rows,
-					"pieces": [],
-				}
+		pieces_payload: list[dict[str, Any]] = []
+		if do_pieces:
+			iso_deb = _to_iso_date(start_ms, f"{yr}-01-01")
+			iso_fin = _to_iso_date(end_ms, f"{yr}-12-31")
+			d_deb_fr = _iso_to_ddmmyyyy(iso_deb, f"01.01.{yr}")
+			d_fin_fr = _iso_to_ddmmyyyy(iso_fin, f"31.12.{yr}")
+			pieces_payload = _fetch_pieces_for_exercice(
+				base_url,
+				token,
+				int(eid),
+				ex_id,
+				d_deb_fr,
+				d_fin_fr,
+				axeane_sess,
+				include_pdfs=include_pdfs,
+				progress_cb=lambda msg: _prog(ex_frac_start + ex_frac_span * 0.9, msg),
 			)
 
-	_set_job_state(
-		bridge_job_id,
-		"running",
-		_("Intégration Entreprise, Plan Comptable, Clients (411), Fournisseurs (401) & Écritures..."),
-		78,
-	)
-
-	try:
-		frappe.db.sql("SELECT 1")
-	except Exception:
-		frappe.db.connect()
+		exercice_data.append(
+			{
+				"exercice_id": ex_id,
+				"annee": annee,
+				"grand_livre": gl_rows,
+				"pieces": pieces_payload,
+			}
+		)
+		_prog(
+			ex_frac_start + ex_frac_span,
+			f"Exercice {annee} terminé ({len(gl_rows)} lignes GL, {len(pieces_payload)} pièces).",
+		)
 
 	mapped_company = _map_axeane_company(raw_company)
 	bundle: dict[str, Any] = {
 		"company": mapped_company if do_master else {"code": mapped_company.get("code")},
-		"exercices": filtered_exercices if (do_exercices or do_transactions) else [],
+		"exercices": filtered_exercices if (do_exercices or do_transactions or do_pieces) else [],
 		"journals": raw_journals if do_journals else [],
 		"accounts": raw_accounts if (do_coa or do_tiers or do_transactions) else [],
 		"treasury_ops": raw_treso,
-		"dm_familles": [],
-		"dm_rubriques": [],
+		"dm_familles": dm_familles,
+		"dm_rubriques": dm_rubriques,
 		"exercice_data": exercice_data,
 	}
+	return bundle
 
-	result = sync_axeane_bundle(
-		bundle,
-		replace_ledger=1 if replace_ledger else 0,
-		materialize=1 if do_transactions else 0,
-		dry_run=1 if dry_run else 0,
-		sync_master=1 if do_master else 0,
-		sync_tiers=1 if do_tiers else 0,
-	)
-	_set_job_state(bridge_job_id, "done", _("Importation terminée avec succès."), 100, result=result)
-	return result
+
+def _aggregate_import_results(results: list[dict[str, Any]], dry_run: bool) -> dict[str, Any]:
+	totals = {
+		"accounts_inserted": 0,
+		"clients_created": 0,
+		"fournisseurs_created": 0,
+		"journals_created": 0,
+		"treasury_ops_created": 0,
+		"dm_familles_created": 0,
+		"dm_rubriques_created": 0,
+		"pieces_created": 0,
+		"gl_rows_inserted": 0,
+		"exercices": 0,
+	}
+	companies_ok = 0
+	companies_failed = 0
+	warnings: list[str] = []
+	for r in results:
+		if not r.get("ok"):
+			companies_failed += 1
+			warnings.append(f"Entreprise {r.get('entreprise_id')}: {cstr(r.get('error') or 'échec')}")
+			continue
+		companies_ok += 1
+		for key in (
+			"accounts_inserted",
+			"clients_created",
+			"fournisseurs_created",
+			"journals_created",
+			"treasury_ops_created",
+			"dm_familles_created",
+			"dm_rubriques_created",
+			"pieces_created",
+			"exercices",
+		):
+			totals[key] += cint(r.get(key) or 0)
+		for item in r.get("ledger") or []:
+			totals["gl_rows_inserted"] += cint(item.get("rows_inserted") or 0)
+		warnings.extend(cstr(w) for w in (r.get("warnings") or []))
+	return {
+		"ok": companies_ok > 0 and companies_failed == 0,
+		"dry_run": cint(dry_run),
+		"all_companies": 1,
+		"companies_count": len(results),
+		"companies_ok": companies_ok,
+		"companies_failed": companies_failed,
+		"companies": results,
+		"totals": totals,
+		"warnings": warnings,
+	}
+
+
+def _execute_bridge_import(
+	token: str,
+	base_url: str,
+	eid: int,
+	selected_ex_ids: list[int],
+	opts: dict[str, Any],
+	bridge_job_id: str = "",
+	all_companies: bool = False,
+) -> dict[str, Any]:
+	full_import = bool(cint(all_companies)) or not cint(eid)
+	opts = dict(opts or {})
+	if full_import:
+		# Full bridge import: every enterprise under the JWT and all of its data.
+		for flag in (
+			"import_master_data",
+			"import_exercices",
+			"import_chart_of_accounts",
+			"create_clients_suppliers",
+			"import_journals",
+			"import_transactions",
+			"import_pieces",
+		):
+			opts[flag] = 1
+		opts.setdefault("include_pdfs", 1)
+
+	do_master = bool(cint(opts.get("import_master_data", 1)))
+	do_tiers = bool(cint(opts.get("create_clients_suppliers", 1)))
+	do_transactions = bool(cint(opts.get("import_transactions", 1)))
+	replace_ledger = bool(cint(opts.get("replace_existing_ledger", 1)))
+	dry_run = bool(cint(opts.get("dry_run", 0)))
+
+	axeane_sess = _make_axeane_session(token)
+
+	if full_import:
+		_set_job_state(bridge_job_id, "running", _("Découverte de toutes les entreprises du JWT..."), 2)
+		companies = _discover_all_companies(token, base_url, session=axeane_sess)
+		if not companies:
+			frappe.throw(_("Aucune entreprise trouvée pour ce jeton Axeane."))
+		target_ids = [int(c["entreprise_id"]) for c in companies]
+		selected_ex_ids = []
+	else:
+		target_ids = [int(eid)]
+
+	total = max(1, len(target_ids))
+	share = 94.0 / total
+	results: list[dict[str, Any]] = []
+
+	for idx, target_id in enumerate(target_ids):
+		base_pct = 4.0 + idx * share
+
+		def _progress(frac: float, msg: str, _base: float = base_pct) -> None:
+			_set_job_state(bridge_job_id, "running", msg, int(_base + frac * share))
+
+		try:
+			bundle = _extract_company_bundle(
+				token,
+				base_url,
+				target_id,
+				selected_ex_ids,
+				dict(opts),
+				axeane_sess,
+				progress_cb=_progress,
+			)
+			_progress(0.92, _("Intégration ERPNext (entreprise {0})...").format(target_id))
+			try:
+				frappe.db.sql("SELECT 1")
+			except Exception:
+				frappe.db.connect()
+			result = sync_axeane_bundle(
+				bundle,
+				replace_ledger=1 if replace_ledger else 0,
+				materialize=1 if do_transactions else 0,
+				dry_run=1 if dry_run else 0,
+				sync_master=1 if do_master else 0,
+				sync_tiers=1 if do_tiers else 0,
+			)
+			result["entreprise_id"] = target_id
+			results.append(result)
+		except Exception as exc:
+			try:
+				frappe.db.rollback()
+			except Exception:
+				pass
+			results.append({"ok": False, "entreprise_id": target_id, "error": cstr(exc), "warnings": []})
+
+	if full_import:
+		agg = _aggregate_import_results(results, dry_run)
+		msg = _("Importation complète terminée : {0} entreprise(s), {1} échec(s).").format(
+			len(results), agg["companies_failed"]
+		)
+		_set_job_state(bridge_job_id, "done", msg, 100, result=agg)
+		return agg
+
+	res = results[0]
+	if not res.get("ok"):
+		raise RuntimeError(res.get("error") or _("Échec de l'importation."))
+	_set_job_state(bridge_job_id, "done", _("Importation terminée avec succès."), 100, result=res)
+	return res
 
 
 def run_bridge_import_job(
@@ -535,9 +1017,18 @@ def run_bridge_import_job(
 	eid: int,
 	selected_ex_ids: list[int],
 	opts: dict[str, Any],
+	all_companies: bool = False,
 ) -> None:
 	try:
-		_execute_bridge_import(token, base_url, eid, selected_ex_ids, opts, bridge_job_id=bridge_job_id)
+		_execute_bridge_import(
+			token,
+			base_url,
+			eid,
+			selected_ex_ids,
+			opts,
+			bridge_job_id=bridge_job_id,
+			all_companies=all_companies,
+		)
 	except Exception as exc:
 		frappe.db.rollback()
 		err_text = cstr(exc) or frappe.get_traceback()
@@ -549,12 +1040,19 @@ def run_bridge_import_job(
 def run_bridge_import(
 	jwt_token: str,
 	base_url: str,
-	entreprise_id: int | str,
-	exercice_ids: str | list,
-	options: dict | str = None,
+	entreprise_id: int | str = 0,
+	exercice_ids: str | list | None = None,
+	options: dict | str | None = None,
+	all_companies: int | str | bool = 1,
 ) -> dict[str, Any]:
 	"""Enqueue the Axeane import on the long worker queue so large imports never
-	hit Gunicorn's 120s HTTP timeout, and return a job_id for live polling."""
+	hit Gunicorn's 120s HTTP timeout, and return a job_id for live polling.
+
+	Defaults to importing EVERY enterprise under the JWT and ALL of its data
+	(all exercices, accounts, tiers, journals, treasury ops, DM config, pieces,
+	and Grand Livre). Pass `all_companies=0` plus an `entreprise_id` to restrict
+	to a single company.
+	"""
 	_check_permissions()
 	token = cstr(jwt_token or "").strip()
 	if not token:
@@ -565,8 +1063,9 @@ def run_bridge_import(
 
 	base_url = (base_url or DEFAULT_AXEANE_URL).rstrip("/")
 	eid = cint(entreprise_id)
-	if not eid:
-		frappe.throw(_("Veuillez sélectionner une Entreprise Axeane."))
+	full_import = bool(cint(all_companies)) or not eid
+	if not full_import and not eid:
+		frappe.throw(_("Veuillez sélectionner une Entreprise Axeane ou activer l'import de toutes les entreprises du JWT."))
 
 	opts = json.loads(options) if isinstance(options, str) else (options or {})
 
@@ -587,15 +1086,16 @@ def run_bridge_import(
 		"erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.run_bridge_import_job",
 		queue="long",
 		timeout=3600,
-		job_id=f"axeane_bridge_{eid}_{bridge_job_id}",
+		job_id=f"axeane_bridge_{eid or 'ALL'}_{bridge_job_id}",
 		bridge_job_id=bridge_job_id,
 		token=token,
 		base_url=base_url,
 		eid=eid,
 		selected_ex_ids=selected_ex_ids,
 		opts=opts,
+		all_companies=full_import,
 	)
-	return {"queued": True, "job_id": bridge_job_id}
+	return {"queued": True, "job_id": bridge_job_id, "all_companies": full_import}
 
 
 @frappe.whitelist()
