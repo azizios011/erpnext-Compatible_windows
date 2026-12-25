@@ -19,6 +19,9 @@
   "import_chart_of_accounts",
   "create_clients_suppliers",
   "import_journals",
+  "import_tax_models",
+  "import_banques",
+  "import_journal_models",
   "col_break_options",
   "import_transactions",
   "replace_existing_ledger",
@@ -107,6 +110,27 @@
    "label": "5. Journaux Comptables"
   },
   {
+   "default": "1",
+   "description": "Importe les taux Axeane (/taux_taxe) et déduit les Modèles de Taxe depuis les comptes nommés (TVA 19%/13%/7%, RS, Timbre, FODEC, TCL) via notre API comptes_api.",
+   "fieldname": "import_tax_models",
+   "fieldtype": "Check",
+   "label": "5b. Modèles de Taxe (taux_taxe + comptes nommés)"
+  },
+  {
+   "default": "1",
+   "description": "Crée les fiches Banque via comptes_api pour chaque compte 532xxx en les liant au journal Banque correspondant.",
+   "fieldname": "import_banques",
+   "fieldtype": "Check",
+   "label": "5c. Banques (comptes 532xxx + journaux BQ)"
+  },
+  {
+   "default": "1",
+   "description": "Importe les modèles d'écriture Axeane (modeleEcriture) dans Journal Model.",
+   "fieldname": "import_journal_models",
+   "fieldtype": "Check",
+   "label": "5d. Modèles d'écriture (Journal Model)"
+  },
+  {
    "fieldname": "col_break_options",
    "fieldtype": "Column Break"
   },
@@ -159,14 +183,22 @@
  "hide_toolbar": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-18 18:00:00.000000",
+ "modified": "2026-12-25 18:25:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Axeane Bridge",
  "owner": "Administrator",
  "permissions": [
-  {"read": 1, "write": 1, "role": "Accounts Manager"},
-  {"read": 1, "write": 1, "role": "System Manager"}
+  {
+   "read": 1,
+   "write": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  }
  ],
  "sort_field": "creation",
  "sort_order": "DESC",

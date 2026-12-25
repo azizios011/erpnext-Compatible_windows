@@ -26,7 +26,9 @@ function render_routing_rules(frm) {
 				<li><strong>Compte 401* (Fournisseur)</strong> → Matérialisé dans <code>Payable Transaction</code> (Journal AC)</li>
 				<li><strong>Compte 411* (Client)</strong> → Matérialisé dans <code>Receivable Transaction</code> (Journal VT)</li>
 				<li><strong>Comptes 5* / OD</strong> → Matérialisé dans <code>Treasury Transaction</code> (Journaux BQ / OD)</li>
-				<li><strong>Comptes auxiliaires détectés</strong> → Crée automatiquement la fiche <code>Client</code> pour chaque <code>411xxx</code> et <code>Fournisseur</code> pour chaque <code>401xxx</code></li>
+				<li><strong>Comptes auxiliaires &amp; tiers Axeane</strong> → Crée/enrichit <code>Client</code> (411xxx) et <code>Fournisseur</code> (401xxx) via <code>comptes_api</code> (avec <code>tier_novia</code> &amp; <code>listTierComptable</code>)</li>
+				<li><strong>Comptes de taxes nommés &amp; <code>taux_taxe</code></strong> → Crée/met à jour <code>Modele Taxe</code> via <code>comptes_api</code> (TVA 19%/13%/7%, RS, Timbre, FODEC, TCL — sous-comptes RS fournisseur 432xxx sans taux ignorés)</li>
+				<li><strong>Comptes 532xxx &amp; modèles</strong> → Crée <code>Banque</code> (liée au journal BQ) et <code>Journal Model</code> (<code>modeleEcriture</code>)</li>
 			</ul>
 		</div>
 	`);
@@ -260,6 +262,9 @@ function run_import(frm) {
 				import_exercices: 1,
 				import_chart_of_accounts: 1,
 				create_clients_suppliers: 1,
+				import_tax_models: 1,
+				import_banques: 1,
+				import_journal_models: 1,
 				import_journals: 1,
 				import_transactions: 1,
 				import_pieces: 1,
@@ -272,6 +277,9 @@ function run_import(frm) {
 				import_exercices: frm.doc.import_exercices ? 1 : 0,
 				import_chart_of_accounts: frm.doc.import_chart_of_accounts ? 1 : 0,
 				create_clients_suppliers: frm.doc.create_clients_suppliers ? 1 : 0,
+				import_tax_models: frm.doc.import_tax_models ? 1 : 0,
+				import_banques: frm.doc.import_banques ? 1 : 0,
+				import_journal_models: frm.doc.import_journal_models ? 1 : 0,
 				import_journals: frm.doc.import_journals ? 1 : 0,
 				import_transactions: frm.doc.import_transactions ? 1 : 0,
 				import_pieces: 1,
@@ -437,9 +445,27 @@ function render_import_results(frm, res) {
 					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.fournisseurs_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
 				</div>
 				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
-					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Journaux & Exercices</div>
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Modèles de Taxe</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">
+						<a href="/app/modele-taxe-view" target="_blank" style="color:inherit; text-decoration:none;">
+							${totals.tax_models_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés · ${totals.tax_models_updated || 0} màj</span>
+						</a>
+					</div>
+				</div>
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Banques &amp; Modèles</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">
+						<a href="/app/banque-view" target="_blank" style="color:inherit; text-decoration:none;">${totals.banques_created || 0} BQ</a>
+						<span style="font-size:12px; font-weight:400; color:#64748b;"> · ${totals.journal_models_created || 0} Mod</span>
+					</div>
+				</div>
+				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
+					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Journaux &amp; Exercices</div>
 					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.journals_created || 0} Jrn · ${totals.exercices || 0} Ex</div>
 				</div>
+			</div>
+			<div style="font-size:11px; color:#64748b; margin:-8px 0 12px 0;">
+				API Axeane lues : <code>taux_taxe</code> (${totals.tax_rates_api_count || 0}) · <code>tier_novia</code> (${totals.tiers_novia_count || 0}) · <code>listTierComptable</code> (${totals.tiers_comptable_count || 0}) · DM calculées (${totals.dm_calculs_count || 0}) · Brouillons (${totals.drafts_count || 0})
 			</div>
 
 			<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px;">

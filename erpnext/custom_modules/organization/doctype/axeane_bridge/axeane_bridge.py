@@ -671,6 +671,9 @@ def _extract_company_bundle(
 	do_exercices = bool(cint(opts.get("import_exercices", 1)))
 	do_coa = bool(cint(opts.get("import_chart_of_accounts", 1)))
 	do_tiers = bool(cint(opts.get("create_clients_suppliers", 1)))
+	do_taxes = bool(cint(opts.get("import_tax_models", 1)))
+	do_banques = bool(cint(opts.get("import_banques", 1)))
+	do_journal_models = bool(cint(opts.get("import_journal_models", 1)))
 	do_journals = bool(cint(opts.get("import_journals", 1)))
 	do_transactions = bool(cint(opts.get("import_transactions", 1)))
 	do_pieces = bool(cint(opts.get("import_pieces", 1)))
@@ -726,6 +729,93 @@ def _extract_company_bundle(
 		) or []
 	except Exception:
 		raw_treso = []
+
+	tax_rates: list[dict[str, Any]] = []
+	if do_taxes:
+		_prog(0.11, _("Récupération des taux de taxe Axeane..."))
+		try:
+			raw_tr = _fetch_axeane_json(
+				f"{base_url}/taux_taxe/getAllByEntrepriseNative/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_tr, list):
+				tax_rates = raw_tr
+		except Exception:
+			tax_rates = []
+
+	tiers_novia: list[dict[str, Any]] = []
+	tiers_comptable: list[dict[str, Any]] = []
+	if do_tiers:
+		_prog(0.12, _("Récupération des Tiers (Novia & Comptables)..."))
+		try:
+			raw_tn = _fetch_axeane_json(
+				f"{base_url}/tier_novia/getAllByEntreprise/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_tn, list):
+				tiers_novia = raw_tn
+		except Exception:
+			tiers_novia = []
+		try:
+			raw_tc = _fetch_axeane_json(
+				f"{base_url}/configComptesComptable/listTierComptable/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_tc, list):
+				tiers_comptable = raw_tc
+		except Exception:
+			tiers_comptable = []
+
+	modeles_ecriture: list[dict[str, Any]] = []
+	if do_journal_models:
+		_prog(0.13, _("Récupération des Modèles d'écriture..."))
+		try:
+			raw_me = _fetch_axeane_json(
+				f"{base_url}/modeleEcriture/getModeleEcritureByEntreprise/{int(eid)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_me, list):
+				modeles_ecriture = raw_me
+		except Exception:
+			modeles_ecriture = []
+
+	currencies: list[dict[str, Any]] = []
+	try:
+		raw_cur = _fetch_axeane_json(
+			f"{base_url}/devises/list/assignedDevises",
+			token,
+			method="GET",
+			session=axeane_sess,
+			max_retries=2,
+		)
+		if isinstance(raw_cur, list):
+			currencies = raw_cur
+	except Exception:
+		currencies = []
+
+	taux_tfp: Any = None
+	try:
+		taux_tfp = _fetch_axeane_json(
+			f"{base_url}/entreprise/tauxTfp/{int(eid)}",
+			token,
+			method="GET",
+			session=axeane_sess,
+			max_retries=2,
+		)
+	except Exception:
+		taux_tfp = None
 
 	_prog(0.14, _("Récupération de la configuration DM..."))
 	dm_familles, dm_rubriques = _fetch_dm_config(base_url, token, int(eid), axeane_sess)
@@ -833,12 +923,42 @@ def _extract_company_bundle(
 				progress_cb=lambda msg: _prog(ex_frac_start + ex_frac_span * 0.9, msg),
 			)
 
+		dm_calculs: list[dict[str, Any]] = []
+		try:
+			raw_dmc = _fetch_axeane_json(
+				f"{base_url}/declarationMensuelle/getAllCalculatedDeclarationsMensuelles/{int(ex_id)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_dmc, list):
+				dm_calculs = raw_dmc
+		except Exception:
+			dm_calculs = []
+
+		drafts: list[dict[str, Any]] = []
+		try:
+			raw_dr = _fetch_axeane_json(
+				f"{base_url}/ecritureComptable/getListBrouillonEcritures/{int(ex_id)}",
+				token,
+				method="GET",
+				session=axeane_sess,
+				max_retries=2,
+			)
+			if isinstance(raw_dr, list):
+				drafts = raw_dr
+		except Exception:
+			drafts = []
+
 		exercice_data.append(
 			{
 				"exercice_id": ex_id,
 				"annee": annee,
 				"grand_livre": gl_rows,
 				"pieces": pieces_payload,
+				"dm_calculs": dm_calculs,
+				"drafts": drafts,
 			}
 		)
 		_prog(
@@ -851,7 +971,13 @@ def _extract_company_bundle(
 		"company": mapped_company if do_master else {"code": mapped_company.get("code")},
 		"exercices": filtered_exercices if (do_exercices or do_transactions or do_pieces) else [],
 		"journals": raw_journals if do_journals else [],
-		"accounts": raw_accounts if (do_coa or do_tiers or do_transactions) else [],
+		"accounts": raw_accounts if (do_coa or do_tiers or do_taxes or do_banques or do_transactions) else [],
+		"tax_rates": tax_rates,
+		"tiers_novia": tiers_novia,
+		"tiers_comptable": tiers_comptable,
+		"modeles_ecriture": modeles_ecriture,
+		"currencies": currencies,
+		"taux_tfp": taux_tfp,
 		"treasury_ops": raw_treso,
 		"dm_familles": dm_familles,
 		"dm_rubriques": dm_rubriques,
@@ -865,6 +991,17 @@ def _aggregate_import_results(results: list[dict[str, Any]], dry_run: bool) -> d
 		"accounts_inserted": 0,
 		"clients_created": 0,
 		"fournisseurs_created": 0,
+		"tiers_updated": 0,
+		"tax_models_created": 0,
+		"tax_models_updated": 0,
+		"tax_accounts_skipped_rs": 0,
+		"banques_created": 0,
+		"journal_models_created": 0,
+		"tiers_novia_count": 0,
+		"tiers_comptable_count": 0,
+		"tax_rates_api_count": 0,
+		"dm_calculs_count": 0,
+		"drafts_count": 0,
 		"journals_created": 0,
 		"treasury_ops_created": 0,
 		"dm_familles_created": 0,
@@ -886,6 +1023,17 @@ def _aggregate_import_results(results: list[dict[str, Any]], dry_run: bool) -> d
 			"accounts_inserted",
 			"clients_created",
 			"fournisseurs_created",
+			"tiers_updated",
+			"tax_models_created",
+			"tax_models_updated",
+			"tax_accounts_skipped_rs",
+			"banques_created",
+			"journal_models_created",
+			"tiers_novia_count",
+			"tiers_comptable_count",
+			"tax_rates_api_count",
+			"dm_calculs_count",
+			"drafts_count",
 			"journals_created",
 			"treasury_ops_created",
 			"dm_familles_created",
@@ -928,6 +1076,9 @@ def _execute_bridge_import(
 			"import_exercices",
 			"import_chart_of_accounts",
 			"create_clients_suppliers",
+			"import_tax_models",
+			"import_banques",
+			"import_journal_models",
 			"import_journals",
 			"import_transactions",
 			"import_pieces",
@@ -937,6 +1088,9 @@ def _execute_bridge_import(
 
 	do_master = bool(cint(opts.get("import_master_data", 1)))
 	do_tiers = bool(cint(opts.get("create_clients_suppliers", 1)))
+	do_taxes = bool(cint(opts.get("import_tax_models", 1)))
+	do_banques = bool(cint(opts.get("import_banques", 1)))
+	do_journal_models = bool(cint(opts.get("import_journal_models", 1)))
 	do_transactions = bool(cint(opts.get("import_transactions", 1)))
 	replace_ledger = bool(cint(opts.get("replace_existing_ledger", 1)))
 	dry_run = bool(cint(opts.get("dry_run", 0)))
@@ -985,6 +1139,9 @@ def _execute_bridge_import(
 				dry_run=1 if dry_run else 0,
 				sync_master=1 if do_master else 0,
 				sync_tiers=1 if do_tiers else 0,
+				sync_taxes=1 if do_taxes else 0,
+				sync_banques=1 if do_banques else 0,
+				sync_journal_models=1 if do_journal_models else 0,
 			)
 			result["entreprise_id"] = target_id
 			results.append(result)
