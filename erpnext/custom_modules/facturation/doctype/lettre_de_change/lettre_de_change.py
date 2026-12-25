@@ -6,7 +6,7 @@ from frappe.utils import date_diff, flt, getdate
 from erpnext.custom_modules.facturation.facturation_base import FacturationDocument
 
 
-class LettreDeChange(FacturationDocument):
+class LettredeChange(FacturationDocument):
 	journal_code = "AC"
 
 	def validate(self):

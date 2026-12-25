@@ -885,3 +885,20 @@ data_import_providers = {
 # Expose method source code through the API discovery endpoints. Safe for open
 # source apps and helps API clients understand what a method does.
 expose_discovery_source = True
+
+# Frappe Flow code-backed tools (synced automatically on migrate)
+flow_tools = [
+	"erpnext.custom_modules.facturation.flow_tools.get_facturation_prompt",
+	"erpnext.custom_modules.facturation.flow_tools.mark_facturation_ocr_status",
+	"erpnext.custom_modules.facturation.flow_tools.save_facture_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_facture_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_rs_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_rs_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_bancaire",
+	"erpnext.custom_modules.facturation.flow_tools.save_remise_de_cheque",
+	"erpnext.custom_modules.facturation.flow_tools.save_lettre_de_change",
+	"erpnext.custom_modules.facturation.flow_tools.save_versement_espece",
+	"erpnext.custom_modules.facturation.flow_tools.save_mensuelle",
+]
