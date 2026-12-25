@@ -876,6 +876,88 @@ onBeforeUnmount(() => {
 	window.$(document).off("axeane-context-changed.rsv-island");
 	window.$(document).off("page-change.rsv-island");
 });
+
+// ── right-side Print Designer PDF/HTML Preview drawer (opened from List View) ──
+const FACT_API = "erpnext.custom_modules.facturation.api";
+const preview_open = ref(false);
+const preview_loading = ref(false);
+const preview_error = ref("");
+const preview_pdf_warning = ref("");
+const preview_view = ref("pdf");
+const preview_target_name = ref("");
+const preview_template = ref("");
+const preview_templates = ref([]);
+const preview_engine = ref("");
+const preview_filename = ref("rs-vente.pdf");
+const preview_html = ref("");
+const preview_pdf_url = ref("");
+const preview_iframe_ref = ref(null);
+
+function revoke_preview_url() {
+	if (preview_pdf_url.value) {
+		URL.revokeObjectURL(preview_pdf_url.value);
+		preview_pdf_url.value = "";
+	}
+}
+
+async function refresh_preview(tpl = "") {
+	const name = preview_target_name.value;
+	if (!name) return;
+	preview_loading.value = true;
+	preview_error.value = "";
+	preview_pdf_warning.value = "";
+	try {
+		const res = await frappe.xcall(`${FACT_API}.render_rs_vente_pdf`, {
+			name,
+			template: tpl || preview_template.value || "",
+		});
+		preview_html.value = res.html || "";
+		preview_engine.value = res.engine || "";
+		preview_filename.value = res.filename || "rs-vente.pdf";
+		preview_templates.value = res.available_templates || [];
+		if (res.template_name && !preview_template.value) preview_template.value = res.template_name;
+		revoke_preview_url();
+		if (res.pdf_base64) {
+			const bin = atob(res.pdf_base64);
+			const bytes = new Uint8Array(bin.length);
+			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+			preview_pdf_url.value = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+			preview_view.value = "pdf";
+		} else {
+			preview_pdf_warning.value = res.pdf_error || __("Rendu Chromium indisponible — affichage HTML.");
+			preview_view.value = "html";
+		}
+	} catch (err) {
+		preview_error.value = extract_error(err);
+	} finally {
+		preview_loading.value = false;
+	}
+}
+
+function open_row_preview(row) {
+	preview_target_name.value = row.name;
+	preview_template.value = "";
+	preview_open.value = true;
+	refresh_preview();
+}
+
+function download_preview_pdf() {
+	if (!preview_pdf_url.value) return;
+	const a = document.createElement("a");
+	a.href = preview_pdf_url.value;
+	a.download = preview_filename.value;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+}
+
+function print_preview_html() {
+	preview_iframe_ref.value?.contentWindow?.print?.();
+}
+
+onBeforeUnmount(() => {
+	revoke_preview_url();
+});
 </script>
 
 <template>
@@ -969,6 +1051,7 @@ onBeforeUnmount(() => {
 									</td>
 									<td class="px-4 py-2.5 text-right" @click.stop>
 										<button type="button" class="px-2.5 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-xs font-medium" @click="open_doc(r.name, 'modify')">{{ __("Modifier") }}</button>
+											<button type="button" class="ml-1 px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-medium text-emerald-700" @click="open_row_preview(r)">{{ __("Preview") }}</button>
 									</td>
 								</tr>
 							</tbody>
@@ -1394,6 +1477,39 @@ onBeforeUnmount(() => {
 				</section>
 			</main>
 		</template>
+
+		<!-- ═══ RIGHT-SIDE PDF/HTML ENGINE PREVIEW PANE (opened from List View) ═══ -->
+		<div v-if="preview_open" class="fixed inset-0 z-[1050] flex justify-end">
+			<div class="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px]" @click="preview_open = false"></div>
+			<aside class="relative z-10 w-full max-w-[760px] h-full bg-white shadow-2xl border-l border-gray-300 flex flex-col">
+				<div class="px-4 py-3 bg-white border-b border-gray-200 flex items-center justify-between gap-2 shrink-0">
+					<div class="min-w-0">
+						<div class="text-sm font-semibold text-gray-900 truncate">{{ __("Aperçu RS Vente — Print Designer") }}</div>
+						<div class="text-[11px] text-gray-500 truncate">{{ preview_engine || preview_filename }}</div>
+					</div>
+					<div class="flex items-center gap-1.5 shrink-0">
+						<select v-if="preview_templates.length" v-model="preview_template" class="text-xs bg-gray-100 border border-gray-200 rounded-md px-2 py-1 max-w-[180px]" @change="refresh_preview(preview_template)">
+							<option v-for="t in preview_templates" :key="t.name" :value="t.name">{{ t.label }}</option>
+						</select>
+						<button type="button" class="text-[11px] font-medium px-2 py-1 rounded border" :class="preview_view === 'pdf' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200'" @click="preview_view = 'pdf'">PDF</button>
+						<button type="button" class="text-[11px] font-medium px-2 py-1 rounded border" :class="preview_view === 'html' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200'" @click="preview_view = 'html'">HTML</button>
+						<button type="button" class="text-xs font-medium px-2 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-gray-700" :disabled="preview_loading" @click="refresh_preview()">{{ __("Actualiser") }}</button>
+						<button v-if="preview_pdf_url" type="button" class="text-xs font-medium px-2.5 py-1 rounded bg-[#2490ef] hover:bg-blue-600 text-white" @click="download_preview_pdf">{{ __("Télécharger") }}</button>
+						<button v-else-if="preview_html" type="button" class="text-xs font-medium px-2.5 py-1 rounded bg-[#2490ef] hover:bg-blue-600 text-white" @click="print_preview_html">{{ __("Imprimer / PDF") }}</button>
+						<button type="button" class="p-1.5 rounded hover:bg-gray-100 text-gray-500 text-sm leading-none" @click="preview_open = false">✕</button>
+					</div>
+				</div>
+				<div class="flex-1 min-h-0 bg-[#e5e7eb] p-3 flex flex-col gap-2">
+					<div v-if="preview_pdf_warning && !preview_loading && !preview_error" class="px-3 py-1.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] text-amber-800 shrink-0">
+						{{ __("Mode HTML actif (moteur PDF Chromium indisponible) : ") }}{{ preview_pdf_warning }}
+					</div>
+					<div v-if="preview_loading" class="m-auto bg-white border border-gray-200 rounded-lg px-5 py-3 text-xs text-gray-600 shadow-sm">{{ __("Génération de l'aperçu RS Vente...") }}</div>
+					<div v-else-if="preview_error" class="m-auto max-w-md bg-red-50 border border-red-200 rounded-lg p-4 text-xs text-red-700">{{ preview_error }}</div>
+					<iframe v-else-if="preview_view === 'pdf' && preview_pdf_url" :src="preview_pdf_url" class="w-full h-full bg-white rounded-md shadow border border-gray-300" title="RS Vente PDF Preview"></iframe>
+					<iframe v-else-if="preview_html" ref="preview_iframe_ref" :srcdoc="preview_html" class="w-full h-full bg-white rounded-md shadow border border-gray-300" title="RS Vente HTML Preview"></iframe>
+				</div>
+			</aside>
+		</div>
 	</div>
 </template>
 

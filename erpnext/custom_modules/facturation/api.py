@@ -999,8 +999,30 @@ def get_rs_achat_schema() -> dict:
 	}
 
 
-def _rs_achat_to_canonical(doc: dict) -> dict:
-	"""Convert an RS Achat dict into the canonical RSAchatValidator dataset structure."""
+def _fmt_tnd_cert(value) -> str:
+	"""Format a Tunisian Dinar amount like the TEJ certificate (`1 680.066`)."""
+	from frappe.utils import flt
+
+	return f"{flt(value, 3):,.3f}".replace(",", " ")
+
+
+def _fmt_date_tej(value) -> str:
+	"""Format an ISO date (YYYY-MM-DD...) to TEJ certificate style (DD-MM-YYYY)."""
+	import re
+
+	text = str(value or "").strip()
+	match = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$", text)
+	if match:
+		return f"{match.group(3)}-{match.group(2)}-{match.group(1)}"
+	return text
+
+
+def _rs_to_canonical(doc: dict, party_role: str = "achat") -> dict:
+	"""Convert an RS Achat or RS Vente dict into the canonical TEJ certificate structure.
+
+	In RS Achat, our company is the payer and `supplier` is the beneficiary.
+	In RS Vente, `customer` is the payer and our company is the beneficiary.
+	"""
 	from frappe.utils import flt
 
 	raw_lines = doc.get("lines") or []
@@ -1017,21 +1039,25 @@ def _rs_achat_to_canonical(doc: dict) -> dict:
 		}
 		for r in raw_lines
 	]
+
+	payer_name = doc.get("payer_name") or (doc.get("customer") if party_role == "vente" else "") or ""
+	beneficiary_name = doc.get("beneficiary_name") or (doc.get("supplier") if party_role == "achat" else "") or ""
+
 	return {
 		"header": {
-			"reference": doc.get("tej_uuid") or doc.get("reference_number") or doc.get("mvt") or "",
-			"certificate_number": doc.get("reference_number") or doc.get("mvt") or "",
+			"reference": doc.get("tej_uuid") or doc.get("reference_number") or doc.get("mvt") or doc.get("name") or "",
+			"certificate_number": doc.get("reference_number") or doc.get("mvt") or doc.get("name") or "",
 			"created_date": str(doc.get("posting_date") or ""),
 			"fiscal_year": str(doc.get("fiscal_year") or ""),
 			"payment_date": str(doc.get("payment_date") or doc.get("posting_date") or ""),
 			"payer_id_type": doc.get("payer_id_type") or "Matricule fiscal",
 			"payer_tax_id": doc.get("payer_tax_id") or "",
-			"payer_name": doc.get("payer_name") or "",
+			"payer_name": payer_name,
 			"payer_address": doc.get("payer_address") or "",
 			"payer_activity": doc.get("payer_activity") or "",
 			"beneficiary_id_type": doc.get("beneficiary_id_type") or "Matricule fiscal",
 			"beneficiary_tax_id": doc.get("beneficiary_tax_id") or "",
-			"beneficiary_name": doc.get("beneficiary_name") or doc.get("supplier") or "",
+			"beneficiary_name": beneficiary_name,
 			"beneficiary_address": doc.get("beneficiary_address") or "",
 			"beneficiary_activity": doc.get("beneficiary_activity") or "",
 			"qr_payload": doc.get("qr_payload") or "",
@@ -1046,140 +1072,104 @@ def _rs_achat_to_canonical(doc: dict) -> dict:
 			"total_servi": flt(doc.get("total_servi"), 3),
 		},
 		"extra": {
-			"mvt": doc.get("mvt") or "",
+			"mvt": doc.get("mvt") or doc.get("name") or "",
 			"related_invoice": doc.get("related_invoice") or "",
 			"qr_present": doc.get("qr_present") or "",
+			"party_role": party_role,
 		},
 	}
 
 
-def _default_rs_achat_html(data: dict) -> str:
-	"""Clean A4 Tunisian TEJ Certificat de Retenue à la Source HTML layout."""
-	from html import escape
+def _rs_achat_to_canonical(doc: dict) -> dict:
+	"""Convert an RS Achat dict into the canonical RSAchatValidator dataset structure."""
+	return _rs_to_canonical(doc, party_role="achat")
 
-	h = data.get("header") or {}
-	lines = data.get("lines") or []
-	tot = data.get("totals") or {}
 
-	rows_html = ""
-	for r in lines:
-		rows_html += (
-			"<tr>"
-			f"<td>{escape(str(r.get('operation_nature') or ''))}</td>"
-			f"<td class='n'>{_fmt_tnd_html(r.get('amount_ht'))}</td>"
-			f"<td class='n'>{_fmt_tnd_html(r.get('tva_due'))}</td>"
-			f"<td class='n b'>{_fmt_tnd_html(r.get('amount_ttc'))}</td>"
-			f"<td class='n'>{_fmt_tnd_html(r.get('tva_rs'))}</td>"
-			f"<td class='n'>{r.get('rs_rate') or 0:g}%</td>"
-			f"<td class='n b amb'>{_fmt_tnd_html(r.get('rs_amount'))}</td>"
-			f"<td class='n b em'>{_fmt_tnd_html(r.get('amount_served'))}</td>"
-			"</tr>"
+def _rs_vente_to_canonical(doc: dict) -> dict:
+	"""Convert an RS Vente dict into the canonical RSVenteValidator dataset structure."""
+	return _rs_to_canonical(doc, party_role="vente")
+
+
+def _render_rs_certificate_html(data: dict, doctype_label: str = "RS Achat") -> str:
+	"""Render the official Tunisian TEJ Certificat de Retenue à la Source HTML via Jinja."""
+	from frappe.utils import flt
+
+	from erpnext.custom_modules.facturation.template_validators.jinja_helpers import qr_svg
+
+	template_path = os.path.join(os.path.dirname(__file__), "templates", "rs_certificate.html")
+	with open(template_path, "r", encoding="utf-8") as handle:
+		template_source = handle.read()
+
+	raw_header = data.get("header") or {}
+	header = {
+		**raw_header,
+		"created_date_fmt": _fmt_date_tej(raw_header.get("created_date")),
+		"payment_date_fmt": _fmt_date_tej(raw_header.get("payment_date")),
+	}
+
+	lines = []
+	for row in data.get("lines") or []:
+		lines.append(
+			{
+				"operation_nature": row.get("operation_nature") or "",
+				"amount_ht_fmt": _fmt_tnd_cert(row.get("amount_ht")),
+				"tva_due_fmt": _fmt_tnd_cert(row.get("tva_due")),
+				"amount_ttc_fmt": _fmt_tnd_cert(row.get("amount_ttc")),
+				"tva_rs_fmt": f"{flt(row.get('tva_rs'), 3):g}" if not flt(row.get("tva_rs"), 3) else _fmt_tnd_cert(row.get("tva_rs")),
+				"rs_rate_fmt": f"{flt(row.get('rs_rate')):.1f}",
+				"rs_amount_fmt": _fmt_tnd_cert(row.get("rs_amount")),
+				"amount_served_fmt": _fmt_tnd_cert(row.get("amount_served")),
+			}
 		)
-	if not rows_html:
-		rows_html = "<tr><td colspan='8' class='c muted' style='padding:18px;'>Aucune ligne de retenue</td></tr>"
 
-	return f"""<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8" />
-<style>
-  @page {{ size: A4; margin: 14mm; }}
-  * {{ box-sizing: border-box; }}
-  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #111827; font-size: 11px; margin: 0; }}
-  .hdr {{ text-align: center; border-bottom: 2px solid #1f2937; padding-bottom: 10px; margin-bottom: 12px; }}
-  .hdr .min {{ font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #4b5563; }}
-  .hdr h1 {{ margin: 4px 0 2px; font-size: 15px; letter-spacing: 0.02em; }}
-  .hdr .sub {{ font-size: 10px; color: #1d4ed8; font-weight: 600; }}
-  .uuid {{ border: 1px solid #d1d5db; background: #f9fafb; border-radius: 6px; padding: 7px 10px; margin-bottom: 10px; font-family: ui-monospace, monospace; font-size: 10.5px; }}
-  .meta-grid {{ display: flex; gap: 8px; margin-bottom: 12px; }}
-  .meta-cell {{ flex: 1; border: 1px solid #d1d5db; border-radius: 6px; padding: 7px 9px; }}
-  .lbl {{ font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b7280; font-weight: 700; margin-bottom: 2px; }}
-  .val {{ font-size: 11px; font-weight: 700; color: #111827; }}
-  .mono {{ font-family: ui-monospace, monospace; }}
-  .party {{ border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; background: #fcfcfd; }}
-  .party h2 {{ margin: 0 0 6px; font-size: 11px; text-transform: uppercase; color: #374151; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }}
-  .party p {{ margin: 2px 0; font-size: 10.5px; line-height: 1.45; }}
-  table {{ width: 100%; border-collapse: collapse; margin-bottom: 12px; }}
-  th {{ background: #1f2937; color: #fff; font-size: 9px; text-transform: uppercase; padding: 6px 5px; border: 1px solid #1f2937; text-align: left; }}
-  td {{ padding: 6px 5px; border: 1px solid #e5e7eb; font-size: 10px; vertical-align: top; }}
-  .c {{ text-align: center; }}
-  .n {{ text-align: right; font-family: ui-monospace, monospace; white-space: nowrap; }}
-  .b {{ font-weight: 700; }}
-  .amb {{ color: #b45309; }}
-  .em {{ color: #047857; }}
-  .muted {{ color: #9ca3af; }}
-  .sum-grid {{ display: flex; gap: 10px; margin-top: 8px; }}
-  .sum-box {{ flex: 1; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #f9fafb; }}
-  .sum-box .big {{ font-family: ui-monospace, monospace; font-size: 13px; font-weight: 700; margin-top: 2px; }}
-  .footer {{ margin-top: 18px; border-top: 1px solid #e5e7eb; padding-top: 8px; font-size: 9px; color: #6b7280; display: flex; justify-content: space-between; }}
-</style>
-</head>
-<body>
-  <div class="hdr">
-    <div class="min">République Tunisienne · Ministère des Finances</div>
-    <h1>CERTIFICAT DE RETENUE À LA SOURCE</h1>
-    <div class="sub">RS Achat · Plateforme TEJ</div>
-  </div>
+	raw_totals = data.get("totals") or {}
+	totals = {
+		**raw_totals,
+		"total_ttc_fmt": _fmt_tnd_cert(raw_totals.get("total_ttc")),
+		"total_retenue_fmt": _fmt_tnd_cert(raw_totals.get("total_retenue")),
+		"total_servi_fmt": _fmt_tnd_cert(raw_totals.get("total_servi")),
+	}
 
-  <div class="uuid"><b>Référence :</b> {escape(str(h.get('reference') or '—'))}</div>
+	qr_payload = (raw_header.get("qr_payload") or "").strip()
+	qr_markup = qr_svg(qr_payload, size=80) if qr_payload else ""
 
-  <div class="meta-grid">
-    <div class="meta-cell"><div class="lbl">Créé le</div><div class="val mono">{escape(str(h.get('created_date') or '—'))}</div></div>
-    <div class="meta-cell"><div class="lbl">N° chez déclarant</div><div class="val mono">{escape(str(h.get('certificate_number') or '—'))}</div></div>
-    <div class="meta-cell"><div class="lbl">Exercice</div><div class="val mono">{escape(str(h.get('fiscal_year') or '—'))}</div></div>
-    <div class="meta-cell"><div class="lbl">Date de paiement</div><div class="val mono">{escape(str(h.get('payment_date') or '—'))}</div></div>
-  </div>
-
-  <div class="party">
-    <h2>Personne ou organisme Payeur</h2>
-    <p><b>Nom / Raison sociale :</b> {escape(str(h.get('payer_name') or '—'))}</p>
-    <p><b>{escape(str(h.get('payer_id_type') or 'Matricule fiscal'))} :</b> <span class="mono">{escape(str(h.get('payer_tax_id') or '—'))}</span></p>
-    <p><b>Adresse :</b> {escape(str(h.get('payer_address') or '—'))}</p>
-    <p><b>Activité :</b> {escape(str(h.get('payer_activity') or '—'))}</p>
-  </div>
-
-  <div class="party">
-    <h2>Bénéficiaire (Fournisseur)</h2>
-    <p><b>Nom / Raison sociale :</b> {escape(str(h.get('beneficiary_name') or '—'))}</p>
-    <p><b>{escape(str(h.get('beneficiary_id_type') or 'Matricule fiscal'))} :</b> <span class="mono">{escape(str(h.get('beneficiary_tax_id') or '—'))}</span></p>
-    <p><b>Adresse :</b> {escape(str(h.get('beneficiary_address') or '—'))}</p>
-    <p><b>Activité :</b> {escape(str(h.get('beneficiary_activity') or '—'))}</p>
-  </div>
-
-  <table>
-    <thead>
-      <tr>
-        <th style="width:34%">Nature de l'opération</th>
-        <th class="n">HT</th>
-        <th class="n">TVA due</th>
-        <th class="n">Total TTC</th>
-        <th class="n">TVA RS</th>
-        <th class="n">Taux %</th>
-        <th class="n">Retenue</th>
-        <th class="n">Net Servi</th>
-      </tr>
-    </thead>
-    <tbody>{rows_html}</tbody>
-  </table>
-
-  <div class="sum-grid">
-    <div class="sum-box"><div class="lbl">Total TTC (Base RS)</div><div class="big">{_fmt_tnd_html(tot.get('total_ttc'))} TND</div></div>
-    <div class="sum-box"><div class="lbl">Montant Retenue</div><div class="big amb">{_fmt_tnd_html(tot.get('total_retenue'))} TND</div></div>
-    <div class="sum-box"><div class="lbl">Montant Servi (Net)</div><div class="big em">{_fmt_tnd_html(tot.get('total_servi'))} TND</div></div>
-  </div>
-
-  <div class="footer">
-    <span>Axeane Kompta · Aperçu RS Achat (TEJ)</span>
-    <span>Pièce: {escape(str(data.get('extra', {}).get('mvt') or '—'))}</span>
-  </div>
-</body>
-</html>"""
+	return frappe.render_template(
+		template_source,
+		{
+			"doctype_label": doctype_label,
+			"header": header,
+			"lines": lines,
+			"totals": totals,
+			"extra": data.get("extra") or {},
+			"qr_markup": qr_markup,
+		},
+	)
 
 
-@frappe.whitelist(methods=["POST"])
-def render_rs_achat_pdf(name: str = "", doc_json: str = "", template: str = "") -> dict:
-	"""Render an RS Achat preview PDF via Print Designer / Frappe Chrome PDF engine
-	with safe HTML fallback when Chromium is unavailable."""
+def _default_rs_achat_html(data: dict) -> str:
+	"""Official A4 Tunisian TEJ Certificat de Retenue à la Source HTML layout (RS Achat)."""
+	return _render_rs_certificate_html(data, doctype_label="RS Achat")
+
+
+def _default_rs_vente_html(data: dict) -> str:
+	"""Official A4 Tunisian TEJ Certificat de Retenue à la Source HTML layout (RS Vente)."""
+	return _render_rs_certificate_html(data, doctype_label="RS Vente")
+
+
+def _render_rs_certificate_pdf(
+	*,
+	doctype: str,
+	print_format_doctype: str,
+	party_field: str,
+	template_party_field: str,
+	party_role: str,
+	filename_prefix: str,
+	default_engine_label: str,
+	name: str = "",
+	doc_json: str = "",
+	template: str = "",
+) -> dict:
+	"""Shared renderer for RS Achat and RS Vente preview HTML/PDF."""
 	import base64
 	import tempfile
 
@@ -1188,61 +1178,60 @@ def render_rs_achat_pdf(name: str = "", doc_json: str = "", template: str = "") 
 	if doc_json:
 		doc_dict = json.loads(doc_json) if isinstance(doc_json, str) else dict(doc_json)
 	elif name:
-		doc = frappe.get_doc("RS Achat", name)
+		doc = frappe.get_doc(doctype, name)
 		doc.check_permission("read")
 		doc_dict = doc.as_dict()
 	else:
-		frappe.throw(_("Aucun certificat RS Achat fourni."))
+		frappe.throw(_("Aucun certificat {0} fourni.").format(doctype))
 
-	supplier = doc_dict.get("supplier") or ""
+	party = doc_dict.get(party_field) or ""
 	available_templates = frappe.get_all(
-		"Payable Print Format",
-		filters={"category": "RS Achat"},
-		fields=["name", "template_title", "supplier", "editor_mode"],
+		print_format_doctype,
+		filters={"category": doctype},
+		fields=["name", "template_title", template_party_field, "editor_mode"],
 		order_by="modified desc",
 	)
 
 	chosen = None
 	if template:
 		chosen = next((t for t in available_templates if t["name"] == template), None)
-	if not chosen and supplier:
-		chosen = next((t for t in available_templates if t.get("supplier") == supplier), None)
+	if not chosen and party:
+		chosen = next((t for t in available_templates if t.get(template_party_field) == party), None)
 	if not chosen and available_templates:
 		chosen = available_templates[0]
 
-	data = _rs_achat_to_canonical(doc_dict)
+	data = _rs_to_canonical(doc_dict, party_role=party_role)
 	html_content = ""
 	pdf_bytes = b""
 	pdf_error = ""
-	engine_label = "Built-in A4 · TEJ Certificat RS"
+	engine_label = default_engine_label
 	used_template = ""
 
 	if chosen and chosen.get("editor_mode") == "HTML/CSS":
 		try:
 			from erpnext.custom_modules.facturation.template_validators.jinja_helpers import asset_uri
-			from erpnext.custom_modules.facturation.template_validators.rs_achat import (
-				RSAchatValidator,
-			)
+			from erpnext.custom_modules.facturation.template_validators.registry import get_validator
 
-			tpl_doc = frappe.get_doc("Payable Print Format", chosen["name"])
-			if tpl_doc.logo and isinstance(data.get("header"), dict):
-				resolved_logo = asset_uri(tpl_doc.logo)
-				if resolved_logo:
-					data["header"]["logo"] = resolved_logo
-			validator = RSAchatValidator()
-			files = {"html": tpl_doc.html_code or "", "css": tpl_doc.css_code or ""}
-			with tempfile.TemporaryDirectory() as tmp:
-				paths = validator.generate(mode="HTML/CSS", files=files, data=data, out_dir=tmp, timeout=20)
-				if paths and os.path.isfile(paths[0]):
-					with open(paths[0], "r", encoding="utf-8") as handle:
-						html_content = handle.read()
-					used_template = chosen["name"]
-					engine_label = f"Payable Print Format: {tpl_doc.template_title or tpl_doc.name}"
+			validator = get_validator(doctype)
+			if validator:
+				tpl_doc = frappe.get_doc(print_format_doctype, chosen["name"])
+				if tpl_doc.logo and isinstance(data.get("header"), dict):
+					resolved_logo = asset_uri(tpl_doc.logo)
+					if resolved_logo:
+						data["header"]["logo"] = resolved_logo
+				files = {"html": tpl_doc.html_code or "", "css": tpl_doc.css_code or ""}
+				with tempfile.TemporaryDirectory() as tmp:
+					paths = validator.generate(mode="HTML/CSS", files=files, data=data, out_dir=tmp, timeout=20)
+					if paths and os.path.isfile(paths[0]):
+						with open(paths[0], "r", encoding="utf-8") as handle:
+							html_content = handle.read()
+						used_template = chosen["name"]
+						engine_label = f"{print_format_doctype}: {tpl_doc.template_title or tpl_doc.name}"
 		except Exception:
 			html_content = ""
 
 	if not html_content:
-		html_content = _default_rs_achat_html(data)
+		html_content = _render_rs_certificate_html(data, doctype_label=doctype)
 
 	try:
 		pdf_bytes = get_pdf(html_content, options={"page-size": "A4"})
@@ -1250,15 +1239,54 @@ def render_rs_achat_pdf(name: str = "", doc_json: str = "", template: str = "") 
 		pdf_bytes = b""
 		pdf_error = str(exc).splitlines()[0][:240]
 
+	ref = (doc_dict.get("reference_number") or doc_dict.get("mvt") or doctype.lower().replace(" ", "-")).replace("/", "_")
 	return {
 		"pdf_base64": base64.b64encode(pdf_bytes).decode("ascii") if pdf_bytes else "",
 		"pdf_error": pdf_error,
 		"html": html_content,
-		"filename": f"RS_{(doc_dict.get('reference_number') or doc_dict.get('mvt') or 'rs-achat').replace('/', '_')}.pdf",
+		"filename": f"{filename_prefix}{ref}.pdf",
 		"engine": engine_label,
 		"template_name": used_template,
 		"available_templates": [
-			{"name": t["name"], "label": t.get("template_title") or t["name"], "supplier": t.get("supplier") or ""}
+			{
+				"name": t["name"],
+				"label": t.get("template_title") or t["name"],
+				template_party_field: t.get(template_party_field) or "",
+			}
 			for t in available_templates
 		],
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def render_rs_achat_pdf(name: str = "", doc_json: str = "", template: str = "") -> dict:
+	"""Render an RS Achat preview PDF/HTML via Print Designer or the built-in TEJ certificate."""
+	return _render_rs_certificate_pdf(
+		doctype="RS Achat",
+		print_format_doctype="Payable Print Format",
+		party_field="supplier",
+		template_party_field="supplier",
+		party_role="achat",
+		filename_prefix="RS_",
+		default_engine_label="Built-in A4 · TEJ Certificat RS (Achat)",
+		name=name,
+		doc_json=doc_json,
+		template=template,
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def render_rs_vente_pdf(name: str = "", doc_json: str = "", template: str = "") -> dict:
+	"""Render an RS Vente preview PDF/HTML via Print Designer or the built-in TEJ certificate."""
+	return _render_rs_certificate_pdf(
+		doctype="RS Vente",
+		print_format_doctype="Receivable Print Format",
+		party_field="customer",
+		template_party_field="client",
+		party_role="vente",
+		filename_prefix="RS_VENTE_",
+		default_engine_label="Built-in A4 · TEJ Certificat RS (Vente)",
+		name=name,
+		doc_json=doc_json,
+		template=template,
+	)
