@@ -53,7 +53,7 @@ function fetch_declaration_data(report) {
 		.call({
 			type: "GET",
 			method:
-				"erpnext.custom_modules.reports.report.declaration_mensuelle.get_declaration_report_data",
+				"erpnext.custom_modules.reports.report.declaration_mensuelle.declaration_mensuelle.get_declaration_report_data",
 		})
 		.then((r) => {
 			report.__dm_data = r.message || {};
