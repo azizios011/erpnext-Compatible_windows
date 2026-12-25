@@ -142,6 +142,11 @@ def cleanup_removed_class_pages():
 			frappe.delete_doc("Page", page_name, force=True, ignore_permissions=True)
 
 
+def seed_facturation_print_formats():
+	from erpnext.custom_modules.facturation.seed_print_formats import seed_default_print_formats
+	seed_default_print_formats()
+
+
 def after_install():
 	force_reload_custom_workspaces()
 	fix_workspace_hierarchy()
@@ -150,6 +155,7 @@ def after_install():
 	rename_sales_taxes_template()
 	route_bank_reports()
 	cleanup_removed_class_pages()
+	seed_facturation_print_formats()
 
 
 def after_migrate():
@@ -160,3 +166,4 @@ def after_migrate():
 	rename_sales_taxes_template()
 	route_bank_reports()
 	cleanup_removed_class_pages()
+	seed_facturation_print_formats()

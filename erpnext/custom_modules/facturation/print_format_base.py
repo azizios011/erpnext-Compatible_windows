@@ -45,6 +45,8 @@ class PrintFormatDocument(Document):
 	def applicable_owner_fields(self) -> tuple[str, ...]:
 		"""The owner fields that apply to the record's category; the form
 		hides the others (depends_on) and validate clears them."""
+		if self.meta.has_field("is_default") and self.get("is_default"):
+			return ()
 		if self.RELEVE_CATEGORY and self.category == self.RELEVE_CATEGORY:
 			return ()
 		return self.OWNER_FIELDS
@@ -115,6 +117,10 @@ class PrintFormatDocument(Document):
 		for fieldname in self.OWNER_FIELDS:
 			if fieldname not in applicable:
 				self.set(fieldname, None)
+		if self.meta.has_field("is_default") and self.get("is_default"):
+			if self.RELEVE_TABLE:
+				self.set(self.RELEVE_TABLE, [])
+			return
 		if self.RELEVE_CATEGORY:
 			if self.category == self.RELEVE_CATEGORY:
 				self.validate_releve_table()
