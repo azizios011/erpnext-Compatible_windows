@@ -1323,8 +1323,7 @@ function journal_badge_class(code) {
 													v-model="doc.date_operation"
 													type="date"
 													:label="__('Date Operation')"
-													:required="true"
-													:disabled="is_inspect"
+													:disabled="true"
 												/>
 											</div>
 											<div>
@@ -1367,8 +1366,7 @@ function journal_badge_class(code) {
 												<FormControl
 													v-model="doc.ref_doc"
 													:label="__('Ref / N° doc')"
-													:placeholder="__('Ex: 8-23, 3-206')"
-													:required="true"
+													:placeholder="`${doc.journal || 'BQ'}-... (auto si vide)`"
 													:disabled="is_inspect"
 												/>
 											</div>

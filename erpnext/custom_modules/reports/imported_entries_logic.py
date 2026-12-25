@@ -90,6 +90,7 @@ def build_entry_payload(
 	total_debit = _round3(sum(_round3(row["debit"]) for row in rows))
 	total_credit = _round3(sum(_round3(row["credit"]) for row in rows))
 	ref_doc = next((row["ref_doc"] for row in rows if row.get("ref_doc")), "")
+	libelle = next((str(row["libelle"]).strip() for row in rows if str(row.get("libelle") or "").strip()), "")
 	posting_date = posting_date if isinstance(posting_date, date) else None
 	parent = {
 		"doctype": entry_doctype,
@@ -101,7 +102,7 @@ def build_entry_payload(
 		"devise": "TND",
 		"mvt": mvt,
 		"ref_doc": ref_doc or mvt,
-		"libelle": "",
+		"libelle": libelle,
 		"source_doctype": "",
 		"source_name": "",
 		"entreprise": rows[0]["entreprise"],

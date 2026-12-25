@@ -1062,8 +1062,7 @@ const list_all_balanced = computed(() =>
 												v-model="doc.date_operation"
 												type="date"
 												:label="__('Date Opération')"
-												:required="true"
-												:disabled="is_inspect"
+												:disabled="true"
 											/>
 										</div>
 										<div class="md:col-span-2">
@@ -1080,7 +1079,7 @@ const list_all_balanced = computed(() =>
 											<FormControl
 												v-model="doc.ref_doc"
 												:label="__('Ref / N°doc')"
-												:required="true"
+												:placeholder="`${doc.journal || 'AC'}-... (auto si vide)`"
 												:disabled="is_inspect"
 											/>
 										</div>

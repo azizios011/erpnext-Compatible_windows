@@ -37,7 +37,7 @@
   "attachment_preview"
  ],
  "fields": [
-  {"fieldname": "date_operation", "fieldtype": "Date", "reqd": 1, "in_list_view": 1, "default": "Today", "label": "Date Operation"},
+  {"fieldname": "date_operation", "fieldtype": "Date", "reqd": 1, "read_only": 1, "in_list_view": 1, "default": "Today", "label": "Date Operation", "description": "Date système d'enregistrement (importée depuis Axeane lors d'un import)."},
   {"fieldname": "journal", "fieldtype": "Link", "options": "Journal", "reqd": 1, "in_list_view": 1, "default": "BQ", "label": "Journal"},
   {"fieldname": "mois", "fieldtype": "Data", "read_only": 1, "label": "Mois"},
   {"fieldname": "cb_header", "fieldtype": "Column Break"},

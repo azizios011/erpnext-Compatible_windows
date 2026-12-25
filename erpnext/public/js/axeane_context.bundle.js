@@ -231,7 +231,6 @@
 			});
 		}
 		return [
-			{ group: __("Contexte comptable") },
 			{
 				label: `${__("Entreprise")}: ${ctx.entreprise_label || ctx.entreprise || __("Choisir...")}`,
 				icon: "building",
@@ -522,4 +521,211 @@
 			document.addEventListener("DOMContentLoaded", () => boot());
 		}
 	}
+
+	// ── Reusable Lettrage Panel API: window.axeane.lettrage.open({ account, on_done }) ──
+	(function register_lettrage_panel_api() {
+		const API = "erpnext.custom_modules.reports.lettrage_api";
+		const fmt3 = (v) =>
+			Number(v || 0).toLocaleString("fr-TN", {
+				minimumFractionDigits: 3,
+				maximumFractionDigits: 3,
+			});
+
+		function open_lettrage_panel(opts = {}) {
+			let current_account = (opts.account || "").trim();
+			const on_done = typeof opts.on_done === "function" ? opts.on_done : null;
+			let rows = [];
+			const selected = new Set();
+
+			const d = new frappe.ui.Dialog({
+				title: current_account ? `${__("Lettrage")} — ${current_account}` : __("Lettrage"),
+				size: "extra-large",
+				fields: [
+					{
+						fieldname: "account",
+						fieldtype: "Link",
+						options: "Chart of Account",
+						label: __("Compte"),
+						default: current_account,
+						change() {
+							const val = (d.get_value("account") || "").trim();
+							if (val !== current_account) {
+								current_account = val;
+								selected.clear();
+								d.set_title(current_account ? `${__("Lettrage")} — ${current_account}` : __("Lettrage"));
+								load_lines();
+							}
+						},
+					},
+					{ fieldname: "panel_html", fieldtype: "HTML" },
+				],
+				primary_action_label: __("Lettrer la sélection"),
+				primary_action() {
+					if (selected.size < 2) {
+						frappe.show_alert({ message: __("Sélectionnez au moins deux lignes à lettrer."), indicator: "orange" });
+						return;
+					}
+					frappe.call({
+						method: `${API}.letter_lines`,
+						args: {
+							account: current_account,
+							names: JSON.stringify(Array.from(selected)),
+							allow_partial: 0,
+						},
+						callback() {
+							frappe.show_alert({ message: __("Lignes lettrées."), indicator: "green" });
+							selected.clear();
+							load_lines();
+							if (on_done) on_done();
+						},
+					});
+				},
+			});
+
+			d.add_custom_action(__("Délettrer"), () => {
+				if (!selected.size) {
+					frappe.show_alert({ message: __("Sélectionnez au moins une ligne."), indicator: "orange" });
+					return;
+				}
+				frappe.call({
+					method: `${API}.unletter`,
+					args: { names: JSON.stringify(Array.from(selected)) },
+					callback() {
+						frappe.show_alert({ message: __("Lignes délettrées."), indicator: "green" });
+						selected.clear();
+						load_lines();
+						if (on_done) on_done();
+					},
+				});
+			});
+
+			d.add_custom_action(__("Suggérer"), () => {
+				if (!current_account) return;
+				frappe.call({
+					method: `${API}.suggest`,
+					args: { account: current_account },
+					callback(r) {
+						const res = r && r.message;
+						const list = Array.isArray(res) ? res : (res && (res.suggestions || res.candidates)) || [];
+						if (!list.length) {
+							frappe.show_alert({ message: __("Aucune suggestion trouvée."), indicator: "orange" });
+							return;
+						}
+						selected.clear();
+						(list[0].names || []).forEach((n) => selected.add(n));
+						render_table();
+						frappe.show_alert({ message: __("Suggestion chargée ({0} lignes).", [selected.size]), indicator: "blue" });
+					},
+				});
+			});
+
+			d.add_custom_action(__("Ouvrir page complète"), () => {
+				if (current_account) frappe.route_options = { account: current_account };
+				d.hide();
+				frappe.set_route("lettrage");
+			});
+
+			const $wrap = d.fields_dict.panel_html.$wrapper;
+
+			function render_table() {
+				let sel_d = 0;
+				let sel_c = 0;
+				rows.forEach((r) => {
+					if (selected.has(r.name)) {
+						sel_d += Number(r.debit || 0);
+						sel_c += Number(r.credit || 0);
+					}
+				});
+				const delta = Math.round((sel_d - sel_c) * 1000) / 1000;
+				const badge_color = Math.abs(delta) < 0.001 && selected.size >= 2 ? "#15803d" : "#b45309";
+				const body_html = !current_account
+					? `<div style="padding:24px; text-align:center; color:#64748b; font-size:13px;">${__("Choisissez un compte pour afficher ses écritures.")}</div>`
+					: !rows.length
+						? `<div style="padding:24px; text-align:center; color:#64748b; font-size:13px;">${__("Aucune ligne trouvée pour ce compte.")}</div>`
+						: rows
+								.map((r) => {
+									const checked = selected.has(r.name) ? "checked" : "";
+									return `<tr data-name="${esc(r.name)}" style="border-top:1px solid var(--border-color, #e2e8f0); cursor:pointer;">
+										<td style="padding:6px 8px; text-align:center;"><input type="checkbox" class="ax-let-chk" data-name="${esc(r.name)}" ${checked}></td>
+										<td style="padding:6px 8px; white-space:nowrap;">${esc(r.posting_date_iso || r.posting_date || "")}</td>
+										<td style="padding:6px 8px; font-family:monospace;">${esc(r.journal || "")}</td>
+										<td style="padding:6px 8px; font-family:monospace;">${esc(r.mvt || "")}</td>
+										<td style="padding:6px 8px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.libelle || "")}</td>
+										<td style="padding:6px 8px; text-align:right; font-family:monospace;">${fmt3(r.debit)}</td>
+										<td style="padding:6px 8px; text-align:right; font-family:monospace;">${fmt3(r.credit)}</td>
+										<td style="padding:6px 8px; text-align:center; font-family:monospace; font-weight:600;">${esc(r.lettrage || "—")}</td>
+									</tr>`;
+								})
+								.join("");
+
+				$wrap.html(`
+					<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin:8px 0; font-size:12px;">
+						<div>
+							${__("Sélection")} : <strong>${selected.size}</strong> ·
+							${__("Débit")} : <strong style="font-family:monospace;">${fmt3(sel_d)}</strong> ·
+							${__("Crédit")} : <strong style="font-family:monospace;">${fmt3(sel_c)}</strong> ·
+							${__("Écart")} : <strong style="font-family:monospace; color:${badge_color};">${fmt3(delta)}</strong>
+						</div>
+						<div style="color:#64748b;">${rows.length} ${__("ligne(s)")}</div>
+					</div>
+					<div style="max-height:420px; overflow:auto; border:1px solid var(--border-color, #e2e8f0); border-radius:6px;">
+						<table style="width:100%; border-collapse:collapse; font-size:12px;">
+							<thead>
+								<tr style="background:var(--subtle-fg, #f8fafc); text-align:left; font-size:11px; text-transform:uppercase; color:#64748b;">
+									<th style="padding:6px 8px; width:36px;"></th>
+									<th style="padding:6px 8px;">${__("Date")}</th>
+									<th style="padding:6px 8px;">${__("Jrn")}</th>
+									<th style="padding:6px 8px;">${__("MVT")}</th>
+									<th style="padding:6px 8px;">${__("Libellé")}</th>
+									<th style="padding:6px 8px; text-align:right;">${__("Débit")}</th>
+									<th style="padding:6px 8px; text-align:right;">${__("Crédit")}</th>
+									<th style="padding:6px 8px; text-align:center;">${__("Lettrage")}</th>
+								</tr>
+							</thead>
+							<tbody>${body_html}</tbody>
+						</table>
+					</div>
+				`);
+
+				$wrap.find(".ax-let-chk").on("change", function () {
+					const n = $(this).data("name");
+					if (this.checked) selected.add(n);
+					else selected.delete(n);
+					render_table();
+				});
+				$wrap.find("tbody tr[data-name]").on("click", function (ev) {
+					if ($(ev.target).is("input")) return;
+					const n = $(this).data("name");
+					if (selected.has(n)) selected.delete(n);
+					else selected.add(n);
+					render_table();
+				});
+			}
+
+			function load_lines() {
+				if (!current_account) {
+					rows = [];
+					render_table();
+					return;
+				}
+				$wrap.html(`<div style="padding:24px; text-align:center; color:#64748b; font-size:13px;">${__("Chargement...")}</div>`);
+				frappe.call({
+					method: `${API}.get_lettrage_data`,
+					args: { filters: JSON.stringify({ account: current_account, page: 1, page_size: 100 }) },
+					callback(r) {
+						rows = (r && r.message && r.message.rows) || [];
+						render_table();
+					},
+				});
+			}
+
+			d.show();
+			load_lines();
+			return d;
+		}
+
+		window.axeane = window.axeane || {};
+		window.axeane.lettrage = { open: open_lettrage_panel };
+	})();
+
 })();

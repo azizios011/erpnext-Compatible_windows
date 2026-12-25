@@ -1853,7 +1853,7 @@ def _sync_exercice_ledger(
 				journal,
 				mvt_raw,
 				acc_name,
-				cstr(row.get("extraLibelle") or row.get("libelle") or "")[:255],
+				cstr(row.get("extraLibelle") or row.get("libelle") or row.get("libelleCompte") or "")[:255],
 				flt(row.get("debit"), 3),
 				flt(row.get("credit"), 3),
 				cstr(row.get("piece") or row.get("ref_doc") or "")[:140],
