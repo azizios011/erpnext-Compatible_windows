@@ -1,15 +1,15 @@
 {
  "content": null,
- "creation": "2026-12-25 16:00:00.000000",
+ "creation": "2026-12-25 16:15:00.000000",
  "docstatus": 0,
  "doctype": "Page",
  "idx": 0,
- "modified": "2026-12-25 16:00:00.000000",
+ "modified": "2026-12-25 16:15:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
- "name": "classe-5-financiers",
+ "name": "modele-taxe-view",
  "owner": "Administrator",
- "page_name": "classe-5-financiers",
+ "page_name": "modele-taxe-view",
  "roles": [
   {
    "role": "Accounts User"
@@ -22,6 +22,6 @@
  "standard": "Yes",
  "style": null,
  "system_page": 0,
- "title": "Classe 5 — Financiers",
+ "title": "Modele de Taxe",
  "type": "Frappe UI"
 }

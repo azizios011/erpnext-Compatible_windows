@@ -124,6 +124,24 @@ def route_bank_reports():
 			frappe.clear_cache(doctype="Report")
 
 
+REMOVED_CLASS_PAGES = (
+	"classe-1-capitaux",
+	"classe-2-immobilisations",
+	"classe-3-stocks",
+	"classe-4-tiers",
+	"classe-5-financiers",
+	"classe-6-charges",
+	"classe-7-produits",
+)
+
+
+def cleanup_removed_class_pages():
+	"""Drop stale class island Page docs from sites migrated before removal."""
+	for page_name in REMOVED_CLASS_PAGES:
+		if frappe.db.exists("Page", page_name):
+			frappe.delete_doc("Page", page_name, force=True, ignore_permissions=True)
+
+
 def after_install():
 	force_reload_custom_workspaces()
 	fix_workspace_hierarchy()
@@ -131,6 +149,7 @@ def after_install():
 	clear_module_map_cache()
 	rename_sales_taxes_template()
 	route_bank_reports()
+	cleanup_removed_class_pages()
 
 
 def after_migrate():
@@ -140,3 +159,4 @@ def after_migrate():
 	clear_module_map_cache()
 	rename_sales_taxes_template()
 	route_bank_reports()
+	cleanup_removed_class_pages()

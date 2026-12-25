@@ -5,9 +5,13 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from erpnext.custom_modules.organization.tiers_accounts import validate_tiers_account
+
 
 class ModeleTaxe(Document):
 	def validate(self):
+		if self.account:
+			validate_tiers_account(self)
 		self.validate_default_per_sens()
 
 	def validate_default_per_sens(self):

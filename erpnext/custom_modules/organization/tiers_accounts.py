@@ -1,15 +1,14 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and contributors
 # For license information, please see license.txt
 
-"""Shared account binding for the tiers doctypes (Client / Fournisseur /
-Banque).
+"""Shared account binding for the tiers & tax doctypes (Client / Fournisseur /
+Banque / Modele Taxe).
 
-A Client can only live on a custom account under 411, a Fournisseur only on a
-custom account under 401, and a Banque on a custom account of class 5 — any
-number longer than the "5" prefix (e.g. 532xxx) — the account must belong to
-the Entreprise of the current accounting context and may not be a locked
-(standard) row of the plan comptable. The same rules drive the link search
-the forms use."""
+Each doctype has a default preferred prefix (411 Client, 401 Fournisseur,
+5 Banque, 436 Modele Taxe), while allowing the user to pick a custom account
+from any Plan Comptable class (1..7) so ledger exports tie each transaction
+to the right party/bank/tax record. Accounts must still belong to the context
+Entreprise and may not be locked (standard), group, or disabled."""
 
 import json
 
@@ -18,7 +17,8 @@ from frappe import _
 
 from erpnext.custom_modules.organization.context import require_entreprise
 
-TIERS_PREFIX = {"Client": "411", "Fournisseur": "401", "Banque": "5"}
+TIERS_PREFIX = {"Client": "411", "Fournisseur": "401", "Banque": "5", "Modele Taxe": "4"}
+VALID_CLASSES = ("1", "2", "3", "4", "5", "6", "7")
 
 
 @frappe.whitelist()
@@ -32,9 +32,9 @@ def tiers_account_search(
 	as_dict: bool = True,
 	**kwargs,
 ) -> list:
-	"""Link search for the `account` field of Client / Fournisseur: custom
-	accounts under the doctype's prefix, of the context Entreprise, not used
-	by another record of the same doctype."""
+	"""Link search for the `account` field of Client / Fournisseur / Banque /
+	Modele Taxe: custom accounts of the context Entreprise, optionally filtered
+	by class/prefix, not already used by another record of the same doctype."""
 	if doctype not in TIERS_PREFIX:
 		frappe.throw(
 			_("Ce doctype n'accepte pas de compte tiers: {0}.").format(doctype),
@@ -42,20 +42,38 @@ def tiers_account_search(
 		)
 	if isinstance(filters, str):
 		filters = json.loads(filters)
-	current = (filters or {}).get("current_name") or ""
-	prefix = TIERS_PREFIX[doctype]
-	entreprise = require_entreprise()
+	filters = filters or {}
+	current = filters.get("current_name") or ""
+	classe = str(filters.get("classe") or "").strip()
+	prefix = str(filters.get("prefix") or "").strip()
+
+	extra_sql = ""
+	params = {
+		"entreprise": require_entreprise(),
+		"txt": f"%{txt or ''}%",
+		"current": current,
+		"start": int(start or 0),
+		"page_len": int(page_len or 20),
+	}
+
+	if prefix:
+		extra_sql += " and ca.account_number like %(prefix)s and char_length(ca.account_number) > %(plen)s"
+		params["prefix"] = prefix + "%"
+		params["plen"] = len(prefix)
+	elif classe in VALID_CLASSES:
+		extra_sql += " and ca.classe = %(classe)s"
+		params["classe"] = classe
+
 	return frappe.db.sql(
 		f"""
 		select ca.name, ca.account_number, ca.account_name
 		from `tabChart of Account` ca
-		where ca.account_number like %(prefix)s
-		  and char_length(ca.account_number) > %(plen)s
-		  and ca.is_group = 0
+		where ca.is_group = 0
 		  and ca.is_standard = 0
 		  and ca.disabled = 0
 		  and ca.entreprise = %(entreprise)s
 		  and (ca.account_number like %(txt)s or ca.account_name like %(txt)s)
+		  {extra_sql}
 		  and not exists (
 			select 1
 			from `tab{doctype}` t
@@ -64,15 +82,7 @@ def tiers_account_search(
 		order by ca.account_number asc
 		limit %(start)s, %(page_len)s
 		""",
-		{
-			"prefix": prefix + "%",
-			"plen": len(prefix),
-			"entreprise": entreprise,
-			"txt": f"%{txt or ''}%",
-			"current": current,
-			"start": int(start or 0),
-			"page_len": int(page_len or 20),
-		},
+		params,
 		as_dict=as_dict,
 	)
 
@@ -117,18 +127,16 @@ def compte_search(
 
 
 def validate_tiers_account(doc) -> None:
-	"""Server-side rules for the `account` binding of Client / Fournisseur:
-	custom (not standard, not disabled), non-group, under the doctype's prefix
-	(411 Client / 401 Fournisseur) and longer than it, in the Entreprise of
-	the current accounting context."""
-	prefix = TIERS_PREFIX[doc.doctype]
+	"""Server-side rules for the `account` binding of Client / Fournisseur /
+	Banque / Modele Taxe: custom (not standard, not disabled), non-group,
+	belongs to a Plan Comptable class (1..7), in the context Entreprise."""
 	account = doc.get("account")
 	if not account:
-		return  # the field is reqd: frappe reports the missing value itself
+		return
 	acc = frappe.db.get_value(
 		"Chart of Account",
 		account,
-		["account_number", "is_group", "is_standard", "disabled", "entreprise"],
+		["account_number", "classe", "is_group", "is_standard", "disabled", "entreprise"],
 		as_dict=True,
 	)
 	if not acc:
@@ -138,17 +146,17 @@ def validate_tiers_account(doc) -> None:
 		)
 
 	number = acc.account_number or ""
-	if not number.startswith(prefix) or len(number) <= len(prefix):
+	if not number or number[0] not in VALID_CLASSES:
 		frappe.throw(
-			_("Le compte {0} doit être un compte personnalisé sous {1}.").format(
-				frappe.bold(account), frappe.bold(prefix)
+			_("Le compte {0} doit appartenir à une classe du Plan Comptable (1 à 7).").format(
+				frappe.bold(account)
 			),
 			title=_("Compte invalide"),
 		)
 	if acc.is_group:
 		frappe.throw(
-			_("Le compte {0} est un regroupement: choisissez un compte comptable sous {1}.").format(
-				frappe.bold(account), frappe.bold(prefix)
+			_("Le compte {0} est un regroupement: choisissez un compte comptable.").format(
+				frappe.bold(account)
 			),
 			title=_("Compte invalide"),
 		)

@@ -10,7 +10,7 @@ const emit = defineEmits(["title"]);
 
 <template>
 	<AccountEntityIsland
-		entity-type="Classe 3"
+		entity-type="Modele Taxe"
 		:route="route"
 		:query="query"
 		@title="emit('title', $event)"
