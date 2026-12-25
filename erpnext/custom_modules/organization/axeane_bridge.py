@@ -105,6 +105,229 @@ FACTURATION_DOCTYPE_BY_TYPE_PIECE = {
 	"LETTRE_DE_CHANGE": "Lettre de Change",
 }
 
+TAX_PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+# Balance/settlement/carryover tax accounts that represent a payable balance,
+# carryover credit, or liquidation rather than a reusable tax rate model.
+NON_MODEL_TAX_CODES = {
+	"434200",  # Acomptes provisionnels
+	"434210",  # Trop percu
+	"434300",  # Impot a liquider
+	"436510",  # TVA a payer
+	"436520",  # TCL a payer
+	"436670",  # Credit de TVA a reporter
+	"436671",  # TVA a regulariser
+	"437000",  # Autres impots, taxes et versements assimiles
+	"437500",  # REG DMI
+}
+GENERIC_RS_KEYWORDS = (
+	"SALAIRE",
+	"HONORAIRE",
+	"LOYER",
+	"CSS",
+	"DIVIDENDE",
+	"PENSION",
+	"MARCHE",
+	"TVA",
+	"CLT",
+	"CLIENT",
+	"BENEF",
+	"INTERET",
+	"COMMISSION",
+	"REDEVANCE",
+	"GERANT",
+)
+
+
+def parse_tax_account(code: str, label: str) -> dict[str, Any] | None:
+	"""Classify an Axeane named tax account into Modele Taxe fields.
+
+	Axeane does not use a structured tax-template system on ledger entries and
+	instead encodes tax types and rates directly in account names (e.g.
+	"436600 TVA DECTUBLE 19%", "436719 TVA COLLECTE 19%", "432110 RS/CSS 1%").
+
+	Returns None for non-tax accounts, settlement/carryover balance accounts, or
+	individual supplier RS sub-accounts (432xxx) without a rate/generic keyword.
+	"""
+	clean_code = re.sub(r"\s+", "", cstr(code or ""))
+	clean_label = re.sub(r"\s+", " ", cstr(label or "")).strip()
+	if not clean_code or not clean_code.isdigit() or len(clean_code) <= 3:
+		return None
+	if clean_code in NON_MODEL_TAX_CODES:
+		return None
+
+	up = clean_label.upper()
+	# Normalize common Axeane spelling variants (e.g. "DECTUBLE", "COLLECTEE")
+	up_norm = up.replace("É", "E").replace("È", "E").replace("Ê", "E").replace("À", "A")
+
+	m_rate = TAX_PERCENT_RE.search(up_norm)
+	taux = float(m_rate.group(1).replace(",", ".")) if m_rate else 0.0
+
+	# Skip non-tax accounts unless code/label is explicitly a tax account
+	is_tva = clean_code.startswith(("4366", "4367")) or "TVA" in up_norm
+	is_timbre = clean_code.startswith("6654") or "TIMBRE" in up_norm
+	is_fodec = "FODEC" in up_norm
+	is_rs = (
+		clean_code.startswith(("432", "4341", "434204"))
+		or "RETENUE" in up_norm
+		or re.search(r"\bRS\b|RS/", up_norm) is not None
+		or "CSS" in up_norm
+	)
+	is_other_tax = (
+		clean_code in ("436000", "437502", "661100", "661200", "665210")
+		or "TCL" in up_norm
+		or "FOPROLOS" in up_norm
+		or re.search(r"\bTFP\b", up_norm) is not None
+		or (clean_code.startswith(("436", "437")) and taux > 0)
+	)
+
+	if not (is_tva or is_timbre or is_fodec or is_rs or is_other_tax):
+		return None
+
+	if is_tva and ("RS" in up_norm or "RETENUE" in up_norm):
+		sens = "Vente" if any(k in up_norm for k in ("VTE", "VENT", "CLT", "CLIENT")) else "Achat"
+		return {
+			"type_taxe": "Retenue a la source",
+			"charge_type": "On Net Total",
+			"taux": taux,
+			"montant": 0.0,
+			"deductible": 0,
+			"sens": sens,
+			"label": clean_label or clean_code,
+		}
+
+	if is_tva:
+		if any(k in up_norm for k in ("DEDU", "DECTU", "ACHAT")) or clean_code.startswith("4366"):
+			sens, ded = "Achat", 1
+		elif any(k in up_norm for k in ("COLLEC", "VENT", "VTE")) or clean_code.startswith("4367"):
+			sens, ded = "Vente", 0
+		else:
+			sens, ded = "Achat et Vente", 0
+		return {
+			"type_taxe": "TVA",
+			"charge_type": "On Net Total",
+			"taux": taux,
+			"montant": 0.0,
+			"deductible": ded,
+			"sens": sens,
+			"label": clean_label or clean_code,
+		}
+
+	if is_timbre:
+		return {
+			"type_taxe": "Timbre fiscal",
+			"charge_type": "Actual",
+			"taux": 0.0,
+			"montant": 1.0 if "TIMBRE" in up_norm else 0.0,
+			"deductible": 0,
+			"sens": "Vente",
+			"label": clean_label or clean_code,
+		}
+
+	if is_fodec:
+		return {
+			"type_taxe": "FODEC",
+			"charge_type": "On Net Total",
+			"taux": taux or 1.0,
+			"montant": 0.0,
+			"deductible": 0,
+			"sens": "Achat et Vente",
+			"label": clean_label or clean_code,
+		}
+
+	if is_rs:
+		# Skip individual supplier RS sub-accounts (e.g. 432001 RS/ARTES GROS)
+		# that carry neither a % rate nor a generic RS category keyword.
+		if (
+			clean_code.startswith("432")
+			and clean_code != "432000"
+			and taux == 0.0
+			and not any(k in up_norm for k in GENERIC_RS_KEYWORDS)
+		):
+			return None
+		sens = "Vente" if (clean_code == "434204" or any(k in up_norm for k in ("CLT", "CLIENT", "VTE", "VENT"))) else "Achat"
+		return {
+			"type_taxe": "Retenue a la source",
+			"charge_type": "On Net Total",
+			"taux": taux,
+			"montant": 0.0,
+			"deductible": 0,
+			"sens": sens,
+			"label": clean_label or clean_code,
+		}
+
+	# Other tax (TCL, TFP, FOPROLOS, REGL FRS 1%, etc.)
+	return {
+		"type_taxe": "Autre",
+		"charge_type": "On Net Total",
+		"taux": taux,
+		"montant": 0.0,
+		"deductible": 0,
+		"sens": "Achat",
+		"label": clean_label or clean_code,
+	}
+
+
+def _extract_account_code(raw: dict[str, Any]) -> str:
+	for key in ("dernierCompte", "account_number", "numeroCompte", "compte", "compteCode"):
+		val = raw.get(key)
+		if isinstance(val, dict):
+			val = val.get("dernierCompte") or val.get("code") or val.get("numeroCompte")
+		clean = re.sub(r"\s+", "", cstr(val or ""))
+		if clean and clean.isdigit():
+			return clean
+	cc = raw.get("compteComptable") or raw.get("compte")
+	if isinstance(cc, dict):
+		clean = re.sub(r"\s+", "", cstr(cc.get("dernierCompte") or cc.get("code") or ""))
+		if clean and clean.isdigit():
+			return clean
+	return ""
+
+
+def _unlock_account_if_standard(coa_name: str, dry_run: bool) -> None:
+	"""Unlock a Chart of Account leaf so validate_tiers_account permits binding."""
+	if not coa_name or dry_run:
+		return
+	meta = frappe.db.get_value("Chart of Account", coa_name, ["is_group", "is_standard"], as_dict=True)
+	if meta and not cint(meta.is_group) and cint(meta.is_standard):
+		frappe.db.set_value("Chart of Account", coa_name, "is_standard", 0, update_modified=False)
+
+
+def _upsert_entity_via_api(
+	entity_type: str,
+	payload: dict[str, Any],
+	coa_name: str = "",
+	existing_name: str = "",
+) -> dict[str, Any]:
+	"""Create or update Client/Fournisseur/Banque/Modele Taxe via our comptes_api."""
+	from erpnext.custom_modules.organization.comptes_api import save_entity_record
+
+	data = dict(payload)
+	if coa_name:
+		data["link_existing_account"] = 1
+		data["account"] = coa_name
+		if existing_name:
+			# comptes_api._apply_account_fields overwrites these on non-standard accounts
+			acc = frappe.db.get_value(
+				"Chart of Account",
+				coa_name,
+				["account_number", "account_name", "classe", "parent_chart_of_account", "sens", "disabled"],
+				as_dict=True,
+			)
+			if acc:
+				data.setdefault("account_number", acc.account_number)
+				data.setdefault("account_name", acc.account_name)
+				data.setdefault("classe", acc.classe)
+				data.setdefault("parent_chart_of_account", acc.parent_chart_of_account or "")
+				data.setdefault("sens", acc.sens)
+				data.setdefault("disabled", cint(acc.disabled))
+		else:
+			data.setdefault("create_account", 0)
+	else:
+		data["link_existing_account"] = 0
+		data["create_account"] = 0
+
+	return save_entity_record(entity_type, data, record_name=existing_name or None)
+
 
 def _check_permissions() -> None:
 	if frappe.session.user == "Administrator":
@@ -533,10 +756,12 @@ def _sync_accounts(
 		code = info["code"]
 		parent_code = resolve_parent(code, codes_is_group)
 		is_grp = info["is_group"]
-		# Custom auxiliary / bank accounts must remain unlocked (is_standard=0) so Client/Fournisseur/Banque can bind
+		# Custom auxiliary / bank / tax accounts must remain unlocked (is_standard=0)
+		# so Client/Fournisseur/Banque/Modele Taxe can bind via validate_tiers_account.
 		is_aux = (
 			info["type_compte"] == "AUXILIAIRE"
 			or (not is_grp and len(code) > 3 and code.startswith(("401", "411", "532")))
+			or (not is_grp and parse_tax_account(code, info["libelle"]) is not None)
 		)
 		is_std = 0 if is_aux else classify_standard(is_grp, info["sens"])
 
@@ -576,19 +801,42 @@ def _sync_tiers(
 	account_by_number: dict[str, str],
 	dry_run: bool,
 	sync_tiers: bool = True,
+	tiers_novia: list[dict[str, Any]] | None = None,
+	tiers_comptable: list[dict[str, Any]] | None = None,
+	warnings: list[str] | None = None,
 ) -> dict[str, int]:
-	counts = {"clients": 0, "fournisseurs": 0}
+	counts = {"clients": 0, "fournisseurs": 0, "updated": 0}
 	if not sync_tiers:
 		return counts
 
 	meta_by_code: dict[str, dict[str, str]] = {}
-	for acc in accounts_raw or []:
-		code = re.sub(r"\s+", "", cstr(acc.get("dernierCompte") or acc.get("account_number") or ""))
-		if code:
-			meta_by_code[code] = {
-				"label": cstr(acc.get("libelle") or acc.get("dernierCompteLibelle") or code).strip()[:140],
-				"tax_id": cstr(acc.get("matriculeFiscale") or "").strip()[:140],
-			}
+	for src_list in (accounts_raw or [], tiers_comptable or [], tiers_novia or []):
+		for item in src_list:
+			if not isinstance(item, dict):
+				continue
+			code = _extract_account_code(item)
+			if not code:
+				continue
+			entry = meta_by_code.setdefault(code, {"label": "", "tax_id": ""})
+			lbl = cstr(
+				item.get("raisonSociale")
+				or item.get("libelle")
+				or item.get("nom")
+				or item.get("dernierCompteLibelle")
+				or ""
+			).strip()[:140]
+			if lbl and (not entry["label"] or src_list is not accounts_raw):
+				entry["label"] = lbl
+			tax = cstr(
+				item.get("matriculeFiscale")
+				or item.get("matriculeFiscal")
+				or item.get("matFiscal")
+				or item.get("taxId")
+				or item.get("numeroIf")
+				or ""
+			).strip()[:140]
+			if tax:
+				entry["tax_id"] = tax
 
 	all_codes = sorted(account_by_number.keys())
 	for code in all_codes:
@@ -602,8 +850,10 @@ def _sync_tiers(
 			coa_meta = frappe.db.get_value(
 				"Chart of Account", coa_name, ["account_name", "is_group", "is_standard"], as_dict=True
 			)
-			if not coa_meta or cint(coa_meta.is_group) or cint(coa_meta.is_standard):
+			if not coa_meta or cint(coa_meta.is_group):
 				continue
+			if cint(coa_meta.is_standard):
+				_unlock_account_if_standard(coa_name, dry_run=False)
 			default_label = coa_meta.account_name or code
 		else:
 			default_label = code
@@ -612,38 +862,350 @@ def _sync_tiers(
 		label = (info.get("label") or default_label).strip()[:140] or code
 		tax_id = info.get("tax_id") or ""
 
-		if code.startswith("411"):
-			if not frappe.db.exists("Client", {"account": coa_name}):
+		dt = "Client" if code.startswith("411") else "Fournisseur"
+		name_field = "client_name" if dt == "Client" else "fournisseur_name"
+		counter_key = "clients" if dt == "Client" else "fournisseurs"
+		existing = frappe.db.get_value(dt, {"account": coa_name}, ["name", "tax_id"], as_dict=True)
+
+		if existing:
+			if tax_id and not cstr(existing.tax_id or "").strip():
 				if not dry_run:
-					cname = label
-					if frappe.db.exists("Client", {"client_name": cname}):
-						cname = f"{label[:120]} ({code})"
-					frappe.get_doc(
-						{
-							"doctype": "Client",
-							"account": coa_name,
-							"client_name": cname,
-							"tax_id": tax_id,
-						}
-					).insert(ignore_permissions=True)
-				counts["clients"] += 1
-		elif code.startswith("401"):
-			if not frappe.db.exists("Fournisseur", {"account": coa_name}):
-				if not dry_run:
-					fname = label
-					if frappe.db.exists("Fournisseur", {"fournisseur_name": fname}):
-						fname = f"{label[:120]} ({code})"
-					frappe.get_doc(
-						{
-							"doctype": "Fournisseur",
-							"account": coa_name,
-							"fournisseur_name": fname,
-							"tax_id": tax_id,
-						}
-					).insert(ignore_permissions=True)
-				counts["fournisseurs"] += 1
+					try:
+						_upsert_entity_via_api(
+							dt,
+							{"entity_name": existing.name, "tax_id": tax_id},
+							coa_name=coa_name,
+							existing_name=existing.name,
+						)
+					except Exception as exc:
+						if warnings is not None:
+							warnings.append(f"{dt} {existing.name} ({code}): mise à jour tax_id ignorée ({exc})")
+				counts["updated"] += 1
+			continue
+
+		if not dry_run:
+			entity_name = label
+			if frappe.db.exists(dt, {name_field: entity_name}):
+				entity_name = f"{label[:120]} ({code})"
+			try:
+				_upsert_entity_via_api(
+					dt,
+					{"entity_name": entity_name, "tax_id": tax_id},
+					coa_name=coa_name,
+				)
+				counts[counter_key] += 1
+			except Exception as exc:
+				if warnings is not None:
+					warnings.append(f"{dt} {entity_name} ({code}): création ignorée ({exc})")
+		else:
+			counts[counter_key] += 1
 
 	return counts
+
+
+def _sync_tax_models(
+	entreprise: str,
+	tax_rates_raw: list[dict[str, Any]],
+	accounts_raw: list[dict[str, Any]],
+	account_by_number: dict[str, str],
+	dry_run: bool,
+	warnings: list[str],
+) -> dict[str, int]:
+	"""Create/update Modele Taxe records via comptes_api from both Axeane
+	/taux_taxe and named tax accounts (4366*, 4367*, 432*, 434*, 6654*, etc.)."""
+	stats = {"created": 0, "updated": 0, "skipped_rs_tiers": 0}
+	acc_labels: dict[str, str] = {}
+	for acc in accounts_raw or []:
+		if not isinstance(acc, dict):
+			continue
+		code = _extract_account_code(acc)
+		if code:
+			acc_labels[code] = cstr(acc.get("libelle") or acc.get("dernierCompteLibelle") or code).strip()
+
+	handled_accounts: set[str] = set()
+
+	def _apply_tax(
+		title_base: str,
+		coa_name: str,
+		code: str,
+		type_taxe: str,
+		charge_type: str,
+		taux: float,
+		montant: float,
+		deductible: int,
+		tax_sens: str,
+	) -> None:
+		if coa_name and coa_name in handled_accounts:
+			return
+		if coa_name:
+			handled_accounts.add(coa_name)
+			_unlock_account_if_standard(coa_name, dry_run)
+
+		existing_name = (
+			frappe.db.get_value("Modele Taxe", {"account": coa_name}, "name")
+			if coa_name
+			else frappe.db.get_value("Modele Taxe", {"titre": title_base}, "name")
+		)
+		# Scope new titles per entreprise so multiple companies & seeded models never collide
+		if existing_name:
+			titre = existing_name
+		else:
+			titre = (
+				f"{title_base[:95]} [{code}] - {entreprise}"[:140]
+				if code
+				else f"{title_base[:110]} - {entreprise}"[:140]
+			)
+			if frappe.db.exists("Modele Taxe", titre) and not coa_name:
+				existing_name = titre
+
+		payload = {
+			"entity_name": titre,
+			"type_taxe": type_taxe,
+			"charge_type": charge_type,
+			"taux": flt(taux),
+			"montant": flt(montant),
+			"deductible": cint(deductible),
+			"tax_sens": tax_sens,
+			"par_defaut": 0,
+			"entity_disabled": 0,
+		}
+		if dry_run:
+			stats["updated" if existing_name else "created"] += 1
+			return
+		try:
+			_upsert_entity_via_api("Modele Taxe", payload, coa_name=coa_name, existing_name=existing_name or "")
+			stats["updated" if existing_name else "created"] += 1
+		except Exception as exc:
+			warnings.append(f"Modele Taxe '{titre}': {exc}")
+
+	# 1) Explicit rates from Axeane /taux_taxe/getAllByEntrepriseNative/{eid}
+	for tr in tax_rates_raw or []:
+		if not isinstance(tr, dict):
+			continue
+		raw_rate = tr.get("taux")
+		if raw_rate is None:
+			raw_rate = tr.get("rate")
+		if raw_rate is None:
+			raw_rate = tr.get("valeur")
+		if raw_rate is None:
+			raw_rate = tr.get("pourcentage")
+		rate = flt(raw_rate or 0)
+		label = cstr(
+			tr.get("libelle") or tr.get("designation") or tr.get("nom") or tr.get("code") or ""
+		).strip()
+		if not label:
+			label = f"Taxe {rate:g}%"
+		code = _extract_account_code(tr)
+		coa_name = account_by_number.get(code, "") if code else ""
+		parsed = parse_tax_account(code or "436999", label)
+		if parsed:
+			type_taxe = parsed["type_taxe"]
+			charge_type = parsed["charge_type"]
+			deductible = parsed["deductible"]
+			tax_sens = parsed["sens"]
+			montant = parsed["montant"]
+			if not rate and parsed["taux"]:
+				rate = parsed["taux"]
+		else:
+			up = label.upper()
+			type_taxe = "FODEC" if "FODEC" in up else ("Timbre fiscal" if "TIMBRE" in up else ("Retenue a la source" if "RS" in up or "RETENUE" in up else "TVA"))
+			charge_type = "Actual" if type_taxe == "Timbre fiscal" else "On Net Total"
+			deductible = 1 if ("DEDU" in up or "DECTU" in up or "ACHAT" in up) else 0
+			tax_sens = "Achat" if deductible else ("Vente" if ("COLLEC" in up or "VTE" in up or "VENT" in up) else "Achat et Vente")
+			montant = 1.0 if type_taxe == "Timbre fiscal" and not rate else 0.0
+		_apply_tax(label, coa_name, code, type_taxe, charge_type, rate, montant, deductible, tax_sens)
+
+	# 2) Inferred tax models from Axeane named accounts (primary source in Kompta)
+	all_codes = sorted(account_by_number.keys())
+	for code in all_codes:
+		if len(code) <= 3:
+			continue
+		if any(other != code and other.startswith(code) for other in all_codes):
+			continue
+		coa_name = account_by_number[code]
+		if coa_name in handled_accounts:
+			continue
+		label = acc_labels.get(code) or ""
+		if not label and not dry_run:
+			label = cstr(frappe.db.get_value("Chart of Account", coa_name, "account_name") or code)
+		parsed = parse_tax_account(code, label)
+		if not parsed:
+			if code.startswith("432") and code != "432000":
+				stats["skipped_rs_tiers"] += 1
+			continue
+		_apply_tax(
+			parsed["label"],
+			coa_name,
+			code,
+			parsed["type_taxe"],
+			parsed["charge_type"],
+			parsed["taux"],
+			parsed["montant"],
+			parsed["deductible"],
+			parsed["sens"],
+		)
+
+	if stats["skipped_rs_tiers"]:
+		warnings.append(
+			f"Entreprise {entreprise}: {stats['skipped_rs_tiers']} sous-compte(s) RS fournisseur (432xxx sans taux) ignoré(s) pour Modèle Taxe."
+		)
+	return stats
+
+
+def _sync_banques(
+	entreprise: str,
+	accounts_raw: list[dict[str, Any]],
+	account_by_number: dict[str, str],
+	dry_run: bool,
+	warnings: list[str],
+) -> int:
+	"""Create Banque records via comptes_api for 532* bank accounts, matching
+	each to an unused Banque-type Journal."""
+	acc_labels: dict[str, str] = {}
+	for acc in accounts_raw or []:
+		if isinstance(acc, dict):
+			code = _extract_account_code(acc)
+			if code:
+				acc_labels[code] = cstr(acc.get("libelle") or acc.get("dernierCompteLibelle") or code).strip()
+
+	devise = frappe.db.get_value("Entreprise", entreprise, "devise") or "TND"
+	if not dry_run:
+		used_journals = set(frappe.get_all("Banque", pluck="journal"))
+		free_journals = [
+			j
+			for j in frappe.get_all(
+				"Journal",
+				filters={"journal_type": "Banque", "disabled": 0},
+				fields=["name", "journal_code", "journal_name"],
+				order_by="journal_code asc",
+			)
+			if j.name not in used_journals
+		]
+	else:
+		free_journals = []
+
+	created = 0
+	all_codes = sorted(account_by_number.keys())
+	for code in all_codes:
+		if len(code) <= 3 or not code.startswith("532"):
+			continue
+		if any(other != code and other.startswith(code) for other in all_codes):
+			continue
+		coa_name = account_by_number[code]
+		if frappe.db.exists("Banque", {"account": coa_name}):
+			continue
+
+		label = (acc_labels.get(code) or "").strip()
+		if not label and not dry_run:
+			label = cstr(frappe.db.get_value("Chart of Account", coa_name, "account_name") or code).strip()
+		label = (label or code)[:140]
+
+		if dry_run:
+			created += 1
+			continue
+
+		# Pick best matching free Banque journal by token overlap (e.g. ATB -> ATB BANK)
+		words = {w for w in re.split(r"[^A-Z0-9]+", label.upper()) if len(w) >= 2 and w not in ("BQ", "BANQUE", "BANK")}
+		chosen = None
+		for j in free_journals:
+			j_tokens = {w for w in re.split(r"[^A-Z0-9]+", f"{j.journal_code} {j.journal_name}".upper()) if len(w) >= 2}
+			if words & j_tokens:
+				chosen = j
+				break
+		if not chosen and free_journals:
+			chosen = free_journals[0]
+		if not chosen:
+			warnings.append(f"Banque {label} ({code}): aucun journal de type Banque libre disponible.")
+			continue
+
+		free_journals.remove(chosen)
+		_unlock_account_if_standard(coa_name, dry_run=False)
+		bank_name = label
+		if frappe.db.exists("Banque", {"bank_name": bank_name}):
+			bank_name = f"{label[:120]} ({code})"
+		try:
+			_upsert_entity_via_api(
+				"Banque",
+				{
+					"entity_name": bank_name,
+					"currency": devise,
+					"journal": chosen.name,
+					"entity_disabled": 0,
+				},
+				coa_name=coa_name,
+			)
+			created += 1
+		except Exception as exc:
+			warnings.append(f"Banque {bank_name} ({code}): {exc}")
+
+	return created
+
+
+def _sync_journal_models(
+	entreprise: str,
+	modeles_raw: list[dict[str, Any]],
+	account_by_number: dict[str, str],
+	dry_run: bool,
+	warnings: list[str],
+) -> int:
+	"""Import Axeane Modèles d'écriture into Journal Model / Journal Model Line."""
+	if not modeles_raw:
+		return 0
+	created = 0
+	for m in modeles_raw:
+		if not isinstance(m, dict):
+			continue
+		j_obj = m.get("journal") or {}
+		j_code = cstr(
+			j_obj.get("code") if isinstance(j_obj, dict) else (m.get("journalCode") or j_obj or "")
+		).strip()
+		model_name = cstr(m.get("libelle") or m.get("nom") or m.get("code") or "").strip()[:100]
+		if not j_code or not model_name:
+			continue
+		if not dry_run and not frappe.db.exists("Journal", j_code):
+			warnings.append(f"Journal Model '{model_name}': journal '{j_code}' introuvable.")
+			continue
+		if frappe.db.exists("Journal Model", {"journal": j_code, "model_name": model_name}):
+			continue
+
+		raw_lines = m.get("lignes") or m.get("modeleEcritureLignes") or m.get("ecritures") or []
+		lines = []
+		for ln in raw_lines if isinstance(raw_lines, list) else []:
+			if not isinstance(ln, dict):
+				continue
+			code = _extract_account_code(ln)
+			coa = account_by_number.get(code)
+			if not coa:
+				continue
+			sens_raw = cstr(ln.get("sens") or ln.get("type") or "").upper()
+			side = "Credit" if ("C" in sens_raw and "D" not in sens_raw) or flt(ln.get("credit")) > 0 else "Debit"
+			lines.append(
+				{
+					"account": coa,
+					"side": side,
+					"libelle": cstr(ln.get("libelle") or "")[:140],
+					"amount_source": "Manual",
+				}
+			)
+
+		if dry_run:
+			created += 1
+			continue
+		try:
+			frappe.get_doc(
+				{
+					"doctype": "Journal Model",
+					"journal": j_code,
+					"model_name": model_name,
+					"is_default": 0,
+					"match_keyword": cstr(m.get("motCle") or "")[:100],
+					"lines": lines,
+				}
+			).insert(ignore_permissions=True)
+			created += 1
+		except Exception as exc:
+			warnings.append(f"Journal Model '{j_code}-{model_name}': {exc}")
+	return created
 
 
 def _sync_journals(
@@ -1099,6 +1661,9 @@ def sync_axeane_bundle(
 	dry_run: int = 0,
 	sync_master: int = 1,
 	sync_tiers: int = 1,
+	sync_taxes: int = 1,
+	sync_banques: int = 1,
+	sync_journal_models: int = 1,
 ) -> dict[str, Any]:
 	"""Idempotently import a complete Axeane company bundle into ERPNext."""
 	_check_permissions()
@@ -1134,11 +1699,18 @@ def sync_axeane_bundle(
 
 	prev_ent = frappe.defaults.get_user_default(ENTREPRISE_DEFAULT)
 	prev_ex = frappe.defaults.get_user_default(EXERCICE_DEFAULT)
-	tiers_counts = {"clients": 0, "fournisseurs": 0}
+	tiers_counts = {"clients": 0, "fournisseurs": 0, "updated": 0}
+	tax_stats = {"created": 0, "updated": 0, "skipped_rs_tiers": 0}
+	banques_created = 0
+	journal_models_created = 0
 	treso_created = 0
 	dm_stats = {"familles": 0, "rubriques": 0}
 	pieces_created = 0
 	ledger_results: list[dict[str, Any]] = []
+	tiers_novia = data.get("tiers_novia") or []
+	tiers_comptable = data.get("tiers_comptable") or []
+	tax_rates_raw = data.get("tax_rates") or []
+	modeles_ecriture = data.get("modeles_ecriture") or []
 
 	try:
 		if not dry:
@@ -1146,8 +1718,30 @@ def sync_axeane_bundle(
 			if to_close:
 				frappe.defaults.set_user_default(EXERCICE_DEFAULT, to_close[0][0])
 
-		tiers_counts = _sync_tiers(entreprise, accounts_raw, account_by_number, dry, sync_tiers=bool(cint(sync_tiers)))
+		tiers_counts = _sync_tiers(
+			entreprise,
+			accounts_raw,
+			account_by_number,
+			dry,
+			sync_tiers=bool(cint(sync_tiers)),
+			tiers_novia=tiers_novia,
+			tiers_comptable=tiers_comptable,
+			warnings=warnings,
+		)
+		if bool(cint(sync_taxes)):
+			tax_stats = _sync_tax_models(
+				entreprise,
+				tax_rates_raw,
+				accounts_raw,
+				account_by_number,
+				dry,
+				warnings,
+			)
 		journals_created = _sync_journals(data.get("journals") or [], extra_journals, dry)
+		if bool(cint(sync_banques)):
+			banques_created = _sync_banques(entreprise, accounts_raw, account_by_number, dry, warnings)
+		if bool(cint(sync_journal_models)):
+			journal_models_created = _sync_journal_models(entreprise, modeles_ecriture, account_by_number, dry, warnings)
 		treso_lookup, treso_created = _sync_treasury_ops(entreprise, data.get("treasury_ops") or [], dry)
 		dm_stats = _sync_dm_config(
 			entreprise,
@@ -1211,6 +1805,19 @@ def sync_axeane_bundle(
 		"accounts_inserted": acc_inserted,
 		"clients_created": tiers_counts["clients"],
 		"fournisseurs_created": tiers_counts["fournisseurs"],
+		"tiers_updated": tiers_counts.get("updated", 0),
+		"tax_models_created": tax_stats["created"],
+		"tax_models_updated": tax_stats["updated"],
+		"tax_accounts_skipped_rs": tax_stats["skipped_rs_tiers"],
+		"banques_created": banques_created,
+		"journal_models_created": journal_models_created,
+		"tiers_novia_count": len(tiers_novia),
+		"tiers_comptable_count": len(tiers_comptable),
+		"tax_rates_api_count": len(tax_rates_raw),
+		"currencies_count": len(data.get("currencies") or []),
+		"taux_tfp": data.get("taux_tfp"),
+		"dm_calculs_count": sum(len(ex_b.get("dm_calculs") or []) for ex_b in (data.get("exercice_data") or [])),
+		"drafts_count": sum(len(ex_b.get("drafts") or []) for ex_b in (data.get("exercice_data") or [])),
 		"journals_created": journals_created,
 		"treasury_ops_created": treso_created,
 		"dm_familles_created": dm_stats["familles"],
