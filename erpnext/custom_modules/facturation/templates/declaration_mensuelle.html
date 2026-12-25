@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <title>التصريح الشهري بالأداءات — {{ meta.sheet_name }}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 8mm 8mm 11mm 8mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #000000;
+      font-family: Arial, "Tahoma", "DejaVu Sans", sans-serif;
+      font-size: 9.5px;
+      line-height: 1.25;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .dm-page {
+      width: 100%;
+      max-width: 790px;
+      margin: 0 auto 14px auto;
+      background: #ffffff;
+      padding: 10px 14px;
+    }
+
+    .dm-page.page-break {
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .dm-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-bottom: 5px;
+    }
+
+    .dm-tbl th,
+    .dm-tbl td {
+      border: 1px solid #000000;
+      padding: 2.5px 4px;
+      vertical-align: middle;
+      text-align: center;
+      font-size: 8.8px;
+      height: 19px;
+    }
+
+    .dm-hdr {
+      background: #f2f2f2;
+      font-weight: 700;
+    }
+
+    .dm-total {
+      background: #f7f7f7;
+      font-weight: 700;
+    }
+
+    .dm-sec {
+      font-weight: 700;
+      font-size: 9.8px;
+      text-align: right;
+      direction: rtl;
+      margin: 6px 0 2px 0;
+      padding: 0 2px;
+    }
+
+    .dm-sec.center {
+      text-align: center;
+    }
+
+    .dm-r {
+      text-align: right !important;
+      direction: rtl;
+      padding-right: 6px !important;
+    }
+
+    .dm-c {
+      text-align: center !important;
+    }
+
+    .dm-num {
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      direction: ltr;
+    }
+
+    .dm-header-box {
+      border: 1px solid #000000;
+      margin-bottom: 6px;
+      padding: 4px 6px;
+    }
+
+    .dm-header-top {
+      display: table;
+      width: 100%;
+      margin-bottom: 4px;
+    }
+
+    .dm-header-title {
+      display: table-cell;
+      width: 72%;
+      text-align: center;
+      vertical-align: middle;
+      font-size: 16px;
+      font-weight: 700;
+      direction: rtl;
+    }
+
+    .dm-header-min {
+      display: table-cell;
+      width: 28%;
+      text-align: center;
+      vertical-align: middle;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1.4;
+      direction: rtl;
+    }
+
+    .dm-period-tbl {
+      width: 64%;
+      border-collapse: collapse;
+      margin-left: 0;
+      margin-right: auto;
+    }
+
+    .dm-period-tbl td {
+      border: 1px solid #000000;
+      text-align: center;
+      font-size: 9px;
+      height: 20px;
+      padding: 1px 4px;
+    }
+
+    .dm-period-tbl td.lbl {
+      border: 0;
+      font-weight: 400;
+      direction: rtl;
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .dm-period-tbl td.digit {
+      width: 24px;
+      font-weight: 700;
+      direction: ltr;
+    }
+
+    .dm-company-row td {
+      border: 0 !important;
+      padding: 3px 4px;
+      font-size: 9.5px;
+    }
+
+    .dm-company-name {
+      font-size: 11px !important;
+      font-weight: 700;
+      text-align: center !important;
+    }
+
+    .dm-foot-box {
+      border: 1px solid #000000;
+      padding: 8px 6px 6px 6px;
+      margin-top: 8px;
+    }
+
+    .dm-foot-row {
+      display: table;
+      width: 100%;
+    }
+
+    .dm-foot-cell {
+      display: table-cell;
+      vertical-align: middle;
+      text-align: center;
+      font-size: 9px;
+    }
+
+    .dm-page-num {
+      text-align: center;
+      font-size: 8.5px;
+      color: #374151;
+      margin-top: 6px;
+    }
+
+    @media print {
+      .dm-page {
+        max-width: 100%;
+        margin: 0;
+        padding: 0;
+      }
+      .dm-page-num {
+        margin-top: 4px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- ════════════════════ PAGE 1 ════════════════════ -->
+  <section class="dm-page page-break">
+    <div class="dm-header-box">
+      <div class="dm-header-top">
+        <div class="dm-header-title">التصريح الشهري بالأداءات</div>
+        <div class="dm-header-min">
+          <div>الجمهورية التونسية</div>
+          <div>وزارة المالية</div>
+          <div>الإدارة العامة للأداءات</div>
+        </div>
+      </div>
+      <table class="dm-period-tbl">
+        <tr>
+          {% for d in year_digits %}
+          <td class="digit">{{ d }}</td>
+          {% endfor %}
+          <td class="lbl">السنة</td>
+          <td class="digit">{{ month_d1 }}</td>
+          <td class="digit">{{ month_d2 }}</td>
+          <td class="lbl">الشهر</td>
+          <td class="digit">{{ meta.declaration_code }}</td>
+          <td class="lbl">رمز التصريح</td>
+        </tr>
+      </table>
+    </div>
+
+    <!-- Taxpayer ID Grid -->
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 15%;">رمز الصنف</td>
+        <td style="width: 11%;">TVA</td>
+        <td colspan="8" style="width: 31%;">المعرف الجبائي</td>
+        <td style="width: 43%;">رقم السجل التجاري</td>
+      </tr>
+      <tr>
+        <td>{{ meta.category_code }}</td>
+        <td>{{ meta.tva_code }}</td>
+        {% for ch in mf_chars %}
+        <td>{{ ch }}</td>
+        {% endfor %}
+        <td>{{ meta.registre_commerce or "" }}</td>
+      </tr>
+    </table>
+
+    <table class="dm-tbl" style="margin-bottom: 6px;">
+      <tr class="dm-company-row">
+        <td class="dm-company-name" style="width: 72%;">{{ meta.company_name or "" }}</td>
+        <td class="dm-r" style="width: 28%; font-weight: 700;">الاسم التجاري أو الاسم الاجتماعي :</td>
+      </tr>
+      <tr class="dm-company-row">
+        <td style="text-align: center;">{{ meta.address or "" }}</td>
+        <td class="dm-r" style="font-weight: 700;">العنوان أو المقر الاجتماعي :</td>
+      </tr>
+    </table>
+
+    <!-- Checkboxes -->
+    <table class="dm-tbl">
+      <tr>
+        <td colspan="9" style="font-weight: 700; direction: rtl;">
+          نوع الأداء أو المعلوم المدفوع على أساس هذا التصريح : ضع علامة (×) في الخانة المناسبة
+        </td>
+      </tr>
+      <tr class="dm-hdr">
+        <td colspan="2">المعاليم الراجعة للجماعات المحلية</td>
+        <td rowspan="2">D.T</td>
+        <td rowspan="2">FODEC</td>
+        <td rowspan="2">TVA</td>
+        <td rowspan="2">D.CON</td>
+        <td rowspan="2">FOPR</td>
+        <td rowspan="2">TFP</td>
+        <td rowspan="2">R S</td>
+      </tr>
+      <tr class="dm-hdr">
+        <td>D HOT</td>
+        <td>T C L</td>
+      </tr>
+      <tr>
+        {% for key in chk_order %}
+        <td style="font-weight: 700;">{{ "V" if meta.taxes_checked.get(key) else "" }}</td>
+        {% endfor %}
+      </tr>
+    </table>
+
+    <!-- SECTION 1: RETENUE A LA SOURCE -->
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 24%;">المبلغ (د)</td>
+        <td style="width: 9%;">النسبة</td>
+        <td style="width: 21%;">الأساس (د)</td>
+        <td style="width: 46%;">البيــــــانـــــــــــــات</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A17) }}</td>
+        <td class="dm-num"></td>
+        <td class="dm-num">{{ fmt_opt(vals.rs_salaries_base) }}</td>
+        <td class="dm-r">1- المرتبات و الأجور و الجرايات و الإيرادات العمرية</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A18) }}</td>
+        <td class="dm-num"></td>
+        <td class="dm-num"></td>
+        <td class="dm-r">المساهمات الاجتماعية  R CSS</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A19) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.rs_fees_10_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.rs_fees_10_base) }}</td>
+        <td class="dm-r">3- الأتعاب و العمولات و أجور الوساطة و الأكرية</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A21) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.rs_fees_5_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.rs_fees_5_base) }}</td>
+        <td class="dm-r">4- الأتعاب المدفوعة للأشخاص المعنويين و للأشخاص الطبيعيين الخاضعين للنظام الحقيقي</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A23) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.rs_1000_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.rs_1000_base) }}</td>
+        <td class="dm-r">15- الخصم من المورد للمبالغ التي تساوي أو تفوق 1000د</td>
+      </tr>
+      <tr class="dm-total">
+        <td class="dm-num">{{ fmt_num(calc.A24) }}</td>
+        <td colspan="2"></td>
+        <td class="dm-c">المجموع</td>
+      </tr>
+    </table>
+
+    <!-- SECTION 2: TFP -->
+    <div class="dm-sec">الأداء على التكوين المهني</div>
+    <table class="dm-tbl">
+      <tr>
+        <td class="dm-num" style="width: 24%;">{{ fmt_opt(calc.A27) }}</td>
+        <td class="dm-num" style="width: 9%;">{{ fmt_pct(vals.tfp_ind_rate) }}</td>
+        <td class="dm-num" style="width: 21%;">{{ fmt_opt(vals.tfp_ind_base) }}</td>
+        <td class="dm-r" style="width: 46%;">- الصناعات المعملية</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A28) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.tfp_other_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.tfp_other_base) }}</td>
+        <td class="dm-r">- الأنشطة الأخرى</td>
+      </tr>
+      <tr class="dm-total">
+        <td class="dm-num">{{ fmt_num(calc.A29) }}</td>
+        <td colspan="2"></td>
+        <td class="dm-c">المجموع</td>
+      </tr>
+    </table>
+
+    <!-- SECTION 3: FOPROLOS -->
+    <div class="dm-sec">المساهمة في صندوق النهوض بالمسكن لفائدة الأجراء</div>
+    <table class="dm-tbl">
+      <tr>
+        <td class="dm-num" style="width: 24%;">{{ fmt_opt(calc.A31) }}</td>
+        <td class="dm-num" style="width: 9%;">{{ fmt_pct(vals.foprolos_rate) }}</td>
+        <td class="dm-num" style="width: 21%;">{{ fmt_opt(calc.J31) }}</td>
+        <td class="dm-r" style="width: 46%;">اساس المساهمة</td>
+      </tr>
+    </table>
+
+    <!-- SECTION 4: TVA -->
+    <div class="dm-sec">الأداء على القيمة المضافة (أ.ق.م)</div>
+    <table class="dm-tbl">
+      <tr>
+        <td rowspan="3" style="width: 14%;"></td>
+        <td class="dm-num" style="width: 16%;">{{ fmt_opt(calc.E34) }}</td>
+        <td class="dm-num" style="width: 8%;">{{ fmt_pct(vals.tva_sales_7_rate) }}</td>
+        <td class="dm-num" style="width: 20%;">{{ fmt_opt(vals.tva_sales_7_base) }}</td>
+        <td rowspan="3" class="dm-r" style="width: 42%;">1- رقم المعاملات الخاضع للأداء على ق م</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.E35) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.tva_sales_13_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_sales_13_base) }}</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.E36) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.tva_sales_19_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_sales_19_base) }}</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-r">2- شراء معدات خاضعة لـ.أ.ق.م :</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(vals.tva_equip_local_vat) }}</td>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_equip_local_base) }}</td>
+        <td class="dm-r"> محلية</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(vals.tva_equip_import_vat) }}</td>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_equip_import_base) }}</td>
+        <td class="dm-r"> موردة</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-r">3- شراءات أخرى :</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(vals.tva_other_local_vat) }}</td>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_other_local_base) }}</td>
+        <td class="dm-r"> محلية</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(vals.tva_other_import_vat) }}</td>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.tva_other_import_base) }}</td>
+        <td class="dm-r"> موردة</td>
+      </tr>
+      <tr><td></td><td></td><td></td><td></td><td class="dm-r">3- طروحات أخرى :</td></tr>
+      <tr><td></td><td></td><td></td><td></td><td class="dm-r">أ.ق.م. المستوجب على المبالغ التي</td></tr>
+      <tr><td></td><td></td><td></td><td></td><td class="dm-r">تساوي أو تفوق 1000 دينار</td></tr>
+      <tr><td></td><td></td><td></td><td></td><td class="dm-r">4- التعديلات :</td></tr>
+      <tr><td></td><td></td><td></td><td></td><td class="dm-r">- طرح إضافي (مبرر)</td></tr>
+      <tr class="dm-total">
+        <td class="dm-num">{{ fmt_num(calc.A48) }}</td>
+        <td class="dm-num">{{ fmt_num(calc.E48) }}</td>
+        <td colspan="2"></td>
+        <td class="dm-c">المجموع</td>
+      </tr>
+    </table>
+
+    <!-- Carryforward Box -->
+    <table class="dm-tbl" style="margin-top: 8px;">
+      <tr>
+        <td style="width: 22%; border-right: 0;"></td>
+        <td class="dm-num" style="width: 24%; font-weight: 700; border-left: 0; border-right: 0;">{{ fmt_num(calc.G50) }}</td>
+        <td style="width: 6%; border-left: 0;"></td>
+        <td style="width: 8%; font-weight: 700;">{{ calc.O50 }}</td>
+        <td class="dm-r" style="width: 40%;">الباقي : (ب) مستوجب أو (ف) فائض (II) - I</td>
+      </tr>
+      <tr>
+        <td style="border-right: 0;"></td>
+        <td class="dm-num" style="border-left: 0; border-right: 0;">{{ fmt_num(calc.G51) }}</td>
+        <td style="border-left: 0;"></td>
+        <td></td>
+        <td class="dm-r">الفائض من الشهر السابق</td>
+      </tr>
+      <tr>
+        <td style="border-right: 0;"></td>
+        <td class="dm-num" style="font-weight: 700; border-left: 0; border-right: 0;">{{ fmt_num(calc.G52) }}</td>
+        <td style="border-left: 0;"></td>
+        <td style="font-weight: 700;">{{ calc.O52 }}</td>
+        <td class="dm-r">الباقي : (ب) مستوجب أو (ف) فائض</td>
+      </tr>
+    </table>
+
+    <div class="dm-page-num">1 / 2</div>
+  </section>
+
+  <!-- ════════════════════ PAGE 2 ════════════════════ -->
+  <section class="dm-page">
+    <!-- Other Information -->
+    <div class="dm-sec">إرشـــــادات أخـــــــرى</div>
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 18%;"></td>
+        <td style="width: 25%;">أ.ق.م. القابل للطرح (د)</td>
+        <td style="width: 23%;">المبلغ (د)</td>
+        <td style="width: 34%;">البيـــــــــــــــانات</td>
+      </tr>
+      <tr>
+        <td></td><td></td>
+        <td class="dm-num">{{ vals.info_exempt_purchases if vals.info_exempt_purchases is not none else "" }}</td>
+        <td class="dm-r">شراءات معفـــــاة</td>
+      </tr>
+      <tr>
+        <td></td><td></td>
+        <td class="dm-c">{{ vals.info_exports if vals.info_exports is not none else "" }}</td>
+        <td class="dm-r">تصدير بضائع و خدمات (2)</td>
+      </tr>
+      <tr>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.info_suspended_sales) }}</td>
+        <td class="dm-r">بيوعات بتأجيل توظيف أ.ق.م. (2)</td>
+      </tr>
+      <tr>
+        <td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(vals.info_exempt_turnover) }}</td>
+        <td class="dm-r">رقم المعاملات المعفى من أ.ق.م. (2)</td>
+      </tr>
+    </table>
+
+    <!-- Other Turnover Taxes -->
+    <div class="dm-sec">معاليم أخرى على رقم المعاملات :</div>
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 16%;"></td>
+        <td style="width: 12%;">النسبة</td>
+        <td style="width: 26%;">الأساس (د)</td>
+        <td style="width: 46%;">المعلـــــــــــــــــوم</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A64) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.other_fodec_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.other_fodec_base) }}</td>
+        <td class="dm-r">1- استخلاصات لفائدة صندوق تنمية القدرة التنافسية الصناعية (*)</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A65) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.other_comp_rate) }}</td>
+        <td class="dm-c">{{ vals.other_comp_base if vals.other_comp_base is not none else "" }}</td>
+        <td class="dm-r">12- أتوات الدعم لفائدة الصندوق العام للتعويض</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A66) }}</td>
+        <td class="dm-num">{{ fmt_pct(vals.other_sante_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.other_sante_base) }}</td>
+        <td class="dm-r">15- معلوم لفائدة صندوق دعم الصحة العمومية</td>
+      </tr>
+    </table>
+
+    <!-- Stamp Duty -->
+    <div class="dm-sec">معلوم الطابع الجبائي :</div>
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 16%;"></td>
+        <td style="width: 12%;">العدد</td>
+        <td style="width: 26%;"></td>
+        <td style="width: 46%;">نوع الوثيقة</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_num(calc.A69) }}</td>
+        <td></td>
+        <td class="dm-num">{{ vals.stamp_count or 0 }}</td>
+        <td></td>
+      </tr>
+      <tr class="dm-total">
+        <td class="dm-num">{{ fmt_num(calc.A70) }}</td>
+        <td colspan="3" class="dm-c">المجموع</td>
+      </tr>
+    </table>
+
+    <!-- TCL -->
+    <div class="dm-sec">المعلوم على المؤسسات :</div>
+    <table class="dm-tbl">
+      <tr>
+        <td class="dm-num" style="width: 16%;">{{ fmt_num(calc.A73) }}</td>
+        <td class="dm-num" style="width: 12%;">{{ fmt_pct1(vals.tcl_local_rate) }}</td>
+        <td class="dm-num" style="width: 22%;">{{ fmt_num(calc.H73) }}</td>
+        <td class="dm-r" style="width: 50%;">رقم المعاملات المحلي الخام</td>
+      </tr>
+      <tr>
+        <td class="dm-num">{{ fmt_opt(calc.A74) }}</td>
+        <td class="dm-num">{{ fmt_pct1(vals.tcl_export_rate) }}</td>
+        <td class="dm-num">{{ fmt_opt(vals.tcl_export_base) }}</td>
+        <td class="dm-r">رقم المعاملات عند التصدير أو المنتفعة بنظام جبائي</td>
+      </tr>
+      <tr class="dm-total">
+        <td class="dm-num">{{ fmt_num(calc.A75) }}</td>
+        <td colspan="3" class="dm-c">المجموع</td>
+      </tr>
+    </table>
+
+    <!-- Summary Table -->
+    <div class="dm-sec center">خلاصة الأداءات و المعاليم الواجب دفعها ( خاص بالإدارة)</div>
+    <table class="dm-tbl">
+      <tr class="dm-hdr">
+        <td style="width: 12%;">المجموع</td>
+        <td style="width: 15%;">خطايا التأخير</td>
+        <td style="width: 15%;">الأداء المستوجب</td>
+        <td style="width: 15%;">الطرح (الأداء المدفوع II)</td>
+        <td style="width: 16%;">مبلغ أصل الأداء</td>
+        <td style="width: 27%;">الضريبة أو المعلوم</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P79) }}</td>
+        <td class="dm-c">الخصم من المورد</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P80) }}</td>
+        <td class="dm-c">الأداء على التكوين المهني</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P81) }}</td>
+        <td class="dm-c">المساهمة في صندوق النهوض بالمسكن لفائدة الأجراء</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{% if calc.P83_is_credit %}R{% else %}{{ fmt_num(calc.P83) }}{% endif %}</td>
+        <td class="dm-c">الأداء على القيمة المضافة</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(calc.P84) }}</td>
+        <td class="dm-c">معاليم أخرى على رقم المعاملات</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P85) }}</td>
+        <td class="dm-c">معاليم الطابع الجبائي</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P86) }}</td>
+        <td class="dm-c">المعلوم على المؤسسات ذات الصبغة الصناعية أو التجارية أو المهنية</td>
+      </tr>
+      <tr>
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_opt(calc.P88) }}</td>
+        <td class="dm-c">معلوم الإجازة</td>
+      </tr>
+      <tr class="dm-total">
+        <td></td><td></td><td></td><td></td>
+        <td class="dm-num">{{ fmt_num(calc.P89) }}</td>
+        <td class="dm-c">المجمــــــوع</td>
+      </tr>
+    </table>
+
+    <!-- Administrative Footer -->
+    <div class="dm-foot-box">
+      <div class="dm-foot-row" style="margin-bottom: 6px;">
+        <div class="dm-foot-cell" style="width: 14%;"></div>
+        <div class="dm-foot-cell" style="width: 8%; border: 1px solid #000; height: 28px;">في</div>
+        <div class="dm-foot-cell" style="width: 22%; border: 1px solid #000; height: 28px; direction: rtl;">{{ meta.city }}</div>
+        <div class="dm-foot-cell" style="width: 4%;"></div>
+        <div class="dm-foot-cell" style="width: 14%; direction: rtl;">رمز الدفع (3)</div>
+        <div class="dm-foot-cell" style="width: 4%; border: 1px solid #000; height: 28px;"></div>
+        <div class="dm-foot-cell" style="width: 4%; border: 1px solid #000; height: 28px;"></div>
+        <div class="dm-foot-cell" style="width: 4%; border: 1px solid #000; height: 28px;"></div>
+        <div class="dm-foot-cell" style="width: 8%; direction: rtl;">المعرف</div>
+        <div class="dm-foot-cell" style="width: 18%; direction: rtl; font-size: 8.5px;">{{ meta.recette }}</div>
+      </div>
+      <div class="dm-foot-row">
+        <div class="dm-foot-cell" style="width: 58%;"></div>
+        <div class="dm-foot-cell" style="width: 14%;">السنة<div style="border:1px solid #000; height:18px; margin:2px;"></div></div>
+        <div class="dm-foot-cell" style="width: 14%;">الشهر<div style="border:1px solid #000; height:18px; margin:2px;"></div></div>
+        <div class="dm-foot-cell" style="width: 14%;">اليوم<div style="border:1px solid #000; height:18px; margin:2px;"></div></div>
+      </div>
+      <div style="text-align: center; margin-top: 6px; font-size: 9px; direction: rtl; font-weight: 700;">طابع القباضة</div>
+    </div>
+
+    <div class="dm-page-num">2 / 2</div>
+  </section>
+</body>
+</html>

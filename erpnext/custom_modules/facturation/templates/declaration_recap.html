@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Récapitulatif Déclaration Mensuelle {{ year }}</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 7mm 7mm 9mm 7mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #111827;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 9px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .recap-sheet {
+      width: 100%;
+      padding: 6px;
+    }
+
+    .recap-banner {
+      background: #1f2937;
+      color: #ffffff;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 7px 10px;
+      border: 1px solid #1f2937;
+      letter-spacing: 0.02em;
+    }
+
+    .recap-sub {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: #4b5563;
+      padding: 4px 2px 6px 2px;
+    }
+
+    table.recap-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .recap-tbl th,
+    .recap-tbl td {
+      border: 1px solid #1f2937;
+      padding: 3.5px 3px;
+      font-size: 7.4px;
+      line-height: 1.2;
+      overflow: hidden;
+    }
+
+    .recap-tbl thead th {
+      background: #dde3ec;
+      color: #111827;
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .recap-tbl tbody td.mois {
+      text-align: center;
+      font-weight: 700;
+      background: #f9fafb;
+    }
+
+    .recap-tbl tbody td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .recap-tbl tbody td.ecart {
+      background: #fee2e2;
+      color: #991b1b;
+      font-weight: 700;
+    }
+
+    .recap-tbl tfoot td {
+      background: #f3f4f6;
+      font-weight: 700;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .recap-tbl tfoot td.mois {
+      text-align: center;
+    }
+
+    .recap-foot {
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 8px;
+      color: #6b7280;
+    }
+  </style>
+</head>
+<body>
+  <main class="recap-sheet">
+    <div class="recap-banner">
+      RÉCAPITULATIF DÉCLARATION MENSUELLE {{ year }} — {{ company_label }}{% if source_label %} ({{ source_label }}){% endif %}
+    </div>
+    <div class="recap-sub">
+      <span><strong>Entreprise :</strong> {{ company_label }}{% if matricule_fiscal %} · MF : {{ matricule_fiscal }}{% endif %}</span>
+      <span><strong>Exercice :</strong> {{ exercice_label or year }}</span>
+    </div>
+
+    <table class="recap-tbl">
+      <thead>
+        <tr>
+          {% for col in columns %}
+          <th style="width: {% if col.key == 'mois' %}3.4%{% else %}{{ col_width }}%{% endif %};">{{ col.label }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for col in columns %}
+            {% if col.key == "mois" %}
+              <td class="mois">{{ row.mois }}</td>
+            {% else %}
+              {% set val = row.get(col.key) %}
+              {% set is_diff = is_ecart_mode and val is not none and (val|abs > tolerance) %}
+              <td class="num{% if is_diff %} ecart{% endif %}">{{ fmt_opt(val) }}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          {% for col in columns %}
+            {% if col.key == "mois" %}
+              <td class="mois">TOTAL</td>
+            {% else %}
+              <td>{{ fmt_opt(totals.get(col.key)) }}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </tfoot>
+    </table>
+
+    <div class="recap-foot">
+      <span>Axeane Kompta · RECAP {{ year }}</span>
+      <span>Devise : TND (3 décimales)</span>
+    </div>
+  </main>
+</body>
+</html>
