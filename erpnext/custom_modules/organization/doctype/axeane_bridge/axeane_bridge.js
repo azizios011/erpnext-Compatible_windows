@@ -265,6 +265,7 @@ function run_import(frm) {
 				import_tax_models: 1,
 				import_banques: 1,
 				import_journal_models: 1,
+				import_dm_declarations: 1,
 				import_journals: 1,
 				import_transactions: 1,
 				import_pieces: 1,
@@ -280,6 +281,7 @@ function run_import(frm) {
 				import_tax_models: frm.doc.import_tax_models ? 1 : 0,
 				import_banques: frm.doc.import_banques ? 1 : 0,
 				import_journal_models: frm.doc.import_journal_models ? 1 : 0,
+				import_dm_declarations: frm.doc.import_dm_declarations ? 1 : 0,
 				import_journals: frm.doc.import_journals ? 1 : 0,
 				import_transactions: frm.doc.import_transactions ? 1 : 0,
 				import_pieces: 1,
@@ -465,7 +467,7 @@ function render_import_results(frm, res) {
 				</div>
 			</div>
 			<div style="font-size:11px; color:#64748b; margin:-8px 0 12px 0;">
-				API Axeane lues : <code>taux_taxe</code> (${totals.tax_rates_api_count || 0}) · <code>tier_novia</code> (${totals.tiers_novia_count || 0}) · <code>listTierComptable</code> (${totals.tiers_comptable_count || 0}) · DM calculées (${totals.dm_calculs_count || 0}) · Brouillons (${totals.drafts_count || 0})
+				API Axeane lues : <code>taux_taxe</code> (${totals.tax_rates_api_count || 0}) · <code>tier_novia</code> (${totals.tiers_novia_count || 0}) · <code>listTierComptable</code> (${totals.tiers_comptable_count || 0}) · DM calculées (${totals.dm_calculs_count || 0} → ${totals.dm_declarations_created || 0} importées) · Brouillons (${totals.drafts_count || 0})
 			</div>
 
 			<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px;">

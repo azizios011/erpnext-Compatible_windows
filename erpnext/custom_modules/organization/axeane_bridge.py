@@ -1301,6 +1301,265 @@ def _sync_treasury_ops(
 	return lookup, created
 
 
+FR_MONTHS_TO_NUM = {
+	"JANVIER": "01",
+	"FEVRIER": "02",
+	"MARS": "03",
+	"AVRIL": "04",
+	"MAI": "05",
+	"JUIN": "06",
+	"JUILLET": "07",
+	"AOUT": "08",
+	"SEPTEMBRE": "09",
+	"OCTOBRE": "10",
+	"NOVEMBRE": "11",
+	"DECEMBRE": "12",
+}
+
+
+def normalize_dm_month(raw: Any) -> str:
+	"""Normalize Axeane DM month name or number to ERPNext '01'..'12'."""
+	if raw is None:
+		return ""
+	if isinstance(raw, dict):
+		raw = raw.get("value") or raw.get("code") or raw.get("libelle") or raw.get("mois")
+	txt = cstr(raw or "").strip()
+	if not txt:
+		return ""
+	if txt.isdigit():
+		num = int(txt)
+		# Axeane sometimes sends 0-indexed months inside JSON dicts; only 1..12 is unambiguous here
+		if 1 <= num <= 12:
+			return f"{num:02d}"
+		return ""
+	up = (
+		txt.upper()
+		.replace("É", "E")
+		.replace("È", "E")
+		.replace("Ê", "E")
+		.replace("Û", "U")
+		.replace("Ô", "O")
+		.replace("À", "A")
+	)
+	if up in FR_MONTHS_TO_NUM:
+		return FR_MONTHS_TO_NUM[up]
+	for name, num in FR_MONTHS_TO_NUM.items():
+		if up.startswith(name[:3]):
+			return num
+	return ""
+
+
+def map_axeane_dm_calcul(raw_calc: dict[str, Any], status_map: dict[str, Any] | None = None) -> dict[str, Any] | None:
+	"""Map an Axeane calculated DM record (plus optional detail payload) into
+	ERPNext Declaration Transaction structure (ready for declaration_engine)."""
+	if not isinstance(raw_calc, dict):
+		return None
+	detail = raw_calc.get("detail") if isinstance(raw_calc.get("detail"), dict) else raw_calc
+	mois = normalize_dm_month(
+		raw_calc.get("mois")
+		or detail.get("mois")
+		or raw_calc.get("month")
+		or raw_calc.get("libelleMois")
+	)
+	if not mois:
+		return None
+
+	raw_type = cstr(raw_calc.get("typeDeclaration") or detail.get("typeDeclaration") or "").upper()
+	type_decl = "Complementaire" if "COMPL" in raw_type else "Principale"
+
+	status_hint = ""
+	if isinstance(status_map, dict):
+		for k, v in status_map.items():
+			if normalize_dm_month(k) == mois:
+				status_hint = cstr(v or "").upper()
+				break
+
+	depose_flag = bool(raw_calc.get("depose") or detail.get("depose"))
+	statut_raw = cstr(
+		raw_calc.get("statusDeclaration")
+		or raw_calc.get("statut")
+		or detail.get("statusDeclaration")
+		or detail.get("statut")
+		or status_hint
+	).upper()
+	if depose_flag or "DEPOS" in statut_raw:
+		status = "Depose"
+	elif "CLOTUR" in statut_raw:
+		status = "Cloture"
+	else:
+		status = "Brouillon"
+
+	raw_lines = None
+	for key in (
+		"calculDeclarationRubriques",
+		"rubriquesCalcul",
+		"listRubriqueCalcul",
+		"rubriques",
+		"lignes",
+		"detailRubriques",
+	):
+		cand = detail.get(key)
+		if isinstance(cand, list) and cand:
+			raw_lines = cand
+			break
+
+	lines: list[dict[str, Any]] = []
+	for ln in raw_lines or []:
+		if not isinstance(ln, dict):
+			continue
+		rub_obj = ln.get("rubrique") or ln.get("rubriqueDeclarationMensuelle") or {}
+		if not isinstance(rub_obj, dict):
+			rub_obj = {}
+		code = cstr(ln.get("code") or ln.get("rubriqueCode") or rub_obj.get("code") or "").strip()
+		if not code:
+			continue
+		famille = cstr(ln.get("famille") or ln.get("familleCode") or (code.split("_")[0] if "_" in code else "")).strip()
+		libelle = cstr(ln.get("libelle") or rub_obj.get("libelle") or code).strip()[:140]
+		taux = flt(ln.get("taux") if ln.get("taux") is not None else (rub_obj.get("taux") or 0))
+		montant_brut = flt(ln.get("montantBrut") if ln.get("montantBrut") is not None else (ln.get("base") or 0), 3)
+		retenu = flt(ln.get("retenu") if ln.get("retenu") is not None else (ln.get("montantRetenu") or ln.get("montant") or 0), 3)
+		retenu_th = flt(ln.get("retenuTheorique") or 0, 3)
+		lines.append(
+			{
+				"code": code,
+				"famille": famille,
+				"libelle": libelle,
+				"taux": taux,
+				"montant_brut": montant_brut,
+				"retenu": retenu,
+				"retenu_theorique": retenu_th,
+				"ecart_theorique": flt(retenu - retenu_th, 3) if retenu_th else 0.0,
+				"nb_ecritures": cint(ln.get("nbEcritures") or len(ln.get("ecritures") or [])),
+				"ecritures": "",
+			}
+		)
+
+	raw_carry = detail.get("reportCreditAnterieur")
+	if raw_carry is None:
+		raw_carry = raw_calc.get("reportCreditAnterieur")
+	if raw_carry is None:
+		raw_carry = detail.get("creditAnterieur") or raw_calc.get("creditAnterieur") or 0.0
+	carry_val = flt(raw_carry, 3)
+	# ERPNext convention: negative report_credit_anterieur means credit carried forward
+	if carry_val > 0 and "REPORT" in cstr(detail.get("sensReport") or "").upper():
+		carry_val = -carry_val
+
+	return {
+		"mois": mois,
+		"type_declaration": type_decl,
+		"status": status,
+		"report_credit_anterieur": carry_val,
+		"lines": lines,
+	}
+
+
+def _sync_taux_tfp(entreprise: str, taux_tfp: Any, dry_run: bool) -> float | None:
+	if taux_tfp is None:
+		return None
+	raw_val = taux_tfp.get("taux") if isinstance(taux_tfp, dict) else taux_tfp
+	try:
+		rate = float(raw_val)
+	except (TypeError, ValueError):
+		return None
+	if rate <= 0:
+		return None
+	rub_name = f"{entreprise}-F2_1"
+	if not dry_run and frappe.db.exists("Rubrique Declaration", rub_name):
+		frappe.db.set_value("Rubrique Declaration", rub_name, "taux", rate, update_modified=False)
+	return rate
+
+
+def _sync_dm_declarations(
+	entreprise: str,
+	exercice: str,
+	annee: int,
+	dm_calculs: list[dict[str, Any]],
+	status_map: dict[str, Any] | None,
+	dry_run: bool,
+	warnings: list[str],
+) -> int:
+	"""Adapt Axeane calculated DM declarations to ERPNext Declaration Transaction
+	using declaration_engine.compute_totals() and honoring Brouillon -> Cloture -> Depose."""
+	if not dm_calculs:
+		return 0
+
+	from erpnext.custom_modules.entries.declaration_engine import (
+		STATUS_BROUILLON,
+		compute_totals,
+		render_rubriques_html,
+		render_totaux_html,
+	)
+
+	mapped = []
+	for raw in dm_calculs:
+		item = map_axeane_dm_calcul(raw, status_map=status_map)
+		if not item:
+			continue
+		if not item["lines"]:
+			warnings.append(
+				f"DM {annee}-{item['mois']}: aucune ligne de rubrique détaillée reçue d'Axeane; ignorée."
+			)
+			continue
+		mapped.append(item)
+
+	mapped.sort(key=lambda x: (x["mois"], 0 if x["type_declaration"] == "Principale" else 1))
+	created = 0
+	prev_credit_suivant: float | None = None
+
+	for item in mapped:
+		mois = item["mois"]
+		type_decl = item["type_declaration"]
+		name = f"DM-{exercice}-{mois}-{type_decl}"
+		existing_status = frappe.db.get_value("Declaration Transaction", name, "status") if frappe.db.exists("Declaration Transaction", name) else None
+		if existing_status in ("Cloture", "Depose"):
+			if type_decl == "Principale":
+				prev_credit_suivant = flt(frappe.db.get_value("Declaration Transaction", name, "credit_suivant") or 0, 3)
+			continue
+
+		credit_ant = -prev_credit_suivant if prev_credit_suivant is not None else item["report_credit_anterieur"]
+		totals = compute_totals(item["lines"], credit_ant)
+		if type_decl == "Principale":
+			prev_credit_suivant = flt(totals["credit_suivant"], 3)
+
+		if dry_run:
+			created += 1
+			continue
+
+		try:
+			values = {
+				"entreprise": entreprise,
+				"exercice": exercice,
+				"mois": mois,
+				"annee": annee,
+				"type_declaration": type_decl,
+				"status": STATUS_BROUILLON,
+				"report_credit_anterieur": flt(credit_ant, 3),
+				"avertissements": "Importée depuis Axeane Kompta (calculs adaptés à declaration_engine).",
+				"rubriques_html": render_rubriques_html(item["lines"], []),
+				"totaux_html": render_totaux_html(totals),
+				**totals,
+			}
+			if existing_status:
+				doc = frappe.get_doc("Declaration Transaction", name)
+				doc.set("rubriques", [])
+				for k, v in values.items():
+					doc.set(k, v)
+				for ln in item["lines"]:
+					doc.append("rubriques", ln)
+				doc.save(ignore_permissions=True)
+			else:
+				doc = frappe.get_doc({"doctype": "Declaration Transaction", **values, "rubriques": item["lines"]})
+				doc.insert(ignore_permissions=True)
+
+			if item["status"] in ("Cloture", "Depose"):
+				frappe.db.set_value("Declaration Transaction", doc.name, "status", item["status"], update_modified=False)
+			created += 1
+		except Exception as exc:
+			warnings.append(f"DM {name}: {exc}")
+
+	return created
+
+
 def _sync_dm_config(
 	entreprise: str,
 	dm_familles: list[dict[str, Any]],
@@ -1664,6 +1923,7 @@ def sync_axeane_bundle(
 	sync_taxes: int = 1,
 	sync_banques: int = 1,
 	sync_journal_models: int = 1,
+	sync_dm_declarations: int = 1,
 ) -> dict[str, Any]:
 	"""Idempotently import a complete Axeane company bundle into ERPNext."""
 	_check_permissions()
@@ -1706,6 +1966,8 @@ def sync_axeane_bundle(
 	treso_created = 0
 	dm_stats = {"familles": 0, "rubriques": 0}
 	pieces_created = 0
+	dm_declarations_created = 0
+	tfp_applied = None
 	ledger_results: list[dict[str, Any]] = []
 	tiers_novia = data.get("tiers_novia") or []
 	tiers_comptable = data.get("tiers_comptable") or []
@@ -1750,6 +2012,7 @@ def sync_axeane_bundle(
 			account_by_number,
 			dry,
 		)
+		tfp_applied = _sync_taux_tfp(entreprise, data.get("taux_tfp"), dry)
 
 		for ex_bundle in data.get("exercice_data") or []:
 			ex_id = cstr(ex_bundle.get("exercice_id") or "")
@@ -1786,6 +2049,22 @@ def sync_axeane_bundle(
 			)
 			ledger_results.append({"exercice": ex_name, "annee": ex_info["annee"], **gl_res})
 
+			if bool(cint(sync_dm_declarations)):
+				dm_declarations_created += _sync_dm_declarations(
+					entreprise=entreprise,
+					exercice=ex_name,
+					annee=ex_info["annee"],
+					dm_calculs=ex_bundle.get("dm_calculs") or [],
+					status_map=ex_bundle.get("dm_status_by_month") or {},
+					dry_run=dry,
+					warnings=warnings,
+				)
+			drafts_for_ex = ex_bundle.get("drafts") or []
+			if drafts_for_ex:
+				warnings.append(
+					f"Exercice {ex_info['annee']}: {len(drafts_for_ex)} écriture(s) en brouillon dans Axeane (non intégrées au Grand Livre validé)."
+				)
+
 		if not dry:
 			for ex_name, is_closed in to_close:
 				if is_closed:
@@ -1817,6 +2096,8 @@ def sync_axeane_bundle(
 		"currencies_count": len(data.get("currencies") or []),
 		"taux_tfp": data.get("taux_tfp"),
 		"dm_calculs_count": sum(len(ex_b.get("dm_calculs") or []) for ex_b in (data.get("exercice_data") or [])),
+		"dm_declarations_created": dm_declarations_created,
+		"taux_tfp_applied": tfp_applied,
 		"drafts_count": sum(len(ex_b.get("drafts") or []) for ex_b in (data.get("exercice_data") or [])),
 		"journals_created": journals_created,
 		"treasury_ops_created": treso_created,

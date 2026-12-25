@@ -195,8 +195,8 @@
    "is_query_report": 0,
    "label": "Journaux",
    "link_count": 0,
-   "link_to": "Journal",
-   "link_type": "DocType",
+   "link_to": "journal-view",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   },
@@ -206,13 +206,13 @@
    "is_query_report": 0,
    "label": "Modèles d'écritures",
    "link_count": 0,
-   "link_to": "Journal Model",
-   "link_type": "DocType",
+   "link_to": "journal-model-view",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   }
  ],
- "modified": "2026-12-23 16:50:00.000000",
+ "modified": "2026-12-25 18:45:00.000000",
  "modified_by": "Administrator",
  "module": "Entries",
  "name": "Entries",
