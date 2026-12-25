@@ -13,9 +13,11 @@
      validating reuses valider_entreprise. Server-side Entreprise-User
      visibility and permissions apply unchanged. -->
 <script setup>
-import { computed, onErrorCaptured, provide, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onErrorCaptured, provide, ref, watch } from "vue";
 import { Badge, Button } from "frappe-ui";
-import { buildLayoutFromMeta, evaluateDependsOn, FormLayout, LinkTitlesKey } from "@framework/ui/FormLayout";
+import { buildLayoutFromMeta, evaluateDependsOn, FormLayout, LinkTitlesKey, registerFieldType } from "@framework/ui/FormLayout";
+import CreatableLinkField from "./CreatableLinkField.vue";
+import QuickCreateDialog from "./QuickCreateDialog.vue";
 import { useDoctypeMeta } from "@framework/ui";
 import { FileUploadDialog } from "@framework/ui/FileUpload";
 import PlanComptableImportDialog from "./PlanComptableImportDialog.vue";
@@ -138,6 +140,90 @@ const render_error = ref(null);
 // ── Link fields human titles (Part 1) ────────────────────────────────────────
 const linkTitles = ref({});
 provide(LinkTitlesKey, linkTitles);
+
+// ── Scoped quick-create for all Link fields in this form ────────────────────
+registerFieldType("Link", CreatableLinkField, { global: false });
+const quick_create_state = ref({ open: false, doctype: "", fieldname: "", query: "" });
+provide("axeane:quick_create", ({ doctype, fieldname, query }) => {
+	quick_create_state.value = { open: true, doctype, fieldname, query: query || "" };
+});
+async function on_quick_created({ doctype, fieldname, doc: created }) {
+	if (!doc.value || !created?.name) return;
+	doc.value[fieldname] = created.name;
+	const label = created.libelle || created.forme_juridique_name || created.country_name || created.currency_name || created.name;
+	linkTitles.value = { ...linkTitles.value, [`${doctype}::${created.name}`]: label };
+	fetch_link_title(doctype, created.name);
+	schedule_draft_save();
+}
+
+// ── Short-TTL Redis draft persistence (30 min, per user) ────────────────────
+const draft_restored = ref(false);
+const draft_saved_at = ref("");
+const draft_saving = ref(false);
+let draft_timer = null;
+let suppressing_draft_watch = false;
+
+function has_meaningful_draft(d) {
+	if (!d || typeof d !== "object") return false;
+	const ignored = new Set(["doctype", "status", "documents", "pays", "pays_adresse", "devise"]);
+	return Object.entries(d).some(([k, v]) => !ignored.has(k) && v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length));
+}
+
+function schedule_draft_save() {
+	if (!is_new.value || suppressing_draft_watch || !doc.value) return;
+	clearTimeout(draft_timer);
+	draft_timer = setTimeout(async () => {
+		if (!is_new.value || !doc.value || !has_meaningful_draft(doc.value)) return;
+		draft_saving.value = true;
+		try {
+			const res = await frappe.xcall("erpnext.custom_modules.organization.form_draft.save_draft", {
+				doctype: DOCTYPE,
+				data: JSON.parse(JSON.stringify(doc.value)),
+				context_key: "new",
+			});
+			if (res?.saved_at) draft_saved_at.value = res.saved_at;
+		} catch {
+			// Draft persistence is best-effort; never interrupt form editing.
+		} finally {
+			draft_saving.value = false;
+		}
+	}, 600);
+}
+
+async function clear_form_draft() {
+	clearTimeout(draft_timer);
+	draft_restored.value = false;
+	draft_saved_at.value = "";
+	try {
+		await frappe.xcall("erpnext.custom_modules.organization.form_draft.clear_draft", {
+			doctype: DOCTYPE,
+			context_key: "new",
+		});
+	} catch {
+		// Ignore cache clear failure
+	}
+}
+
+async function reset_draft_form() {
+	await clear_form_draft();
+	suppressing_draft_watch = true;
+	doc.value = { doctype: DOCTYPE, status: "En creation", documents: [] };
+	apply_meta_defaults(doc.value);
+	fetch_all_link_titles();
+	setTimeout(() => { suppressing_draft_watch = false; }, 0);
+}
+
+watch(
+	doc,
+	() => {
+		if (is_new.value && !suppressing_draft_watch) schedule_draft_save();
+	},
+	{ deep: true }
+);
+
+onBeforeUnmount(() => {
+	clearTimeout(draft_timer);
+});
 const convention_details = ref(null);
 
 // A render error inside the editor subtree blanks it silently otherwise;
@@ -354,12 +440,34 @@ async function load_record(name) {
 	}
 }
 
-function start_new_record() {
+async function start_new_record() {
+	suppressing_draft_watch = true;
 	doc.value = { doctype: DOCTYPE, status: "En creation", documents: [] };
 	is_new.value = true;
 	plan_accounts_count.value = 0;
+	draft_restored.value = false;
+	draft_saved_at.value = "";
 	apply_meta_defaults(doc.value);
+	try {
+		const saved = await frappe.xcall("erpnext.custom_modules.organization.form_draft.get_draft", {
+			doctype: DOCTYPE,
+			context_key: "new",
+		});
+		if (saved?.data && typeof saved.data === "object" && has_meaningful_draft(saved.data)) {
+			doc.value = {
+				...doc.value,
+				...saved.data,
+				doctype: DOCTYPE,
+				documents: Array.isArray(saved.data.documents) ? saved.data.documents : [],
+			};
+			draft_restored.value = true;
+			draft_saved_at.value = saved.saved_at || "";
+		}
+	} catch {
+		// Redis draft restore is best-effort
+	}
 	fetch_all_link_titles();
+	setTimeout(() => { suppressing_draft_watch = false; }, 0);
 }
 
 watch(
@@ -501,6 +609,7 @@ async function save() {
 				args: { doc: payload },
 			});
 			const inserted = response?.message;
+			await clear_form_draft();
 			is_new.value = false;
 			frappe.show_alert({
 				message: __("Entreprise enregistrée — vous pouvez maintenant importer son plan comptable"),
@@ -1216,6 +1325,28 @@ const FIELD_LABELS = {
 
 				<template v-else-if="doc">
 					<!-- Stacked white cards: 1. Informations Générales  2. Informations Financières  3. Plan comptable  4. Validation -->
+					<!-- Redis draft status bar (only on creation) -->
+					<div
+						v-if="is_new && (draft_restored || draft_saved_at)"
+						class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-amber-3 bg-surface-amber-1 px-4 py-2.5 text-xs text-ink-amber-7"
+					>
+						<span>
+							<template v-if="draft_restored">
+								{{ __("Brouillon restauré depuis la mémoire temporaire (Redis, expire après 30 min).") }}
+							</template>
+							<template v-else>
+								{{ __("Brouillon sauvegardé temporairement en mémoire (expire après 30 min).") }}
+							</template>
+						</span>
+						<button
+							type="button"
+							class="font-medium underline hover:opacity-80"
+							@click="reset_draft_form"
+						>
+							{{ __("Réinitialiser le brouillon") }}
+						</button>
+					</div>
+
 					<div class="flex flex-col gap-6 entreprise-form">
 						<!-- ══ Card 1: Informations Générales ══ -->
 						<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
@@ -1533,6 +1664,13 @@ const FIELD_LABELS = {
 		<EntrepriseImportDialog
 			v-model:open="entreprise_import_open"
 			@imported="load_list"
+		/>
+		<QuickCreateDialog
+			v-model:open="quick_create_state.open"
+			:doctype="quick_create_state.doctype"
+			:fieldname="quick_create_state.fieldname"
+			:initial-query="quick_create_state.query"
+			@created="on_quick_created"
 		/>
 	</div>
 </template>
