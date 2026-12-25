@@ -1,5 +1,5 @@
 <script setup>
-import AccountEntityIsland from "../../components/AccountEntityIsland.vue";
+import AccountEntityIsland from "./AccountEntityIsland.vue";
 
 defineProps({
 	route: { type: Array, default: () => [] },
