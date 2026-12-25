@@ -129,15 +129,16 @@ setup_wizard_stages = "erpnext.custom_modules.organization.setup_wizard.get_setu
 
 before_install = "erpnext.setup.utils.validate_payments_compatibility"
 after_install = "erpnext.setup.install.after_install"
-after_migrate = "erpnext.custom_modules.setup.after_migrate"
-
 after_app_install = "erpnext.setup.install.after_app_install"
 after_app_uninstall = "erpnext.setup.install.after_app_uninstall"
 
 # tests still use emails as user IDs
 email_as_user_id_in_tests = True
 
-after_migrate = "erpnext.setup.doctype.territory.territory.restrict_customer_territory_permissions"
+after_migrate = [
+	"erpnext.setup.doctype.territory.territory.restrict_customer_territory_permissions",
+	"erpnext.custom_modules.setup.after_migrate",
+]
 
 before_migrate = "erpnext.setup.utils.validate_payments_compatibility"
 
