@@ -6,7 +6,7 @@ from frappe.utils import flt
 from erpnext.custom_modules.facturation.facturation_base import FacturationDocument
 
 
-class RemiseDeCheque(FacturationDocument):
+class RemisedeCheque(FacturationDocument):
 	journal_code = "BQ"
 
 	def validate(self):

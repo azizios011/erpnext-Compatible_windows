@@ -778,3 +778,19 @@ expose_discovery_source = True
 # so it must check that user's permissions and must not change data.
 # financial_report_template_methods = ["my_app.financial_reports.get_kpi_data"]
 financial_report_template_methods = []
+# Frappe Flow code-backed tools (synced automatically on migrate)
+flow_tools = [
+	"erpnext.custom_modules.facturation.flow_tools.get_facturation_prompt",
+	"erpnext.custom_modules.facturation.flow_tools.mark_facturation_ocr_status",
+	"erpnext.custom_modules.facturation.flow_tools.save_facture_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_facture_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_rs_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_rs_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_achat",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_vente",
+	"erpnext.custom_modules.facturation.flow_tools.save_releve_bancaire",
+	"erpnext.custom_modules.facturation.flow_tools.save_remise_de_cheque",
+	"erpnext.custom_modules.facturation.flow_tools.save_lettre_de_change",
+	"erpnext.custom_modules.facturation.flow_tools.save_versement_espece",
+	"erpnext.custom_modules.facturation.flow_tools.save_mensuelle",
+]
