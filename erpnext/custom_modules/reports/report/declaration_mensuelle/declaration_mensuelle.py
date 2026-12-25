@@ -260,6 +260,7 @@ def build_report_data(context: dict) -> dict:
     }
 
 
+@frappe.whitelist()
 def get_declaration_report_data() -> dict:
     """All views' data for the current dock context (read-only)."""
     context = require_context()

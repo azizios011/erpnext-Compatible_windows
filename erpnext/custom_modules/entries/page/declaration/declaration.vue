@@ -511,7 +511,7 @@ function open_mensuelle() {
 	if (doc.value?.mensuelle) frappe.set_route("Form", "Mensuelle", doc.value.mensuelle);
 }
 function open_report_dm() {
-	frappe.set_route("query-report", "Declaration Mensuelle");
+	frappe.set_route("declaration_mensuelle");
 }
 
 // ── rubrique ledger drill-down modal ─────────────────────────────────────────
