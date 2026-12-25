@@ -4,8 +4,9 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.model.naming import make_autoname
-from frappe.utils import flt, getdate
+import random
+
+from frappe.utils import flt, getdate, today
 
 from erpnext.custom_modules.entries.ledger_lock import assert_entry_ledger_not_locked
 from erpnext.custom_modules.facturation.facturation_base import ENTRY_DOCTYPE_BY_DOCTYPE
@@ -20,6 +21,12 @@ LEDGER_DOCTYPE = "Ecriture Comptable"
 
 # Totals must match within this tolerance: TND carries three decimals.
 BALANCE_TOLERANCE = 0.001
+NO_ZERO_DIGITS = "123456789"
+
+
+def _random_no_zeros(length: int = 6) -> str:
+	"""Generate a random numeric string containing only digits 1-9 (no zeros)."""
+	return "".join(random.choices(NO_ZERO_DIGITS, k=length))
 
 # Default Journal per entry doctype. The Journal docname IS the journal code,
 # and the code doubles as the numbering-series prefix shared with the
@@ -83,7 +90,12 @@ class EntryDocument(Document):
 				)
 			return mvt
 		journal_code = self.journal or JOURNAL_CODE_BY_DOCTYPE.get(self.doctype, "OD")
-		return make_autoname(f"{journal_code}-.YYYY.-.#####")
+		year = getdate(self.date_operation or today()).year
+		for _attempt in range(20):
+			candidate = f"{journal_code}-{year}-{_random_no_zeros(6)}"
+			if not frappe.db.exists(self.doctype, candidate):
+				return candidate
+		return f"{journal_code}-{year}-{_random_no_zeros(9)}"
 
 	def validate_source_doctype(self):
 		"""Only Facturation documents may drive an entry's MVT and writeback."""
@@ -95,6 +107,16 @@ class EntryDocument(Document):
 	def autoname(self):
 		self.name = self.mvt
 
+	def before_validate(self):
+		if frappe.flags.in_import:
+			return
+		if self.is_new():
+			self.date_operation = today()
+		elif self.name:
+			persisted = frappe.db.get_value(self.doctype, self.name, "date_operation")
+			if persisted:
+				self.date_operation = persisted
+
 	def before_insert(self):
 		# the context is the only source: the user never picks a company, and
 		# a document opened from a source must share the source's context
@@ -104,6 +126,9 @@ class EntryDocument(Document):
 		self.exercice = context["exercice"]
 		if not self.journal:
 			self.journal = JOURNAL_CODE_BY_DOCTYPE.get(self.doctype)
+		if not frappe.flags.in_import:
+			# System entry date (non-editable from UI); Axeane Bridge imports preserve source date.
+			self.date_operation = today()
 
 	def validate(self):
 		self.set_missing_values()
@@ -172,8 +197,12 @@ class EntryDocument(Document):
 				self.ref_doc = (
 					frappe.db.get_value(self.source_doctype, self.source_name, "reference_number") or ""
 				)
-		if not self.ref_doc and self.mvt:
-			self.ref_doc = self.mvt
+		journal_code = (self.journal or JOURNAL_CODE_BY_DOCTYPE.get(self.doctype, "OD")).strip().upper()
+		prefix = f"{journal_code}-"
+		if not self.ref_doc:
+			self.ref_doc = f"{prefix}{_random_no_zeros(6)}"
+		elif not str(self.ref_doc).strip().upper().startswith(prefix) and not frappe.flags.in_import:
+			self.ref_doc = f"{prefix}{str(self.ref_doc).strip()}"
 
 	def validate_lines(self):
 		# strip completely blank lines that desk grids sometimes leave behind

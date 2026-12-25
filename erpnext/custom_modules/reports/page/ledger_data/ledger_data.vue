@@ -513,6 +513,13 @@ function open_document(row) {
 }
 
 function open_lettrage(row) {
+	if (window.axeane?.lettrage?.open) {
+		window.axeane.lettrage.open({
+			account: row?.account || "",
+			on_done: () => refresh_active_view(false),
+		});
+		return;
+	}
 	if (row?.account) {
 		frappe.route_options = { account: row.account };
 	}

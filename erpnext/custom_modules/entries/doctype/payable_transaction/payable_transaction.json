@@ -43,7 +43,9 @@
    "reqd": 1,
    "in_list_view": 1,
    "default": "Today",
-   "label": "Date Operation"
+   "label": "Date Operation",
+   "read_only": 1,
+   "description": "Date système d'enregistrement (importée depuis Axeane lors d'un import)."
   },
   {
    "fieldname": "journal",
@@ -216,7 +218,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-17 00:00:00.000000",
+ "modified": "2026-12-25 19:05:00.000000",
  "modified_by": "Administrator",
  "module": "Entries",
  "name": "Payable Transaction",

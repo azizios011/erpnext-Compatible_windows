@@ -565,6 +565,8 @@ function clear_desk_buttons() {
 }
 
 function sync_desk_buttons() {
+	const route = frappe.get_route?.() || [];
+	if (route[0] && route[0] !== "lettrage") return;
 	const p = get_desk_page();
 	if (!p) return;
 	clear_desk_buttons();
