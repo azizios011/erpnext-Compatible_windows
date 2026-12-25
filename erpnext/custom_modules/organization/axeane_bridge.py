@@ -98,7 +98,11 @@ FACTURATION_DOCTYPE_BY_TYPE_PIECE = {
 	"RELEVE_BQ": "Releve Bancaire",
 	"RELEVE_BANCAIRE": "Releve Bancaire",
 	"REMISE_CHEQUE": "Remise de Cheque",
+	"REMISE_DE_CHEQUE": "Remise de Cheque",
 	"VERSEMENT_ESPECE": "Versement Espece",
+	"VERSEMENT_ESPECES": "Versement Espece",
+	"LETTRE_CHANGE": "Lettre de Change",
+	"LETTRE_DE_CHANGE": "Lettre de Change",
 }
 
 

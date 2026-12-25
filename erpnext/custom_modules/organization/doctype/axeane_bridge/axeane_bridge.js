@@ -8,6 +8,7 @@ frappe.ui.form.on("Axeane Bridge", {
 
 		render_routing_rules(frm);
 		render_actions_bar(frm);
+		load_bridge_onboarding(frm);
 
 		if (!frm._ab_initialized) {
 			frm._ab_initialized = true;
@@ -34,21 +35,58 @@ function render_routing_rules(frm) {
 function render_actions_bar(frm) {
 	const $actions = $(frm.fields_dict.actions_html.wrapper);
 	$actions.html(`
+		<div id="bridge-onboarding-panel" style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:12px 14px; font-size:12px; color:#0c4a6e; margin-top:8px;">
+			<div style="font-weight:700; margin-bottom:4px;">Extension navigateur Kompta (Chrome &amp; Edge) — lecture seule Axeane</div>
+			<div id="bridge-onboarding-steps" style="line-height:1.6;">Chargement des instructions d'installation de l'extension...</div>
+		</div>
 		<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0;">
 			<button type="button" class="btn btn-default btn-sm" id="btn-inspect-jwt" style="font-weight:600;">
 				<i class="fa fa-search" style="margin-right:6px;"></i>1. Analyser le JWT
 			</button>
 			<button type="button" class="btn btn-primary btn-sm" id="btn-run-bridge-import" style="font-weight:700; background:#2490ef; border-color:#2490ef;">
-				<i class="fa fa-cloud-download" style="margin-right:6px;"></i>2. Lancer l'importation vers ERPNext
+				<i class="fa fa-cloud-download" style="margin-right:6px;"></i>2. Importer TOUT (toutes entreprises du JWT)
 			</button>
 			<span id="bridge-spinner" style="display:none; font-size:12px; color:#64748b;">
 				<i class="fa fa-spinner fa-spin" style="margin-right:6px;"></i>Importation et matérialisation en cours...
 			</span>
 		</div>
+		<div style="margin:8px 0 4px 0; font-size:12px; color:#334155;">
+			<label style="display:inline-flex; align-items:center; gap:6px; font-weight:600; cursor:pointer; margin:0;">
+				<input type="checkbox" id="chk-import-all-companies" checked style="margin:0;">
+				Importer toutes les entreprises, tous les exercices et toutes les données du JWT (sans exception)
+			</label>
+			<div style="font-size:11px; color:#64748b; margin-top:3px;">
+				Entreprise, paramètres légaux, exercices, plan comptable, clients/fournisseurs, journaux, opérations de trésorerie, configuration DM, pièces justificatives (PDF) et Grand Livre.
+			</div>
+		</div>
 	`);
 
 	$actions.find("#btn-inspect-jwt").on("click", () => inspect_token(frm));
 	$actions.find("#btn-run-bridge-import").on("click", () => run_import(frm));
+}
+
+function load_bridge_onboarding(frm) {
+	frappe.call({
+		method: "erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.get_bridge_onboarding",
+		callback(r) {
+			const info = r && r.message;
+			const $steps = $(frm.fields_dict.actions_html.wrapper).find("#bridge-onboarding-steps");
+			if (!info || !$steps.length) return;
+			const extPath = info.extension_dir_windows || info.extension_dir_wsl || "extension/";
+			const steps = info.steps || [];
+			$steps.html(`
+				<ol style="margin:0; padding-left:18px; line-height:1.65;">
+					${steps.map((s) => `<li>${frappe.utils.escape_html(s)}</li>`).join("")}
+				</ol>
+				<div style="margin-top:6px; font-size:11px; color:#475569;">
+					Dossier extension : <code>${frappe.utils.escape_html(extPath)}</code> ·
+					Chrome : <code>${frappe.utils.escape_html(info.chrome_extensions_url || "chrome://extensions")}</code> ·
+					Edge : <code>${frappe.utils.escape_html(info.edge_extensions_url || "edge://extensions")}</code> ·
+					Bridge local : <code>${frappe.utils.escape_html(info.bridge_url || "http://127.0.0.1:8787")}</code>
+				</div>
+			`);
+		},
+	});
 }
 
 function inspect_token(frm) {
@@ -119,7 +157,8 @@ function render_companies_discovery(frm, res) {
 	let html = `
 		<div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
 			<div style="font-size:12px; font-weight:600; color:#334155;">
-				Choisissez l'Entreprise à importer et ses Exercices :
+				Entreprises découvertes dans le JWT (${companies.length}) — l'option <strong>« Importer TOUT »</strong> inclut automatiquement toutes les entreprises et tous les exercices ci-dessous.
+				Pour un import ciblé, décochez l'option « Importer toutes les entreprises » puis choisissez une entreprise et ses exercices :
 			</div>
 	`;
 
@@ -141,7 +180,7 @@ function render_companies_discovery(frm, res) {
 		(c.exercices || []).forEach((ex) => {
 			const ex_label = ex.annee || ex.libelle;
 			const is_open = !ex.closed;
-			const default_checked = is_open && !checked_one;
+			const default_checked = true;
 			if (default_checked) checked_one = true;
 			html += `
 				<label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; background:${is_open ? "#eff6ff" : "#f1f5f9"}; border:1px solid ${is_open ? "#bfdbfe" : "#cbd5e1"}; padding:3px 8px; border-radius:4px; margin:0; cursor:pointer;">
@@ -183,39 +222,63 @@ function run_import(frm) {
 	const jwt_token = (frm.doc.jwt_token || "").trim();
 	const base_url = (frm.doc.base_url || "").trim();
 
-	const selected_company_el = document.querySelector('input[name="selected_axeane_company"]:checked');
-	if (!selected_company_el) {
-		frappe.msgprint({
-			title: __("Sélection requise"),
-			message: __("Veuillez sélectionner une entreprise à importer."),
-			indicator: "orange",
-		});
-		return;
+	const import_all = Boolean(document.querySelector("#chk-import-all-companies")?.checked);
+	let entreprise_id = 0;
+	let selected_ex_ids = [];
+
+	if (import_all) {
+		entreprise_id = 0;
+		selected_ex_ids = [];
+	} else {
+		const selected_company_el = document.querySelector('input[name="selected_axeane_company"]:checked');
+		if (!selected_company_el) {
+			frappe.msgprint({
+				title: __("Sélection requise"),
+				message: __("Veuillez sélectionner une entreprise à importer, ou cocher « Importer toutes les entreprises du JWT »."),
+				indicator: "orange",
+			});
+			return;
+		}
+
+		entreprise_id = parseInt(selected_company_el.value, 10);
+		const ex_boxes = document.querySelectorAll(`.ex-check-${entreprise_id}:checked`);
+		selected_ex_ids = Array.from(ex_boxes).map((cb) => parseInt(cb.value, 10));
+
+		if (!selected_ex_ids.length && frm.doc.import_transactions) {
+			frappe.msgprint({
+				title: __("Exercice requis"),
+				message: __("Veuillez cocher au moins un exercice pour importer les transactions."),
+				indicator: "orange",
+			});
+			return;
+		}
 	}
 
-	const entreprise_id = parseInt(selected_company_el.value, 10);
-	const ex_boxes = document.querySelectorAll(`.ex-check-${entreprise_id}:checked`);
-	const selected_ex_ids = Array.from(ex_boxes).map((cb) => parseInt(cb.value, 10));
-
-	if (!selected_ex_ids.length && frm.doc.import_transactions) {
-		frappe.msgprint({
-			title: __("Exercice requis"),
-			message: __("Veuillez cocher au moins un exercice pour importer les transactions."),
-			indicator: "orange",
-		});
-		return;
-	}
-
-	const options = {
-		import_master_data: frm.doc.import_master_data ? 1 : 0,
-		import_exercices: frm.doc.import_exercices ? 1 : 0,
-		import_chart_of_accounts: frm.doc.import_chart_of_accounts ? 1 : 0,
-		create_clients_suppliers: frm.doc.create_clients_suppliers ? 1 : 0,
-		import_journals: frm.doc.import_journals ? 1 : 0,
-		import_transactions: frm.doc.import_transactions ? 1 : 0,
-		replace_existing_ledger: frm.doc.replace_existing_ledger ? 1 : 0,
-		dry_run: frm.doc.dry_run ? 1 : 0,
-	};
+	const options = import_all
+		? {
+				import_master_data: 1,
+				import_exercices: 1,
+				import_chart_of_accounts: 1,
+				create_clients_suppliers: 1,
+				import_journals: 1,
+				import_transactions: 1,
+				import_pieces: 1,
+				include_pdfs: 1,
+				replace_existing_ledger: 1,
+				dry_run: frm.doc.dry_run ? 1 : 0,
+			}
+		: {
+				import_master_data: frm.doc.import_master_data ? 1 : 0,
+				import_exercices: frm.doc.import_exercices ? 1 : 0,
+				import_chart_of_accounts: frm.doc.import_chart_of_accounts ? 1 : 0,
+				create_clients_suppliers: frm.doc.create_clients_suppliers ? 1 : 0,
+				import_journals: frm.doc.import_journals ? 1 : 0,
+				import_transactions: frm.doc.import_transactions ? 1 : 0,
+				import_pieces: 1,
+				include_pdfs: 1,
+				replace_existing_ledger: frm.doc.replace_existing_ledger ? 1 : 0,
+				dry_run: frm.doc.dry_run ? 1 : 0,
+			};
 
 	const $spinner = $("#bridge-spinner");
 	const $btn = $("#btn-run-bridge-import");
@@ -237,6 +300,7 @@ function run_import(frm) {
 			entreprise_id,
 			exercice_ids: JSON.stringify(selected_ex_ids),
 			options: JSON.stringify(options),
+			all_companies: import_all ? 1 : 0,
 		},
 		callback(r) {
 			const msg = r && r.message;
@@ -320,13 +384,20 @@ function start_job_polling(frm, job_id, $spinner, $btn) {
 function render_import_results(frm, res) {
 	const $res = $(frm.fields_dict.results_html.wrapper);
 	const is_dry = Boolean(res.dry_run);
+	const is_agg = Boolean(res.all_companies) || Array.isArray(res.companies);
+	const totals = is_agg ? (res.totals || {}) : res;
+	const company_results = is_agg ? (res.companies || []) : [];
+	const has_failures = Boolean(res.companies_failed) || res.ok === false;
 
 	let mat_vt = 0;
 	let mat_ac = 0;
 	let mat_bq = 0;
 	let total_gl_rows = 0;
 
-	(res.ledger || []).forEach((item) => {
+	const ledger_sources = is_agg
+		? company_results.flatMap((c) => c.ledger || [])
+		: (res.ledger || []);
+	ledger_sources.forEach((item) => {
 		total_gl_rows += item.rows_inserted || 0;
 		const created = item.materialized?.created || {};
 		mat_ac += created["Payable Transaction"] || 0;
@@ -334,33 +405,40 @@ function render_import_results(frm, res) {
 		mat_bq += created["Treasury Transaction"] || 0;
 	});
 
+	const title_suffix = is_agg
+		? `${res.companies_count || company_results.length} entreprise(s) · ${res.companies_ok || 0} OK · ${res.companies_failed || 0} échec(s)`
+		: `Entreprise ${res.entreprise || ""}`;
+	const badge_bg = has_failures ? "#fee2e2" : is_dry ? "#fef3c7" : "#dcfce7";
+	const badge_color = has_failures ? "#b91c1c" : is_dry ? "#b45309" : "#15803d";
+	const badge_text = has_failures ? "PARTIEL" : is_dry ? "SIMULATION" : "SUCCÈS";
+
 	let html = `
-		<div style="background:#ffffff; border:1px solid ${is_dry ? '#f59e0b' : '#10b981'}; border-radius:8px; padding:16px; margin-top:12px; box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+		<div style="background:#ffffff; border:1px solid ${is_dry ? '#f59e0b' : has_failures ? '#fca5a5' : '#10b981'}; border-radius:8px; padding:16px; margin-top:12px; box-shadow:0 1px 3px rgba(0,0,0,0.06);">
 			<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding-bottom:10px; margin-bottom:12px;">
 				<h4 style="margin:0; font-weight:700; color:#1e293b;">
-					${is_dry ? "Rapport de Simulation (Dry Run)" : "Importation Réussie"} : Entreprise ${res.entreprise}
+					${is_dry ? "Rapport de Simulation (Dry Run)" : "Importation Terminée"} : ${frappe.utils.escape_html(title_suffix)}
 				</h4>
-				<span class="badge" style="background:${is_dry ? '#fef3c7' : '#dcfce7'}; color:${is_dry ? '#b45309' : '#15803d'}; font-size:12px; padding:4px 8px;">
-					${is_dry ? "SIMULATION" : "SUCCÈS"}
+				<span class="badge" style="background:${badge_bg}; color:${badge_color}; font-size:12px; padding:4px 8px;">
+					${badge_text}
 				</span>
 			</div>
 
 			<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:16px;">
 				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
 					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Plan Comptable</div>
-					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.accounts_inserted || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">comptes</span></div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.accounts_inserted || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">comptes</span></div>
 				</div>
 				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
 					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Clients (411xxx)</div>
-					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.clients_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.clients_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
 				</div>
 				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
 					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Fournisseurs (401xxx)</div>
-					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.fournisseurs_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.fournisseurs_created || 0} <span style="font-size:12px; font-weight:400; color:#64748b;">créés</span></div>
 				</div>
 				<div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0;">
 					<div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Journaux & Exercices</div>
-					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${res.journals_created || 0} Jrn · ${res.exercices || 0} Ex</div>
+					<div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:2px;">${totals.journals_created || 0} Jrn · ${totals.exercices || 0} Ex</div>
 				</div>
 			</div>
 
@@ -388,12 +466,45 @@ function render_import_results(frm, res) {
 			</div>
 	`;
 
+	if (is_agg) {
+		const rows = company_results
+			.map((c) => {
+				const ppc = c.pieces_created || 0;
+				const glc = (c.ledger || []).reduce((acc, it) => acc + (it.rows_inserted || 0), 0);
+				return `<tr>
+					<td style="padding:4px 8px; border-top:1px solid #e2e8f0;">${frappe.utils.escape_html(String(c.entreprise_id || ""))}</td>
+					<td style="padding:4px 8px; border-top:1px solid #e2e8f0;">${c.ok ? "OK" : frappe.utils.escape_html(c.error || "Échec")}</td>
+					<td style="padding:4px 8px; border-top:1px solid #e2e8f0;">${c.accounts_inserted || 0}</td>
+					<td style="padding:4px 8px; border-top:1px solid #e2e8f0;">${c.pieces_created || 0}</td>
+					<td style="padding:4px 8px; border-top:1px solid #e2e8f0;">${glc}</td>
+				</tr>`;
+			})
+			.join("");
+		html += `
+			<div style="margin-top:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px;">
+				<div style="font-weight:700; font-size:13px; color:#1e293b; margin-bottom:6px;">Détail par entreprise</div>
+				<table style="width:100%; border-collapse:collapse; font-size:11px; color:#334155;">
+					<thead>
+						<tr style="text-align:left; color:#64748b;">
+							<th style="padding:4px 8px;">Entreprise ID</th>
+							<th style="padding:4px 8px;">Statut</th>
+							<th style="padding:4px 8px;">Comptes</th>
+							<th style="padding:4px 8px;">Pièces</th>
+							<th style="padding:4px 8px;">Lignes GL</th>
+						</tr>
+					</thead>
+					<tbody>${rows}</tbody>
+				</table>
+			</div>
+		`;
+	}
+
 	if (res.warnings?.length) {
 		html += `
 			<div style="margin-top:12px; padding:10px 12px; background:#fffbeb; border:1px solid #fef3c7; border-radius:6px; font-size:11px; color:#92400e;">
 				<strong>Avertissements :</strong>
 				<ul style="margin:4px 0 0 16px; padding:0;">
-					${res.warnings.map((w) => `<li>${w}</li>`).join("")}
+					${res.warnings.map((w) => `<li>${frappe.utils.escape_html(String(w))}</li>`).join("")}
 				</ul>
 			</div>
 		`;
