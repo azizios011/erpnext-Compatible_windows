@@ -1,5 +1,5 @@
 import { mountVueIsland } from "@framework/ui/island";
 
-import Page from "./classe_5_financiers.vue";
+import Page from "./modele_taxe_view.vue";
 
 export const mount = (el, context) => mountVueIsland(el, { ...context, component: Page });

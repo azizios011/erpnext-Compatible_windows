@@ -15,9 +15,14 @@ const emit = defineEmits(["title"]);
 
 const PAGE_SIZE = 50;
 
-const NATURE_OPTIONS = [
-	{ label: __("Comptable"), value: "0" },
-	{ label: __("Regroupement"), value: "1" },
+const DEFAULT_CLASSES = [
+	{ value: "1", label: "Classe 1 — Capitaux", default_sens: "C" },
+	{ value: "2", label: "Classe 2 — Immobilisations", default_sens: "D" },
+	{ value: "3", label: "Classe 3 — Stock et Encours", default_sens: "D" },
+	{ value: "4", label: "Classe 4 — Tiers", default_sens: "DC" },
+	{ value: "5", label: "Classe 5 — Financiers", default_sens: "D" },
+	{ value: "6", label: "Classe 6 — Charges", default_sens: "D" },
+	{ value: "7", label: "Classe 7 — Produits", default_sens: "C" },
 ];
 
 const SENS_OPTIONS = [
@@ -26,20 +31,36 @@ const SENS_OPTIONS = [
 	{ label: __("DC — Débit ou crédit"), value: "DC" },
 ];
 
+const TAX_TYPE_OPTIONS = [
+	{ label: "TVA", value: "TVA" },
+	{ label: "Timbre fiscal", value: "Timbre fiscal" },
+	{ label: "FODEC", value: "FODEC" },
+	{ label: "Retenue a la source", value: "Retenue a la source" },
+	{ label: "Autre", value: "Autre" },
+];
+
+const TAX_SENS_OPTIONS = [
+	{ label: __("Achat et Vente"), value: "Achat et Vente" },
+	{ label: __("Achat"), value: "Achat" },
+	{ label: __("Vente"), value: "Vente" },
+];
+
+const CHARGE_TYPE_OPTIONS = [
+	{ label: __("On Net Total (% sur HT)"), value: "On Net Total" },
+	{ label: __("Actual (Montant fixe)"), value: "Actual" },
+	{ label: __("On Item Quantity (Par quantité)"), value: "On Item Quantity" },
+	{ label: __("On Previous Row Amount (% sur taxe préc.)"), value: "On Previous Row Amount" },
+	{ label: __("On Previous Row Total (% sur total préc.)"), value: "On Previous Row Total" },
+];
+
 const STATUS_FILTERS = [
 	{ label: __("Tous"), value: "all" },
 	{ label: __("Actifs"), value: "active" },
 	{ label: __("Désactivés"), value: "disabled" },
 ];
 
-const NATURE_FILTERS = [
-	{ label: __("Tous"), value: "all" },
-	{ label: __("Regroupement"), value: "regroupement" },
-	{ label: __("Comptable"), value: "comptable" },
-];
-
 const SENS_FILTERS = [
-	{ label: __("Tous"), value: "all" },
+	{ label: __("Tous sens"), value: "all" },
 	{ label: "C", value: "C" },
 	{ label: "D", value: "D" },
 	{ label: "DC", value: "DC" },
@@ -65,17 +86,25 @@ function context_entreprise_label() {
 
 const entreprise = ref(context_entreprise());
 const entreprise_label = ref(context_entreprise_label());
-const ctx_info = ref(null); // returned by get_entity_context
+const ctx_info = ref(null);
 
-const is_class = computed(() => ctx_info.value?.config?.kind === "class");
 const is_banque = computed(() => props.entityType === "Banque");
+const is_tax = computed(() => props.entityType === "Modele Taxe");
 const is_party = computed(() => props.entityType === "Client" || props.entityType === "Fournisseur");
-const prefix = computed(() => ctx_info.value?.config?.prefix || "");
+const class_options = computed(() => ctx_info.value?.classes || DEFAULT_CLASSES);
+const class_filter_options = computed(() => [
+	{ label: __("Toutes classes"), value: "all" },
+	...class_options.value.map((c) => ({ label: __("Classe {0}", [c.value]), value: c.value })),
+]);
+const default_classe = computed(() => ctx_info.value?.config?.default_classe || "4");
+const default_prefix = computed(() => ctx_info.value?.config?.default_prefix || "");
+const default_sens = computed(() => ctx_info.value?.config?.default_sens || "D");
 const page_route = computed(() => ctx_info.value?.config?.route || "");
 const title_label = computed(() => ctx_info.value?.config?.title || props.entityType);
 const singular_label = computed(() => ctx_info.value?.config?.singular || props.entityType);
-const default_sens = computed(() => ctx_info.value?.config?.default_sens || "D");
-const is_manager = computed(() => Boolean(ctx_info.value?.is_manager || (frappe.user_roles || []).includes("Accounts Manager")));
+const is_manager = computed(() =>
+	Boolean(ctx_info.value?.is_manager || (frappe.user_roles || []).includes("Accounts Manager"))
+);
 const longueur = computed(() => Number(ctx_info.value?.entreprise_info?.longueur_compte_comptable) || 0);
 
 // ── routing mode ─────────────────────────────────────────────────────────────
@@ -88,11 +117,11 @@ const record_name = computed(() => (mode.value === "record" ? props.route[0] : "
 // ── list state ───────────────────────────────────────────────────────────────
 const rows = ref([]);
 const total = ref(0);
-const stats = ref({ total: 0, active: 0, disabled: 0, standards: 0, groups: 0, comptables: 0 });
+const stats = ref({ total: 0, active: 0, disabled: 0, standards: 0 });
 const loading_list = ref(false);
 const search = ref("");
 const status_filter = ref("all");
-const nature_filter = ref("all");
+const classe_filter = ref("all");
 const sens_filter = ref("all");
 const page = ref(1);
 let search_timer = null;
@@ -114,6 +143,12 @@ const form_error = ref(null);
 const entity_name_touched = ref(false);
 const iban_preview = ref("");
 
+// Tax calculation preview state (ERPNext rules)
+const sim_net_total = ref(1000);
+const sim_qty = ref(1);
+const tax_preview = ref({ net_total: 1000, tax_total: 0, grand_total: 1000, breakdown: [] });
+let tax_timer = null;
+
 // Inline Banque Journal creation dialog
 const journal_dialog = ref(false);
 const new_journal_code = ref("");
@@ -122,12 +157,13 @@ const creating_journal = ref(false);
 
 function empty_form() {
 	return {
+		classe: default_classe.value,
+		create_account: true,
 		link_existing_account: false,
 		account: "",
 		parent_chart_of_account: ctx_info.value?.default_parent || "",
 		account_number: "",
 		account_name: "",
-		is_group: "0",
 		sens: default_sens.value,
 		disabled: 0,
 		entity_name: "",
@@ -139,39 +175,69 @@ function empty_form() {
 		swift_bic: "",
 		journal: "",
 		entity_disabled: 0,
+		// Modele Taxe fields
+		tax_sens: "Achat et Vente",
+		par_defaut: 0,
+		type_taxe: "TVA",
+		charge_type: "On Net Total",
+		taux: 19,
+		montant: 0,
+		deductible: 1,
+		lignes: [],
 	};
 }
 
 const is_standard_locked = computed(() => mode.value === "record" && Boolean(loaded_doc.value?.is_standard));
-const number_frozen = computed(() => mode.value === "record" || form.value.link_existing_account);
+const has_linked_account = computed(() => Boolean(loaded_doc.value?.account));
+const number_frozen = computed(() => (mode.value === "record" && has_linked_account.value) || form.value.link_existing_account);
+const uses_rate = computed(() =>
+	["On Net Total", "On Previous Row Amount", "On Previous Row Total"].includes(form.value.charge_type)
+);
+
+const active_prefix_hint = computed(() => {
+	if (default_prefix.value && form.value.classe === default_classe.value) {
+		return default_prefix.value;
+	}
+	return form.value.classe || "";
+});
 
 const parent_filters = computed(() => {
 	const f = { entreprise: entreprise.value, is_group: 1 };
-	if (prefix.value) {
-		f.account_number = ["like", `${prefix.value[0]}%`];
+	if (form.value.classe) {
+		f.account_number = ["like", `${form.value.classe}%`];
 	}
 	return f;
 });
 
-const existing_account_filters = computed(() => ({
-	entreprise: entreprise.value,
-	is_group: 0,
-	is_standard: 0,
-	disabled: 0,
-	account_number: ["like", `${prefix.value}%`],
-}));
+const existing_account_filters = computed(() => {
+	const f = {
+		entreprise: entreprise.value,
+		is_group: 0,
+		is_standard: 0,
+		disabled: 0,
+	};
+	if (form.value.classe) {
+		f.classe = form.value.classe;
+	}
+	return f;
+});
 
 const number_hints = computed(() => {
-	if (mode.value !== "new" || form.value.link_existing_account) return [];
+	if (number_frozen.value) return [];
 	const hints = [];
-	if (prefix.value) {
-		hints.push(__("doit commencer par {0}", [prefix.value]));
+	if (active_prefix_hint.value) {
+		hints.push(__("Classe {0} (ex: {1}...)", [form.value.classe, active_prefix_hint.value]));
 	}
-	if (longueur.value && (!is_class.value || Number(form.value.is_group) === 0)) {
+	if (longueur.value) {
 		hints.push(__("{0} chiffres", [longueur.value]));
 	}
 	return hints;
 });
+
+function format_amount(val) {
+	const num = Number(val || 0);
+	return `${num.toFixed(3)} ${ctx_info.value?.entreprise_info?.devise || "TND"}`;
+}
 
 function extract_error(error) {
 	if (typeof error === "string" && error) return error;
@@ -179,7 +245,10 @@ function extract_error(error) {
 		if (error.message) return String(error.message);
 		if (error._server_messages) {
 			try {
-				const msgs = typeof error._server_messages === "string" ? JSON.parse(error._server_messages) : error._server_messages;
+				const msgs =
+					typeof error._server_messages === "string"
+						? JSON.parse(error._server_messages)
+						: error._server_messages;
 				if (Array.isArray(msgs) && msgs.length) {
 					const first = typeof msgs[0] === "string" ? JSON.parse(msgs[0]) : msgs[0];
 					if (first?.message) return String(first.message).replace(/<[^>]*>/g, "");
@@ -204,6 +273,9 @@ async function load_context() {
 		});
 		ctx_info.value = res;
 		if (mode.value === "new") {
+			if (!form.value.classe && res?.config?.default_classe) {
+				form.value.classe = res.config.default_classe;
+			}
 			if (!form.value.parent_chart_of_account && res?.default_parent) {
 				form.value.parent_chart_of_account = res.default_parent;
 			}
@@ -224,7 +296,7 @@ async function load_rows() {
 			entity_type: props.entityType,
 			search: search.value,
 			status: status_filter.value,
-			nature: nature_filter.value,
+			classe: classe_filter.value,
 			sens: sens_filter.value,
 			page: page.value,
 			page_size: PAGE_SIZE,
@@ -257,12 +329,13 @@ async function load_record() {
 		loaded_doc.value = res;
 		entity_name_touched.value = true;
 		form.value = {
+			classe: res.classe || default_classe.value,
+			create_account: Boolean(res.account),
 			link_existing_account: false,
 			account: res.account || "",
 			parent_chart_of_account: res.parent_chart_of_account || "",
 			account_number: res.account_number || "",
 			account_name: res.account_name || "",
-			is_group: String(res.is_group ? 1 : 0),
 			sens: res.sens || default_sens.value,
 			disabled: res.disabled ? 1 : 0,
 			entity_name: res.entity_name || res.account_name || "",
@@ -274,12 +347,41 @@ async function load_record() {
 			swift_bic: res.swift_bic || "",
 			journal: res.journal || "",
 			entity_disabled: res.entity_disabled ? 1 : 0,
+			tax_sens: res.tax_sens || "Achat et Vente",
+			par_defaut: res.par_defaut ? 1 : 0,
+			type_taxe: res.type_taxe || "TVA",
+			charge_type: res.charge_type || "On Net Total",
+			taux: Number(res.taux || 0),
+			montant: Number(res.montant || 0),
+			deductible: res.deductible ? 1 : 0,
+			lignes: res.lignes || [],
 		};
 		iban_preview.value = res.iban || "";
+		if (is_tax.value) {
+			await refresh_tax_preview();
+		}
 	} catch (e) {
 		form_error.value = extract_error(e);
 	} finally {
 		loading_form.value = false;
+	}
+}
+
+async function refresh_tax_preview() {
+	if (!is_tax.value) return;
+	try {
+		const res = await frappe.xcall("erpnext.custom_modules.organization.comptes_api.calculate_tax_preview", {
+			charge_type: form.value.charge_type,
+			net_total: Number(sim_net_total.value || 0),
+			taux: Number(form.value.taux || 0),
+			montant: Number(form.value.montant || 0),
+			qty: Number(sim_qty.value || 1),
+		});
+		if (res) {
+			tax_preview.value = res;
+		}
+	} catch (_e) {
+		// keep previous preview
 	}
 }
 
@@ -293,31 +395,46 @@ function init_new_form() {
 	if (props.query?.parent) {
 		form.value.parent_chart_of_account = String(props.query.parent);
 	}
-	if (props.query?.account && !is_class.value) {
+	if (props.query?.account) {
 		form.value.link_existing_account = true;
 		form.value.account = String(props.query.account);
+	}
+	if (is_tax.value) {
+		refresh_tax_preview();
+	}
+}
+
+function on_classe_change() {
+	const meta = class_options.value.find((c) => c.value === form.value.classe);
+	if (mode.value === "new" && !form.value.link_existing_account) {
+		form.value.parent_chart_of_account = "";
+		if (meta?.default_sens) {
+			form.value.sens = meta.default_sens;
+		}
 	}
 }
 
 async function save_form() {
 	form_error.value = null;
-	if (!is_class.value && form.value.link_existing_account) {
+	const needs_new_account = !form.value.link_existing_account && (!is_tax.value || form.value.create_account || Boolean(form.value.account_number?.trim()));
+
+	if (form.value.link_existing_account) {
 		if (!form.value.account) {
 			form_error.value = __("Sélectionnez un compte existant.");
 			return;
 		}
-	} else if (mode.value === "new") {
-		if (!form.value.account_number?.trim()) {
+	} else if (mode.value === "new" && needs_new_account) {
+		if (!is_tax.value && !form.value.account_number?.trim()) {
 			form_error.value = __("Le code du compte est obligatoire.");
 			return;
 		}
-		if (!form.value.account_name?.trim()) {
+		if (!is_tax.value && !form.value.account_name?.trim()) {
 			form_error.value = __("Le libellé du compte est obligatoire.");
 			return;
 		}
 	}
-	if (!is_class.value && !form.value.entity_name?.trim() && !form.value.account_name?.trim()) {
-		form_error.value = __("Le nom est obligatoire.");
+	if (!form.value.entity_name?.trim() && !form.value.account_name?.trim()) {
+		form_error.value = is_tax.value ? __("Le titre du modèle de taxe est obligatoire.") : __("Le nom est obligatoire.");
 		return;
 	}
 	if (is_banque.value && !form.value.journal?.trim()) {
@@ -329,10 +446,12 @@ async function save_form() {
 	try {
 		const payload = {
 			...form.value,
+			create_account: form.value.create_account ? 1 : 0,
 			link_existing_account: form.value.link_existing_account ? 1 : 0,
-			is_group: Number(form.value.is_group),
 			disabled: form.value.disabled ? 1 : 0,
 			entity_disabled: form.value.entity_disabled ? 1 : 0,
+			par_defaut: form.value.par_defaut ? 1 : 0,
+			deductible: form.value.deductible ? 1 : 0,
 		};
 		const res = await frappe.xcall("erpnext.custom_modules.organization.comptes_api.save_entity_record", {
 			entity_type: props.entityType,
@@ -341,7 +460,10 @@ async function save_form() {
 		});
 		if (res?.status === "ok") {
 			frappe.show_alert({
-				message: mode.value === "new" ? __("Créé avec succès : {0}", [res.name]) : __("Enregistré : {0}", [res.name]),
+				message:
+					mode.value === "new"
+						? __("Créé avec succès : {0}", [res.name])
+						: __("Enregistré : {0}", [res.name]),
 				indicator: "green",
 			});
 			go_list();
@@ -434,19 +556,12 @@ function go_list() {
 	frappe.set_route(page_route.value || "plan-comptable");
 	load_rows();
 }
-
-function go_new(parent) {
-	if (parent) {
-		frappe.set_route(page_route.value, "new", { parent });
-	} else {
-		frappe.set_route(page_route.value, "new");
-	}
+function go_new() {
+	frappe.set_route(page_route.value, "new");
 }
-
 function go_record(name) {
 	frappe.set_route(page_route.value, name);
 }
-
 function go_plan_comptable() {
 	frappe.set_route("plan-comptable");
 }
@@ -455,7 +570,7 @@ function go_plan_comptable() {
 watch(
 	() => form.value.account_name,
 	(val) => {
-		if (!is_class.value && mode.value === "new" && !entity_name_touched.value) {
+		if (mode.value === "new" && !entity_name_touched.value) {
 			form.value.entity_name = val || "";
 		}
 	}
@@ -464,17 +579,18 @@ watch(
 watch(
 	() => form.value.account,
 	async (val) => {
-		if (!is_class.value && mode.value === "new" && form.value.link_existing_account && val) {
+		if (mode.value === "new" && form.value.link_existing_account && val) {
 			try {
 				const acc = await frappe.xcall("frappe.client.get_value", {
 					doctype: "Chart of Account",
 					filters: { name: val },
-					fieldname: ["account_number", "account_name", "parent_chart_of_account", "sens", "disabled"],
+					fieldname: ["account_number", "account_name", "parent_chart_of_account", "classe", "sens", "disabled"],
 				});
 				if (acc) {
 					form.value.account_number = acc.account_number || "";
 					form.value.account_name = acc.account_name || "";
 					form.value.parent_chart_of_account = acc.parent_chart_of_account || "";
+					form.value.classe = acc.classe || form.value.classe;
 					form.value.sens = acc.sens || default_sens.value;
 					form.value.disabled = acc.disabled ? 1 : 0;
 					if (!entity_name_touched.value) {
@@ -495,7 +611,9 @@ watch(
 		const clean = String(val || "").replace(/\s+/g, "");
 		if (clean.length === 20 && /^\d+$/.test(clean)) {
 			try {
-				const res = await frappe.xcall("erpnext.custom_modules.organization.comptes_api.preview_iban", { rib: clean });
+				const res = await frappe.xcall("erpnext.custom_modules.organization.comptes_api.preview_iban", {
+					rib: clean,
+				});
 				iban_preview.value = res?.iban || "";
 			} catch (_e) {
 				iban_preview.value = "";
@@ -503,6 +621,15 @@ watch(
 		} else {
 			iban_preview.value = "";
 		}
+	}
+);
+
+watch(
+	[() => form.value.charge_type, () => form.value.taux, () => form.value.montant, sim_net_total, sim_qty],
+	() => {
+		if (!is_tax.value || mode.value === "list") return;
+		clearTimeout(tax_timer);
+		tax_timer = setTimeout(refresh_tax_preview, 180);
 	}
 );
 
@@ -514,25 +641,19 @@ watch(search, () => {
 	}, 250);
 });
 
-watch([status_filter, nature_filter, sens_filter], () => {
+watch([status_filter, classe_filter, sens_filter], () => {
 	page.value = 1;
 	load_rows();
 });
 
-watch(page, () => {
-	load_rows();
-});
+watch(page, () => load_rows());
 
 watch(
 	[mode, record_name, () => ctx_info.value],
 	() => {
-		if (mode.value === "list") {
-			emit("title", title_label.value);
-		} else if (mode.value === "new") {
-			emit("title", __("Nouveau — {0}", [singular_label.value]));
-		} else {
-			emit("title", record_name.value || singular_label.value);
-		}
+		if (mode.value === "list") emit("title", title_label.value);
+		else if (mode.value === "new") emit("title", __("Nouveau — {0}", [singular_label.value]));
+		else emit("title", record_name.value || singular_label.value);
 	},
 	{ immediate: true }
 );
@@ -542,13 +663,9 @@ watch(
 	async () => {
 		if (!entreprise.value) return;
 		if (!ctx_info.value) await load_context();
-		if (mode.value === "list") {
-			await load_rows();
-		} else if (mode.value === "new") {
-			init_new_form();
-		} else {
-			await load_record();
-		}
+		if (mode.value === "list") await load_rows();
+		else if (mode.value === "new") init_new_form();
+		else await load_record();
 	}
 );
 
@@ -566,17 +683,14 @@ function on_context_change() {
 onMounted(async () => {
 	window.addEventListener("axeane:context-change", on_context_change);
 	await load_context();
-	if (mode.value === "list") {
-		await load_rows();
-	} else if (mode.value === "new") {
-		init_new_form();
-	} else {
-		await load_record();
-	}
+	if (mode.value === "list") await load_rows();
+	else if (mode.value === "new") init_new_form();
+	else await load_record();
 });
 
 onBeforeUnmount(() => {
 	clearTimeout(search_timer);
+	clearTimeout(tax_timer);
 	window.removeEventListener("axeane:context-change", on_context_change);
 });
 </script>
@@ -601,9 +715,10 @@ onBeforeUnmount(() => {
 					<h1 class="truncate text-p-base font-semibold text-ink-gray-9">
 						<template v-if="mode === 'list'">{{ title_label }}</template>
 						<template v-else-if="mode === 'new'">{{ __("Nouveau — {0}", [singular_label]) }}</template>
-						<template v-else>{{ loaded_doc?.account_number ? `${loaded_doc.account_number} — ${loaded_doc.account_name}` : record_name }}</template>
+						<template v-else>
+							{{ loaded_doc?.account_number ? `${loaded_doc.account_number} — ${loaded_doc.entity_name || loaded_doc.account_name}` : record_name }}
+						</template>
 					</h1>
-					<Badge v-if="prefix" theme="blue" variant="subtle" :label="is_class ? prefix : `${prefix}*`" />
 					<div class="hidden h-4 w-px bg-surface-gray-2 sm:block" />
 					<div
 						v-if="entreprise"
@@ -617,16 +732,9 @@ onBeforeUnmount(() => {
 				<div v-if="entreprise" class="flex items-center gap-2">
 					<template v-if="mode === 'list'">
 						<Button variant="subtle" :label="__('Plan comptable')" @click="go_plan_comptable" />
-						<Button variant="solid" icon-left="plus" :label="__('Nouveau')" @click="go_new()" />
+						<Button variant="solid" icon-left="plus" :label="__('Nouveau')" @click="go_new" />
 					</template>
 					<template v-else>
-						<Button
-							v-if="mode === 'record' && is_class && loaded_doc?.is_group"
-							variant="subtle"
-							icon-left="plus"
-							:label="__('Sous-compte')"
-							@click="go_new(loaded_doc.account)"
-						/>
 						<Button
 							v-if="mode === 'record' && is_standard_locked && is_manager"
 							variant="subtle"
@@ -653,7 +761,6 @@ onBeforeUnmount(() => {
 
 		<!-- Content Area -->
 		<div class="mx-auto w-full max-w-[1600px] space-y-5 px-6 py-6 pb-16 lg:px-10">
-			<!-- No context entreprise -->
 			<div v-if="!entreprise" class="rounded-lg border border-surface-gray-2 bg-surface-white p-12 text-center shadow-xs">
 				<h3 class="text-p-base font-semibold text-ink-gray-9">
 					{{ __("Choisissez une entreprise dans le contexte comptable") }}
@@ -671,24 +778,16 @@ onBeforeUnmount(() => {
 						<div class="text-xs font-medium text-ink-gray-5">{{ __("Total") }}</div>
 						<div class="mt-1 text-xl font-semibold text-ink-gray-9">{{ stats.total || 0 }}</div>
 					</div>
-					<div v-if="is_class" class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
-						<div class="text-xs font-medium text-ink-gray-5">{{ __("Regroupements") }}</div>
-						<div class="mt-1 text-xl font-semibold text-ink-blue-6">{{ stats.groups || 0 }}</div>
-					</div>
-					<div v-if="is_class" class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
-						<div class="text-xs font-medium text-ink-gray-5">{{ __("Comptables") }}</div>
-						<div class="mt-1 text-xl font-semibold text-ink-green-6">{{ stats.comptables || 0 }}</div>
-					</div>
-					<div v-if="!is_class" class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
+					<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
 						<div class="text-xs font-medium text-ink-gray-5">{{ __("Actifs") }}</div>
 						<div class="mt-1 text-xl font-semibold text-ink-green-6">{{ stats.active || 0 }}</div>
 					</div>
-					<div v-if="!is_class" class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
+					<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
 						<div class="text-xs font-medium text-ink-gray-5">{{ __("Désactivés") }}</div>
 						<div class="mt-1 text-xl font-semibold text-ink-gray-6">{{ stats.disabled || 0 }}</div>
 					</div>
 					<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
-						<div class="text-xs font-medium text-ink-gray-5">{{ __("Standards (verrouillés)") }}</div>
+						<div class="text-xs font-medium text-ink-gray-5">{{ __("Comptes standards") }}</div>
 						<div class="mt-1 text-xl font-semibold text-ink-amber-6">{{ stats.standards || 0 }}</div>
 					</div>
 				</div>
@@ -702,9 +801,9 @@ onBeforeUnmount(() => {
 							class="min-w-[240px] flex-1"
 							:placeholder="__('Rechercher par code, libellé, nom...')"
 						/>
+						<FormControl v-model="classe_filter" type="select" class="w-40" :options="class_filter_options" />
 						<FormControl v-model="status_filter" type="select" class="w-36" :options="STATUS_FILTERS" />
-						<FormControl v-if="is_class" v-model="nature_filter" type="select" class="w-40" :options="NATURE_FILTERS" />
-						<FormControl v-model="sens_filter" type="select" class="w-28" :options="SENS_FILTERS" />
+						<FormControl v-model="sens_filter" type="select" class="w-32" :options="SENS_FILTERS" />
 					</div>
 
 					<div v-if="loading_list" class="p-10 text-center text-p-sm text-ink-gray-5">
@@ -714,10 +813,10 @@ onBeforeUnmount(() => {
 					<div v-else-if="!rows.length" class="p-12 text-center">
 						<h3 class="text-p-base font-semibold text-ink-gray-9">{{ __("Aucun enregistrement") }}</h3>
 						<p class="mt-1 text-p-sm text-ink-gray-5">
-							{{ __("Créez le premier élément directement avec son compte du plan comptable.") }}
+							{{ __("Créez le premier élément en choisissant directement sa classe du Plan Comptable.") }}
 						</p>
 						<div class="mt-4">
-							<Button variant="solid" icon-left="plus" :label="__('Nouveau')" @click="go_new()" />
+							<Button variant="solid" icon-left="plus" :label="__('Nouveau')" @click="go_new" />
 						</div>
 					</div>
 
@@ -726,15 +825,18 @@ onBeforeUnmount(() => {
 							<thead class="border-b border-surface-gray-2 bg-surface-gray-1/60 text-xs font-medium uppercase tracking-wide text-ink-gray-5">
 								<tr>
 									<th class="px-4 py-2.5">{{ __("Code") }}</th>
+									<th class="px-4 py-2.5">{{ __("Classe") }}</th>
 									<th class="px-4 py-2.5">{{ __("Libellé du compte") }}</th>
-									<th v-if="!is_class" class="px-4 py-2.5">{{ __("Nom") }}</th>
+									<th class="px-4 py-2.5">{{ is_tax ? __("Titre") : __("Nom") }}</th>
 									<th class="px-4 py-2.5">{{ __("Parent") }}</th>
-									<th v-if="is_class" class="px-4 py-2.5">{{ __("Nature") }}</th>
 									<th class="px-4 py-2.5">{{ __("Sens") }}</th>
 									<th v-if="is_party" class="px-4 py-2.5">{{ __("Matricule Fiscal") }}</th>
 									<th v-if="is_banque" class="px-4 py-2.5">{{ __("Journal") }}</th>
 									<th v-if="is_banque" class="px-4 py-2.5">{{ __("RIB") }}</th>
 									<th v-if="is_banque" class="px-4 py-2.5">{{ __("Devise") }}</th>
+									<th v-if="is_tax" class="px-4 py-2.5">{{ __("Type") }}</th>
+									<th v-if="is_tax" class="px-4 py-2.5">{{ __("Calcul") }}</th>
+									<th v-if="is_tax" class="px-4 py-2.5">{{ __("Taux / Montant") }}</th>
 									<th class="px-4 py-2.5">{{ __("Statut") }}</th>
 								</tr>
 							</thead>
@@ -746,20 +848,20 @@ onBeforeUnmount(() => {
 									@click="go_record(row.name)"
 								>
 									<td class="whitespace-nowrap px-4 py-2.5 font-mono text-xs font-semibold text-ink-gray-9">
-										{{ row.account_number }}
+										{{ row.account_number || "—" }}
 										<Badge v-if="row.is_standard" class="ml-1.5" theme="blue" variant="subtle" :label="__('Std')" />
 									</td>
-									<td class="px-4 py-2.5 font-medium text-ink-gray-9">{{ row.account_name }}</td>
-									<td v-if="!is_class" class="px-4 py-2.5 text-ink-gray-7">{{ row.entity_name }}</td>
+									<td class="whitespace-nowrap px-4 py-2.5">
+										<Badge v-if="row.classe" theme="blue" variant="subtle" :label="`Cl. ${row.classe}`" />
+										<span v-else class="text-ink-gray-4">—</span>
+									</td>
+									<td class="px-4 py-2.5 font-medium text-ink-gray-9">{{ row.account_name || "—" }}</td>
+									<td class="px-4 py-2.5 text-ink-gray-7">
+										{{ row.entity_name }}
+										<Badge v-if="is_tax && row.par_defaut" class="ml-1.5" theme="green" variant="subtle" :label="__('Défaut')" />
+									</td>
 									<td class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-ink-gray-5">
 										{{ row.parent_number || "—" }}
-									</td>
-									<td v-if="is_class" class="px-4 py-2.5">
-										<Badge
-											:theme="row.is_group ? 'blue' : 'gray'"
-											variant="subtle"
-											:label="row.is_group ? __('Regroupement') : __('Comptable')"
-										/>
 									</td>
 									<td class="px-4 py-2.5">
 										<Badge theme="gray" variant="subtle" :label="row.sens || '—'" />
@@ -776,6 +878,17 @@ onBeforeUnmount(() => {
 									<td v-if="is_banque" class="px-4 py-2.5 text-ink-gray-7">
 										{{ row.currency || "—" }}
 									</td>
+									<td v-if="is_tax" class="px-4 py-2.5 text-ink-gray-7">
+										{{ row.type_taxe || "—" }}
+									</td>
+									<td v-if="is_tax" class="whitespace-nowrap px-4 py-2.5 text-xs text-ink-gray-6">
+										{{ row.charge_type || "On Net Total" }}
+									</td>
+									<td v-if="is_tax" class="whitespace-nowrap px-4 py-2.5 font-mono text-xs font-semibold text-ink-gray-9">
+										<template v-if="Number(row.taux)">{{ Number(row.taux) }}%</template>
+										<template v-else-if="Number(row.montant)">{{ format_amount(row.montant) }}</template>
+										<template v-else>—</template>
+									</td>
 									<td class="px-4 py-2.5">
 										<Badge
 											:theme="row.disabled || row.entity_disabled ? 'red' : 'green'"
@@ -788,7 +901,6 @@ onBeforeUnmount(() => {
 						</table>
 					</div>
 
-					<!-- Pagination -->
 					<div v-if="total > PAGE_SIZE" class="flex items-center justify-between border-t border-surface-gray-2 px-4 py-2.5 text-xs text-ink-gray-5">
 						<span>{{ __("{0} résultat(s) — Page {1} / {2}", [total, page, total_pages]) }}</span>
 						<div class="flex items-center gap-2">
@@ -818,7 +930,7 @@ onBeforeUnmount(() => {
 						{{ __("Compte standard (verrouillé) — les champs comptables sont en lecture seule. Un Accounts Manager peut le déverrouiller.") }}
 					</div>
 
-					<!-- Card 1: Plan Comptable Account Creation / Edit Form -->
+					<!-- Card 1: Plan Comptable Account Creation (with selectable Class 1..7) -->
 					<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
 						<div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-surface-gray-2 pb-3">
 							<div>
@@ -826,38 +938,62 @@ onBeforeUnmount(() => {
 									{{ __("Compte du Plan Comptable") }}
 								</h2>
 								<p class="text-xs text-ink-gray-5">
-									{{ is_class
-										? __("Création et gestion des comptes pour {0}.", [title_label])
-										: __("Le compte sous {0}* est créé et lié automatiquement en une seule étape.", [prefix])
-									}}
+									{{ __("Choisissez la classe comptable (1 à 7) : le compte est lié à cet enregistrement pour vos écritures et exports.") }}
 								</p>
 							</div>
-							<label
-								v-if="!is_class && mode === 'new'"
-								class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-surface-gray-2 bg-surface-gray-1 px-3 py-1.5 text-xs font-medium text-ink-gray-7"
-							>
-								<input v-model="form.link_existing_account" type="checkbox" class="rounded" />
-								{{ __("Lier un compte existant") }}
-							</label>
+							<div class="flex flex-wrap items-center gap-2">
+								<label
+									v-if="is_tax && mode === 'new' && !form.link_existing_account"
+									class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-surface-gray-2 bg-surface-gray-1 px-3 py-1.5 text-xs font-medium text-ink-gray-7"
+								>
+									<input v-model="form.create_account" type="checkbox" class="rounded" />
+									{{ __("Créer un compte maintenant") }}
+								</label>
+								<label
+									v-if="mode === 'new' || (is_tax && !has_linked_account)"
+									class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-surface-gray-2 bg-surface-gray-1 px-3 py-1.5 text-xs font-medium text-ink-gray-7"
+								>
+									<input v-model="form.link_existing_account" type="checkbox" class="rounded" />
+									{{ __("Lier un compte existant") }}
+								</label>
+							</div>
 						</div>
 
-						<!-- Link existing account picker (optional backward-compatible mode) -->
-						<div v-if="!is_class && mode === 'new' && form.link_existing_account" class="mb-4 space-y-1.5">
-							<div class="text-xs font-medium text-ink-gray-5">{{ __("Compte existant") }} *</div>
-							<Link
-								:key="`${entreprise}-${prefix}`"
-								v-model="form.account"
-								doctype="Chart of Account"
-								:filters="existing_account_filters"
+						<div v-if="form.link_existing_account" class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+							<FormControl
+								v-model="form.classe"
+								type="select"
+								:label="__('Filtrer par classe')"
+								:options="class_options"
+								@update:modelValue="on_classe_change"
 							/>
+							<div class="space-y-1.5">
+								<div class="text-xs font-medium text-ink-gray-5">{{ __("Compte existant") }} *</div>
+								<Link
+									:key="`${entreprise}-${form.classe}-existing`"
+									v-model="form.account"
+									doctype="Chart of Account"
+									:filters="existing_account_filters"
+								/>
+							</div>
 						</div>
 
-						<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-							<!-- Parent -->
+						<div v-if="!is_tax || form.create_account || has_linked_account || form.link_existing_account" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+							<!-- Class 1..7 Selector -->
+							<FormControl
+								v-model="form.classe"
+								type="select"
+								:label="__('Classe comptable (1 à 7)') + ' *'"
+								:options="class_options"
+								:disabled="number_frozen || is_standard_locked"
+								@update:modelValue="on_classe_change"
+							/>
+
+							<!-- Parent Group Account -->
 							<div class="space-y-1.5">
 								<div class="text-xs font-medium text-ink-gray-5">{{ __("Sous-compte de") }}</div>
 								<Link
-									:key="`${entreprise}-${prefix}-parent`"
+									:key="`${entreprise}-${form.classe}-parent`"
 									v-model="form.parent_chart_of_account"
 									doctype="Chart of Account"
 									:filters="parent_filters"
@@ -865,40 +1001,19 @@ onBeforeUnmount(() => {
 								/>
 							</div>
 
-							<!-- Account Number -->
+							<!-- Account Code -->
 							<div class="space-y-1">
 								<FormControl
 									v-model="form.account_number"
 									type="text"
-									:label="__('Code du compte') + ' *'"
-									:placeholder="prefix ? `${prefix}...` : ''"
+									:label="__('Code du compte') + (is_tax ? '' : ' *')"
+									:placeholder="active_prefix_hint ? `${active_prefix_hint}...` : ''"
 									:disabled="number_frozen || is_standard_locked"
 								/>
 								<p v-if="number_hints.length" class="text-xs text-ink-gray-5">
 									{{ number_hints.join(" · ") }}
 								</p>
 							</div>
-
-							<!-- Account Name / Libellé -->
-							<div class="md:col-span-2">
-								<FormControl
-									v-model="form.account_name"
-									type="text"
-									:label="__('Libellé') + ' *'"
-									:placeholder="__('Ex: Client ACME / Banque BIAT / Capital social...')"
-									:disabled="is_standard_locked || form.link_existing_account"
-								/>
-							</div>
-
-							<!-- Nature (editable only for Class 1..7) -->
-							<FormControl
-								v-if="is_class"
-								v-model="form.is_group"
-								type="select"
-								:label="__('Nature')"
-								:options="NATURE_OPTIONS"
-								:disabled="is_standard_locked"
-							/>
 
 							<!-- Sens -->
 							<FormControl
@@ -909,7 +1024,18 @@ onBeforeUnmount(() => {
 								:disabled="is_standard_locked || form.link_existing_account"
 							/>
 
-							<!-- Disabled -->
+							<!-- Account Name / Libellé -->
+							<div class="md:col-span-2">
+								<FormControl
+									v-model="form.account_name"
+									type="text"
+									:label="__('Libellé') + (is_tax ? '' : ' *')"
+									:placeholder="__('Ex: Client ACME / Fournisseur XYZ / BIAT TND / TVA Collectée 19%')"
+									:disabled="is_standard_locked || form.link_existing_account"
+								/>
+							</div>
+
+							<!-- Disabled Account -->
 							<div class="flex items-end pb-1">
 								<label class="inline-flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7">
 									<input
@@ -923,8 +1049,8 @@ onBeforeUnmount(() => {
 						</div>
 					</div>
 
-					<!-- Card 2: Entity-specific fields (Client / Fournisseur / Banque) -->
-					<div v-if="!is_class" class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
+					<!-- Card 2: Entity-specific Fields -->
+					<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
 						<div class="mb-4 border-b border-surface-gray-2 pb-3">
 							<h2 class="text-p-base font-semibold text-ink-gray-9">
 								{{ __("Informations {0}", [singular_label]) }}
@@ -935,7 +1061,7 @@ onBeforeUnmount(() => {
 							<FormControl
 								v-model="form.entity_name"
 								type="text"
-								:label="__('Nom {0}', [singular_label]) + ' *'"
+								:label="(is_tax ? __('Titre du modèle') : __('Nom {0}', [singular_label])) + ' *'"
 								@update:modelValue="entity_name_touched = true"
 							/>
 
@@ -1001,6 +1127,121 @@ onBeforeUnmount(() => {
 									</label>
 								</div>
 							</template>
+
+							<!-- Modele Taxe (ERPNext rate calculation) -->
+							<template v-if="is_tax">
+								<FormControl
+									v-model="form.type_taxe"
+									type="select"
+									:label="__('Type de taxe')"
+									:options="TAX_TYPE_OPTIONS"
+								/>
+
+								<FormControl
+									v-model="form.tax_sens"
+									type="select"
+									:label="__('Sens')"
+									:options="TAX_SENS_OPTIONS"
+								/>
+
+								<FormControl
+									v-model="form.charge_type"
+									type="select"
+									:label="__('Type de calcul (ERPNext)')"
+									:options="CHARGE_TYPE_OPTIONS"
+								/>
+
+								<FormControl
+									v-if="uses_rate"
+									v-model="form.taux"
+									type="number"
+									step="0.001"
+									:label="__('Taux (%)')"
+								/>
+
+								<FormControl
+									v-else
+									v-model="form.montant"
+									type="number"
+									step="0.001"
+									:label="__('Montant fixe')"
+								/>
+
+								<div class="flex flex-wrap items-center gap-5 pt-2 md:col-span-2">
+									<label class="inline-flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7">
+										<input
+											type="checkbox"
+											:checked="Boolean(form.par_defaut)"
+											@change="form.par_defaut = $event.target.checked ? 1 : 0"
+										/>
+										{{ __("Modèle par défaut pour ce sens") }}
+									</label>
+									<label class="inline-flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7">
+										<input
+											type="checkbox"
+											:checked="Boolean(form.deductible)"
+											@change="form.deductible = $event.target.checked ? 1 : 0"
+										/>
+										{{ __("Taxe déductible") }}
+									</label>
+									<label class="inline-flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7">
+										<input
+											type="checkbox"
+											:checked="Boolean(form.entity_disabled)"
+											@change="form.entity_disabled = $event.target.checked ? 1 : 0"
+										/>
+										{{ __("Désactiver le modèle") }}
+									</label>
+								</div>
+							</template>
+						</div>
+					</div>
+
+					<!-- Card 3: Live ERPNext Tax Calculation Preview (Modele Taxe only) -->
+					<div v-if="is_tax" class="rounded-lg border border-surface-gray-2 bg-surface-white p-6 shadow-xs">
+						<div class="mb-4 border-b border-surface-gray-2 pb-3">
+							<h2 class="text-p-base font-semibold text-ink-gray-9">
+								{{ __("Simulateur de calcul (logique ERPNext)") }}
+							</h2>
+							<p class="text-xs text-ink-gray-5">
+								{{ __("Vérifiez le calcul en direct selon le type choisi ({0}).", [form.charge_type]) }}
+							</p>
+						</div>
+
+						<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+							<FormControl
+								v-model="sim_net_total"
+								type="number"
+								step="0.001"
+								:label="__('Montant HT (Net Total)')"
+							/>
+							<FormControl
+								v-model="sim_qty"
+								type="number"
+								step="1"
+								:label="__('Quantité')"
+							/>
+						</div>
+
+						<div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 px-4 py-3">
+								<div class="text-xs text-ink-gray-5">{{ __("Base HT") }}</div>
+								<div class="mt-1 font-mono text-base font-semibold text-ink-gray-9">
+									{{ format_amount(tax_preview.net_total) }}
+								</div>
+							</div>
+							<div class="rounded-md border border-surface-blue-2 bg-surface-blue-1/50 px-4 py-3">
+								<div class="text-xs text-ink-blue-7">{{ __("Montant Taxe") }}</div>
+								<div class="mt-1 font-mono text-base font-semibold text-ink-blue-7">
+									{{ format_amount(tax_preview.tax_total) }}
+								</div>
+							</div>
+							<div class="rounded-md border border-surface-green-2 bg-surface-green-1/50 px-4 py-3">
+								<div class="text-xs text-ink-green-7">{{ __("Total TTC") }}</div>
+								<div class="mt-1 font-mono text-base font-semibold text-ink-green-7">
+									{{ format_amount(tax_preview.grand_total) }}
+								</div>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -1013,7 +1254,10 @@ onBeforeUnmount(() => {
 				<p class="text-p-sm text-ink-gray-7">
 					{{ __("Supprimer {0} ?", [record_name]) }}
 				</p>
-				<label v-if="!is_class && loaded_doc && !loaded_doc.is_standard" class="mt-3 flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7">
+				<label
+					v-if="loaded_doc && loaded_doc.account && !loaded_doc.is_standard"
+					class="mt-3 flex cursor-pointer items-center gap-2 text-p-sm text-ink-gray-7"
+				>
 					<input v-model="delete_also_account" type="checkbox" />
 					{{ __("Supprimer également le compte comptable lié ({0})", [loaded_doc.account_number]) }}
 				</label>

@@ -9,28 +9,131 @@
  "engine": "InnoDB",
  "field_order": [
   "titre",
+  "account",
+  "type_taxe",
+  "charge_type",
+  "taux",
+  "montant",
+  "deductible",
   "sens",
   "par_defaut",
   "disabled",
   "lignes"
  ],
  "fields": [
-  {"fieldname": "titre", "fieldtype": "Data", "reqd": 1, "unique": 1, "in_list_view": 1, "label": "Titre"},
-  {"fieldname": "sens", "fieldtype": "Select", "options": "Achat\nVente\nAchat et Vente", "default": "Achat et Vente", "in_list_view": 1, "label": "Sens"},
-  {"fieldname": "par_defaut", "fieldtype": "Check", "default": "0", "in_list_view": 1, "label": "Par defaut"},
-  {"fieldname": "disabled", "fieldtype": "Check", "default": "0", "label": "Disabled"},
-  {"fieldname": "lignes", "fieldtype": "Table", "options": "Modele Taxe Ligne", "label": "Lignes"}
+  {
+   "fieldname": "titre",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "label": "Titre"
+  },
+  {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "options": "Chart of Account",
+   "label": "Compte",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "type_taxe",
+   "fieldtype": "Select",
+   "options": "TVA\nTimbre fiscal\nFODEC\nRetenue a la source\nAutre",
+   "default": "TVA",
+   "label": "Type Taxe",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "charge_type",
+   "fieldtype": "Select",
+   "options": "On Net Total\nActual\nOn Previous Row Amount\nOn Previous Row Total\nOn Item Quantity",
+   "default": "On Net Total",
+   "label": "Type de calcul (ERPNext)",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "taux",
+   "fieldtype": "Percent",
+   "label": "Taux (%)",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "montant",
+   "fieldtype": "Currency",
+   "label": "Montant fixe"
+  },
+  {
+   "fieldname": "deductible",
+   "fieldtype": "Check",
+   "label": "Deductible"
+  },
+  {
+   "fieldname": "sens",
+   "fieldtype": "Select",
+   "options": "Achat\nVente\nAchat et Vente",
+   "default": "Achat et Vente",
+   "in_list_view": 1,
+   "label": "Sens"
+  },
+  {
+   "fieldname": "par_defaut",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_list_view": 1,
+   "label": "Par defaut"
+  },
+  {
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Disabled"
+  },
+  {
+   "fieldname": "lignes",
+   "fieldtype": "Table",
+   "options": "Modele Taxe Ligne",
+   "label": "Lignes"
+  }
  ],
  "links": [],
- "modified": "2026-11-08 17:00:00.000000",
+ "modified": "2026-12-25 16:15:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Modele Taxe",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "System Manager", "share": 1, "write": 1},
-  {"create": 1, "delete": 1, "email": 1, "export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts Manager", "share": 1, "write": 1},
-  {"export": 1, "print": 1, "read": 1, "report": 1, "role": "Accounts User"}
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
  ],
  "sort_field": "titre",
  "sort_order": "ASC",
