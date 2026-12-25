@@ -1114,8 +1114,8 @@ function journal_badge_class(code) {
 											@click="open_entry(row)"
 										>
 											<td class="et-link whitespace-nowrap px-3 py-2.5 font-mono font-semibold">
-												{{ row.ref_doc || row.name }}
-											</td>
+								<span class="block max-w-[180px] truncate" :title="row.ref_doc || row.name">{{ row.ref_doc || row.name }}</span>
+							</td>
 											<td class="px-3 py-2.5">
 												<span
 													class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"

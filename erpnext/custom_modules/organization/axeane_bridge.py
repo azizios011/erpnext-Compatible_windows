@@ -1736,6 +1736,20 @@ def _sync_pieces(
 	return piece_by_id, created
 
 
+def format_imported_mvt(journal: str, year: int | str, raw_mvt: Any, fallback_index: int = 0) -> str:
+	"""Format an Axeane MVT into ERPNext's {JOURNAL}-{YEAR}-{AXEANE_MVT} shape
+	without double-prefixing if it already starts with {JOURNAL}-{YEAR}-."""
+	j = (cstr(journal or "OD").strip() or "OD").upper()
+	y = cstr(year or "").strip()
+	raw = cstr(raw_mvt or "").strip()
+	if not raw:
+		return f"{j}-{y}-{fallback_index:05d}"[:140]
+	prefix = f"{j}-{y}-" if y else f"{j}-"
+	if raw.upper().startswith(prefix.upper()):
+		return raw[:140]
+	return f"{prefix}{raw}"[:140]
+
+
 def _sync_exercice_ledger(
 	entreprise: str,
 	exercice: str,
@@ -1823,9 +1837,7 @@ def _sync_exercice_ledger(
 		p_date = getdate(p_date_str)
 
 		journal = cstr(row.get("journalCode") or row.get("journal") or "OD").strip()
-		mvt_raw = cstr(row.get("numMvt") or row.get("mvt") or "").strip()
-		if not mvt_raw:
-			mvt_raw = f"{journal}-{p_date.year}-{index:05d}"
+		mvt_raw = format_imported_mvt(journal, annee or p_date.year, row.get("numMvt") or row.get("mvt"), index)
 
 		treso_name = ""
 		t_lib = cstr(row.get("tresorerieLibelle") or "").strip().lower()
@@ -1885,7 +1897,7 @@ def _sync_exercice_ledger(
 			if not p_date_str:
 				continue
 			j = cstr(row.get("journalCode") or row.get("journal") or "OD").strip()
-			m = cstr(row.get("numMvt") or row.get("mvt") or f"{j}-{p_date_str[:4]}-{index:05d}").strip()
+			m = format_imported_mvt(j, annee or p_date_str[:4], row.get("numMvt") or row.get("mvt"), index)
 			preview_rows.append({"journal": j, "mvt": m, "account_number": acc_code})
 		j_types = {j.journal_code: j.journal_type for j in frappe.get_all("Journal", fields=["journal_code", "journal_type"])}
 		created_preview = {PAYABLE_DOCTYPE: 0, RECEIVABLE_DOCTYPE: 0, TREASURY_DOCTYPE: 0}

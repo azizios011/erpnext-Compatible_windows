@@ -856,8 +856,8 @@ const list_all_balanced = computed(() =>
 											@click="open_entry(row)"
 										>
 											<td class="et-link whitespace-nowrap px-4 py-2.5 font-mono font-semibold">
-												{{ row.name }}
-											</td>
+								<span class="block max-w-[180px] truncate" :title="row.name">{{ row.name }}</span>
+							</td>
 											<td class="et-lbl whitespace-nowrap px-3 py-2.5 font-mono text-[12px]">
 												{{ row.date_operation || "—" }}
 											</td>

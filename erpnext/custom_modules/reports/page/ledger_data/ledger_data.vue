@@ -1364,11 +1364,13 @@ onBeforeUnmount(() => {
 													v-if="row.source_entry_doctype && row.source_entry"
 													href="#"
 													class="gl-mvt-link gl-mono"
-													@click.prevent="open_entry(row, 'inspect')"
+										style="display:inline-block; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;"
+										:title="row.mvt || row.source_entry"
+										@click.prevent="open_entry(row, 'inspect')"
 												>
 													{{ row.mvt || row.source_entry }}
 												</a>
-												<span v-else class="gl-mono gl-mvt-text">{{ row.mvt || "" }}</span>
+												<span v-else class="gl-mono gl-mvt-text" style="display:inline-block; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;" :title="row.mvt || ''">{{ row.mvt || "" }}</span>
 											</template>
 
 											<template v-else-if="col === 'journal'">
