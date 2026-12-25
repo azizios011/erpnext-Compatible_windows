@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reacti
 import { Badge, Button } from "frappe-ui";
 
 import MensuelleUploadViewer from "./mensuelle_upload_viewer.vue";
+import DmPreviewDrawer from "../components/dm_preview_drawer.vue";
 
 const DOCTYPE = "Mensuelle";
 const PAGE = "mensuelle-view";
@@ -583,6 +584,109 @@ function status_theme(st) {
 	if (st === "Avertissements" || st === "Brouillon" || st === "En cours") return "orange";
 	return "gray";
 }
+
+// ── Official Déclaration Mensuelle Jinja HTML/PDF & XLSX preview ────────────
+const DM_API = "erpnext.custom_modules.facturation.dm_api";
+const dm_preview_open = ref(false);
+const dm_preview_loading = ref(false);
+const dm_preview_exporting = ref(false);
+const dm_preview_error = ref("");
+const dm_preview_warning = ref("");
+const dm_preview_view = ref("html");
+const dm_preview_engine = ref("");
+const dm_preview_filename = ref("declaration.pdf");
+const dm_preview_html = ref("");
+const dm_preview_pdf_url = ref("");
+const dm_preview_target = ref("");
+
+function _dm_revoke_url() {
+	if (dm_preview_pdf_url.value) {
+		URL.revokeObjectURL(dm_preview_pdf_url.value);
+		dm_preview_pdf_url.value = "";
+	}
+}
+
+function _dm_download_b64(b64, filename, mime) {
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function _current_dm_json() {
+	return JSON.stringify({
+		name: doc.name,
+		period_month: doc.period_month,
+		period_year: doc.period_year,
+		declaration_code: doc.declaration_code || 0,
+		dm_values_json: JSON.stringify(V),
+		lignes: doc.lignes || [],
+	});
+}
+
+async function refresh_dm_preview() {
+	dm_preview_loading.value = true;
+	dm_preview_error.value = "";
+	dm_preview_warning.value = "";
+	try {
+		const args = dm_preview_target.value
+			? { name: dm_preview_target.value }
+			: { doc_json: _current_dm_json() };
+		const res = await frappe.xcall(`${DM_API}.render_mensuelle_html`, args);
+		dm_preview_html.value = res.html || "";
+		dm_preview_engine.value = res.engine || "";
+		dm_preview_filename.value = res.filename || "declaration.pdf";
+		_dm_revoke_url();
+		if (res.pdf_base64) {
+			const bin = atob(res.pdf_base64);
+			const bytes = new Uint8Array(bin.length);
+			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+			dm_preview_pdf_url.value = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+			dm_preview_view.value = "pdf";
+		} else {
+			dm_preview_warning.value = res.pdf_error || __("Rendu Chromium indisponible — affichage HTML.");
+			dm_preview_view.value = "html";
+		}
+	} catch (err) {
+		dm_preview_error.value = err?.message || String(err);
+	} finally {
+		dm_preview_loading.value = false;
+	}
+}
+
+function open_dm_preview(rowName = "") {
+	dm_preview_target.value = rowName || "";
+	dm_preview_open.value = true;
+	refresh_dm_preview();
+}
+
+async function export_dm_xlsx(rowName = "") {
+	dm_preview_exporting.value = true;
+	try {
+		const args = (rowName || dm_preview_target.value)
+			? { name: rowName || dm_preview_target.value }
+			: { doc_json: _current_dm_json() };
+		const res = await frappe.xcall(`${DM_API}.export_mensuelle_xlsx`, args);
+		if (res?.xlsx_base64) {
+			_dm_download_b64(
+				res.xlsx_base64,
+				res.filename || "DM.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+			);
+		}
+	} catch (err) {
+		dm_preview_error.value = err?.message || String(err);
+	} finally {
+		dm_preview_exporting.value = false;
+	}
+}
 </script>
 
 <template>
@@ -662,6 +766,7 @@ function status_theme(st) {
 									<button type="button" class="px-2 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-[11px] font-medium text-gray-700 mr-1" @click="open_row(row)">{{ __("Ouvrir") }}</button>
 									<button type="button" class="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-medium text-emerald-700 mr-1" @click="run_verify(row.name)">{{ __("Vérifier") }}</button>
 									<button type="button" class="px-2 py-1 rounded border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-medium text-blue-700" @click="open_entry_action(row.name)">{{ __("Saisie écriture") }}</button>
+									<button type="button" class="ml-1 px-2 py-1 rounded border border-purple-200 bg-purple-50 hover:bg-purple-100 text-[11px] font-medium text-purple-700" @click="open_dm_preview(row.name)">{{ __("Preview") }}</button>
 								</td>
 							</tr>
 						</tbody>
@@ -707,6 +812,10 @@ function status_theme(st) {
 							]" :key="t.id" type="button" class="py-3 px-2.5 text-xs sm:text-[13px] border-b-2 transition whitespace-nowrap" :class="active_tab === t.id ? 'font-semibold border-[#2563eb] text-[#2563eb]' : 'font-medium border-transparent text-gray-500 hover:text-gray-900'" @click="active_tab = t.id">
 								{{ t.label }}
 							</button>
+						</div>
+						<div class="flex items-center gap-1.5 shrink-0">
+							<button type="button" class="px-2 py-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-[11px] font-medium text-gray-700" @click="open_dm_preview('')">{{ __("Aperçu DM") }}</button>
+							<button type="button" class="px-2 py-1 rounded border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-[11px] font-medium text-white" :disabled="dm_preview_exporting" @click="export_dm_xlsx('')">{{ __("XLSX") }}</button>
 						</div>
 						<div class="flex items-center gap-1.5 text-[10.5px] shrink-0">
 							<span class="font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
@@ -1044,6 +1153,22 @@ function status_theme(st) {
 				</section>
 			</main>
 		</template>
+		<DmPreviewDrawer
+			:open="dm_preview_open"
+			:title="__('Déclaration Mensuelle — Officielle (Jinja / XLSX)')"
+			:engine="dm_preview_engine"
+			:filename="dm_preview_filename"
+			:loading="dm_preview_loading"
+			:exporting="dm_preview_exporting"
+			:error="dm_preview_error"
+			:pdf-warning="dm_preview_warning"
+			:html="dm_preview_html"
+			:pdf-url="dm_preview_pdf_url"
+			v-model:view="dm_preview_view"
+			@close="dm_preview_open = false"
+			@refresh="refresh_dm_preview"
+			@export-xlsx="export_dm_xlsx('')"
+		/>
 	</div>
 </template>
 

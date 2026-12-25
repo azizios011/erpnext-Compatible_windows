@@ -10,6 +10,7 @@
      Workflow is driven strictly by erpnext.custom_modules.entries.declaration_engine:
        Brouillon (Calculer, Save carry, Cloturer) -> Cloture (De-cloturer, Deposer) -> Depose (read-only). -->
 <script setup>
+import DmPreviewDrawer from "../../../facturation/page/components/dm_preview_drawer.vue";
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
 import { useHost } from "@framework/ui/island";
 import { Button, Dialog, FormControl } from "frappe-ui";
@@ -668,6 +669,93 @@ watch(
 	},
 	{ immediate: true }
 );
+
+// ── Official Déclaration Mensuelle Jinja HTML/PDF & XLSX preview ────────────
+const DM_EXPORT_API = "erpnext.custom_modules.facturation.dm_api";
+const dm_preview_open = ref(false);
+const dm_preview_loading = ref(false);
+const dm_preview_exporting = ref(false);
+const dm_preview_error = ref("");
+const dm_preview_warning = ref("");
+const dm_preview_view = ref("html");
+const dm_preview_engine = ref("");
+const dm_preview_filename = ref("declaration.pdf");
+const dm_preview_html = ref("");
+const dm_preview_pdf_url = ref("");
+
+function _dm_revoke_url() {
+	if (dm_preview_pdf_url.value) {
+		URL.revokeObjectURL(dm_preview_pdf_url.value);
+		dm_preview_pdf_url.value = "";
+	}
+}
+
+function _dm_download_b64(b64, filename, mime) {
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function refresh_dm_preview() {
+	if (!doc.name) return;
+	dm_preview_loading.value = true;
+	dm_preview_error.value = "";
+	dm_preview_warning.value = "";
+	try {
+		const res = await frappe.xcall(`${DM_EXPORT_API}.render_declaration_transaction_html`, { name: doc.name });
+		dm_preview_html.value = res.html || "";
+		dm_preview_engine.value = res.engine || "";
+		dm_preview_filename.value = res.filename || "declaration.pdf";
+		_dm_revoke_url();
+		if (res.pdf_base64) {
+			const bin = atob(res.pdf_base64);
+			const bytes = new Uint8Array(bin.length);
+			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+			dm_preview_pdf_url.value = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+			dm_preview_view.value = "pdf";
+		} else {
+			dm_preview_warning.value = res.pdf_error || __("Rendu Chromium indisponible — affichage HTML.");
+			dm_preview_view.value = "html";
+		}
+	} catch (err) {
+		dm_preview_error.value = err?.message || String(err);
+	} finally {
+		dm_preview_loading.value = false;
+	}
+}
+
+function open_dm_preview() {
+	if (!doc.name) return;
+	dm_preview_open.value = true;
+	refresh_dm_preview();
+}
+
+async function export_dm_xlsx() {
+	if (!doc.name) return;
+	dm_preview_exporting.value = true;
+	try {
+		const res = await frappe.xcall(`${DM_EXPORT_API}.export_declaration_transaction_xlsx`, { name: doc.name });
+		if (res?.xlsx_base64) {
+			_dm_download_b64(
+				res.xlsx_base64,
+				res.filename || "DM.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+			);
+		}
+	} catch (err) {
+		dm_preview_error.value = err?.message || String(err);
+	} finally {
+		dm_preview_exporting.value = false;
+	}
+}
 </script>
 
 <template>
@@ -989,6 +1077,9 @@ watch(
 							</button>
 						</div>
 
+						<div class="flex shrink-0 items-center gap-1.5">
+							<button v-if="!is_new && doc.name" type="button" class="h-7 rounded-lg border border-gray-300 bg-white px-2.5 text-[11.5px] font-medium text-gray-700 hover:bg-gray-50" @click="open_dm_preview">{{ __("Aperçu DM") }}</button>
+							<button v-if="!is_new && doc.name" type="button" class="h-7 rounded-lg border border-emerald-600 bg-emerald-600 px-2.5 text-[11.5px] font-semibold text-white hover:bg-emerald-700" :disabled="dm_preview_exporting" @click="export_dm_xlsx">{{ __("XLSX") }}</button>
 						<button
 							v-if="is_brouillon"
 							type="button"
@@ -998,6 +1089,7 @@ watch(
 						>
 							{{ is_new ? __("Calculer") : __("Recalculer") }}
 						</button>
+						</div>
 					</div>
 
 					<!-- TAB 1: RUBRIQUES & CALCUL -->
@@ -1422,6 +1514,22 @@ watch(
 				<Button variant="subtle" :label="__('Fermer')" @click="drill_open = false" />
 			</template>
 		</Dialog>
+		<DmPreviewDrawer
+			:open="dm_preview_open"
+			:title="__('Déclaration Mensuelle — Officielle (Jinja / XLSX)')"
+			:engine="dm_preview_engine"
+			:filename="dm_preview_filename"
+			:loading="dm_preview_loading"
+			:exporting="dm_preview_exporting"
+			:error="dm_preview_error"
+			:pdf-warning="dm_preview_warning"
+			:html="dm_preview_html"
+			:pdf-url="dm_preview_pdf_url"
+			v-model:view="dm_preview_view"
+			@close="dm_preview_open = false"
+			@refresh="refresh_dm_preview"
+			@export-xlsx="export_dm_xlsx"
+		/>
 	</div>
 </template>
 

@@ -9,6 +9,7 @@
      Backed by erpnext.custom_modules.reports.declaration_mensuelle_api.get_declaration_mensuelle_data.
      No year dropdown: Entreprise/Exercice come exclusively from the global context chooser. -->
 <script setup>
+import DmPreviewDrawer from "../../../facturation/page/components/dm_preview_drawer.vue";
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref } from "vue";
 import { useHost } from "@framework/ui/island";
 
@@ -239,6 +240,90 @@ onUnmounted(() => {
 	window.$(document).off("axeane-context-change.dmr-island");
 	clear_desk_buttons();
 });
+
+// ── Official RECAP Jinja HTML/PDF & multi-sheet XLSX export ─────────────────
+const DM_EXPORT_API = "erpnext.custom_modules.facturation.dm_api";
+const recap_preview_open = ref(false);
+const recap_preview_loading = ref(false);
+const recap_preview_exporting = ref(false);
+const recap_preview_error = ref("");
+const recap_preview_warning = ref("");
+const recap_preview_view = ref("html");
+const recap_preview_engine = ref("");
+const recap_preview_filename = ref("recap.pdf");
+const recap_preview_html = ref("");
+const recap_preview_pdf_url = ref("");
+
+function _recap_revoke_url() {
+	if (recap_preview_pdf_url.value) {
+		URL.revokeObjectURL(recap_preview_pdf_url.value);
+		recap_preview_pdf_url.value = "";
+	}
+}
+
+function _recap_download_b64(b64, filename, mime) {
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = filename;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function refresh_recap_preview() {
+	recap_preview_loading.value = true;
+	recap_preview_error.value = "";
+	recap_preview_warning.value = "";
+	try {
+		const res = await frappe.xcall(`${DM_EXPORT_API}.render_recap_html`, { source: source.value });
+		recap_preview_html.value = res.html || "";
+		recap_preview_engine.value = res.engine || "";
+		recap_preview_filename.value = res.filename || "recap.pdf";
+		_recap_revoke_url();
+		if (res.pdf_base64) {
+			const bin = atob(res.pdf_base64);
+			const bytes = new Uint8Array(bin.length);
+			for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+			recap_preview_pdf_url.value = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+			recap_preview_view.value = "pdf";
+		} else {
+			recap_preview_warning.value = res.pdf_error || __("Rendu Chromium indisponible — affichage HTML.");
+			recap_preview_view.value = "html";
+		}
+	} catch (err) {
+		recap_preview_error.value = err?.message || String(err);
+	} finally {
+		recap_preview_loading.value = false;
+	}
+}
+
+function open_recap_preview() {
+	recap_preview_open.value = true;
+	refresh_recap_preview();
+}
+
+async function export_recap_xlsx() {
+	recap_preview_exporting.value = true;
+	try {
+		const res = await frappe.xcall(`${DM_EXPORT_API}.export_recap_xlsx`, { source: source.value });
+		if (res?.xlsx_base64) {
+			_recap_download_b64(
+				res.xlsx_base64,
+				res.filename || "DM_RECAP.xlsx",
+				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+			);
+		}
+	} catch (err) {
+		recap_preview_error.value = err?.message || String(err);
+	} finally {
+		recap_preview_exporting.value = false;
+	}
+}
 </script>
 
 <template>
@@ -316,7 +401,11 @@ onUnmounted(() => {
 						{{ __("Récapitulatif annuel — Colonnes fiscales") }}
 						({{ __("Source :") }} <span class="dmr-link">{{ SOURCE_LABELS[source] }}</span>)
 					</span>
-					<span class="dmr-pill-neutral font-mono">{{ payload?.currency || "TND" }} · 3 {{ __("décimales") }}</span>
+					<div class="flex items-center gap-1.5">
+						<span class="dmr-pill-neutral font-mono">{{ payload?.currency || "TND" }} · 3 {{ __("décimales") }}</span>
+						<button type="button" class="h-7 rounded border border-gray-300 bg-white px-2.5 text-[11.5px] font-medium text-gray-700 hover:bg-gray-50" @click="open_recap_preview">{{ __("Aperçu HTML/PDF") }}</button>
+						<button type="button" class="dmr-xlsx-btn h-7 rounded px-2.5 text-[11.5px] font-medium" :disabled="recap_preview_exporting" @click="export_recap_xlsx">{{ __("Exporter XLSX") }}</button>
+					</div>
 				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full border-collapse text-left text-[11.5px]">
@@ -543,9 +632,13 @@ onUnmounted(() => {
 			<section v-else-if="active_mode === 'xlsx'" class="dmr-card overflow-hidden rounded-xl">
 				<div class="dmr-xlsx-bar flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px]">
 					<span class="dmr-ok-text font-semibold">{{ __("Aperçu matriciel prêt pour export Excel (.csv)") }}</span>
+					<div class="flex items-center gap-1.5">
+						<button type="button" class="h-7 rounded border border-gray-300 bg-white px-2.5 text-[11.5px] font-medium text-gray-700 hover:bg-gray-50" @click="open_recap_preview">{{ __("Aperçu HTML/PDF") }}</button>
+						<button type="button" class="dmr-xlsx-btn h-7 rounded px-2.5 font-medium" :disabled="recap_preview_exporting" @click="export_recap_xlsx">{{ __("Exporter XLSX") }}</button>
 					<button type="button" class="dmr-xlsx-btn h-7 rounded px-2.5 font-medium" @click="export_csv">
 						{{ __("Télécharger CSV") }}
 					</button>
+					</div>
 				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full border-collapse text-left font-mono text-[11px]">
@@ -587,6 +680,22 @@ onUnmounted(() => {
 				</div>
 			</section>
 		</main>
+		<DmPreviewDrawer
+			:open="recap_preview_open"
+			:title="__('Récapitulatif Déclaration Mensuelle (Jinja / XLSX)')"
+			:engine="recap_preview_engine"
+			:filename="recap_preview_filename"
+			:loading="recap_preview_loading"
+			:exporting="recap_preview_exporting"
+			:error="recap_preview_error"
+			:pdf-warning="recap_preview_warning"
+			:html="recap_preview_html"
+			:pdf-url="recap_preview_pdf_url"
+			v-model:view="recap_preview_view"
+			@close="recap_preview_open = false"
+			@refresh="refresh_recap_preview"
+			@export-xlsx="export_recap_xlsx"
+		/>
 	</div>
 </template>
 
