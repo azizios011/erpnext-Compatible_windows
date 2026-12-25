@@ -167,12 +167,15 @@ def get_model_lines(source_doctype: str, source_name: str, journal: str = "") ->
 @frappe.whitelist()
 def get_journal_models(journal: str) -> list[dict]:
 	"""Journal Models of one journal, for the Appel Modele dialog."""
-	return frappe.get_all(
+	rows = frappe.get_all(
 		"Journal Model",
 		filters={"journal": journal},
-		fields=["name", "model_name", "is_default"],
+		fields=["name", "model_name", "is_default", "match_keyword"],
 		order_by="is_default desc, model_name asc",
 	)
+	for row in rows:
+		row["line_count"] = frappe.db.count("Journal Model Line", {"parent": row["name"]})
+	return rows
 
 
 @frappe.whitelist()

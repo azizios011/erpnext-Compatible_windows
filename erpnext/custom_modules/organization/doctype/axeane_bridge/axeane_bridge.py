@@ -674,6 +674,7 @@ def _extract_company_bundle(
 	do_taxes = bool(cint(opts.get("import_tax_models", 1)))
 	do_banques = bool(cint(opts.get("import_banques", 1)))
 	do_journal_models = bool(cint(opts.get("import_journal_models", 1)))
+	do_dm_declarations = bool(cint(opts.get("import_dm_declarations", 1)))
 	do_journals = bool(cint(opts.get("import_journals", 1)))
 	do_transactions = bool(cint(opts.get("import_transactions", 1)))
 	do_pieces = bool(cint(opts.get("import_pieces", 1)))
@@ -924,18 +925,51 @@ def _extract_company_bundle(
 			)
 
 		dm_calculs: list[dict[str, Any]] = []
-		try:
-			raw_dmc = _fetch_axeane_json(
-				f"{base_url}/declarationMensuelle/getAllCalculatedDeclarationsMensuelles/{int(ex_id)}",
-				token,
-				method="GET",
-				session=axeane_sess,
-				max_retries=2,
-			)
-			if isinstance(raw_dmc, list):
-				dm_calculs = raw_dmc
-		except Exception:
-			dm_calculs = []
+		dm_status_by_month: dict[str, Any] = {}
+		if do_dm_declarations:
+			try:
+				raw_stat = _fetch_axeane_json(
+					f"{base_url}/declarationMensuelle/statutParMois/{int(ex_id)}",
+					token,
+					method="GET",
+					session=axeane_sess,
+					max_retries=2,
+				)
+				if isinstance(raw_stat, dict):
+					dm_status_by_month = raw_stat
+			except Exception:
+				dm_status_by_month = {}
+			try:
+				raw_dmc = _fetch_axeane_json(
+					f"{base_url}/declarationMensuelle/getAllCalculatedDeclarationsMensuelles/{int(ex_id)}",
+					token,
+					method="GET",
+					session=axeane_sess,
+					max_retries=2,
+				)
+				if isinstance(raw_dmc, list):
+					for calc in raw_dmc:
+						if not isinstance(calc, dict):
+							continue
+						entry = dict(calc)
+						cid = calc.get("id")
+						if cid is not None:
+							try:
+								time.sleep(0.15)
+								det = _fetch_axeane_json(
+									f"{base_url}/declarationMensuelle/getCalculDeclaration/{int(cid)}",
+									token,
+									method="GET",
+									session=axeane_sess,
+									max_retries=2,
+								)
+								if isinstance(det, dict):
+									entry["detail"] = det
+							except Exception:
+								pass
+						dm_calculs.append(entry)
+			except Exception:
+				dm_calculs = []
 
 		drafts: list[dict[str, Any]] = []
 		try:
@@ -958,6 +992,7 @@ def _extract_company_bundle(
 				"grand_livre": gl_rows,
 				"pieces": pieces_payload,
 				"dm_calculs": dm_calculs,
+				"dm_status_by_month": dm_status_by_month,
 				"drafts": drafts,
 			}
 		)
@@ -1001,6 +1036,7 @@ def _aggregate_import_results(results: list[dict[str, Any]], dry_run: bool) -> d
 		"tiers_comptable_count": 0,
 		"tax_rates_api_count": 0,
 		"dm_calculs_count": 0,
+		"dm_declarations_created": 0,
 		"drafts_count": 0,
 		"journals_created": 0,
 		"treasury_ops_created": 0,
@@ -1033,6 +1069,7 @@ def _aggregate_import_results(results: list[dict[str, Any]], dry_run: bool) -> d
 			"tiers_comptable_count",
 			"tax_rates_api_count",
 			"dm_calculs_count",
+			"dm_declarations_created",
 			"drafts_count",
 			"journals_created",
 			"treasury_ops_created",
@@ -1079,6 +1116,7 @@ def _execute_bridge_import(
 			"import_tax_models",
 			"import_banques",
 			"import_journal_models",
+			"import_dm_declarations",
 			"import_journals",
 			"import_transactions",
 			"import_pieces",
@@ -1091,6 +1129,7 @@ def _execute_bridge_import(
 	do_taxes = bool(cint(opts.get("import_tax_models", 1)))
 	do_banques = bool(cint(opts.get("import_banques", 1)))
 	do_journal_models = bool(cint(opts.get("import_journal_models", 1)))
+	do_dm_declarations = bool(cint(opts.get("import_dm_declarations", 1)))
 	do_transactions = bool(cint(opts.get("import_transactions", 1)))
 	replace_ledger = bool(cint(opts.get("replace_existing_ledger", 1)))
 	dry_run = bool(cint(opts.get("dry_run", 0)))
@@ -1142,6 +1181,7 @@ def _execute_bridge_import(
 				sync_taxes=1 if do_taxes else 0,
 				sync_banques=1 if do_banques else 0,
 				sync_journal_models=1 if do_journal_models else 0,
+				sync_dm_declarations=1 if do_dm_declarations else 0,
 			)
 			result["entreprise_id"] = target_id
 			results.append(result)

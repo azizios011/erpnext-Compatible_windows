@@ -22,6 +22,7 @@
   "import_tax_models",
   "import_banques",
   "import_journal_models",
+  "import_dm_declarations",
   "col_break_options",
   "import_transactions",
   "replace_existing_ledger",
@@ -131,6 +132,13 @@
    "label": "5d. Modèles d'écriture (Journal Model)"
   },
   {
+   "default": "1",
+   "description": "Importe les Déclarations Mensuelles calculées dans Axeane (statutParMois + getCalculDeclaration) adaptées au moteur declaration_engine (Declaration Transaction).",
+   "fieldname": "import_dm_declarations",
+   "fieldtype": "Check",
+   "label": "5e. Déclarations Mensuelles calculées (DM)"
+  },
+  {
    "fieldname": "col_break_options",
    "fieldtype": "Column Break"
   },
@@ -183,7 +191,7 @@
  "hide_toolbar": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-25 18:25:00.000000",
+ "modified": "2026-12-25 18:55:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Axeane Bridge",
