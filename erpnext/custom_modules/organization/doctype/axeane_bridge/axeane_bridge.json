@@ -25,6 +25,7 @@
   "import_dm_declarations",
   "col_break_options",
   "import_transactions",
+  "include_pdfs",
   "replace_existing_ledger",
   "dry_run",
   "transaction_routing_info",
@@ -148,6 +149,13 @@
    "fieldname": "import_transactions",
    "fieldtype": "Check",
    "label": "6. Transactions Comptables (Grand Livre)"
+  },
+  {
+   "default": "1",
+   "description": "Télécharge et attache les PDF des pièces comptables mappées (décocher pour un import beaucoup plus rapide des écritures).",
+   "fieldname": "include_pdfs",
+   "fieldtype": "Check",
+   "label": "Télécharger les pièces justificatives (PDF)"
   },
   {
    "default": "1",

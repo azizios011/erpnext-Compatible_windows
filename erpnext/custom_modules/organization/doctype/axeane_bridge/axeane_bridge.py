@@ -25,6 +25,7 @@ from frappe.utils import cint, cstr
 from zoneinfo import ZoneInfo
 
 from erpnext.custom_modules.organization.axeane_bridge import (
+	FACTURATION_DOCTYPE_BY_TYPE_PIECE,
 	_check_permissions,
 	_to_iso_date,
 	sync_axeane_bundle,
@@ -224,7 +225,7 @@ def _fetch_axeane_bytes(
 	method: str = "GET",
 	data: bytes | None = None,
 	session: requests.Session | None = None,
-	timeout: float = 90.0,
+	timeout: float = 20.0,
 ) -> bytes | None:
 	sess = session or _make_axeane_session(token)
 	headers = {"Accept": "*/*", "Content-Type": "application/json"}
@@ -460,9 +461,11 @@ def _fetch_pieces_for_exercice(
 			)
 		except Exception:
 			continue
-		for r in raw_rows if isinstance(raw_rows, list) else []:
-			if not isinstance(r, dict):
-				continue
+		q_rows = [r for r in raw_rows if isinstance(r, dict)] if isinstance(raw_rows, list) else []
+		total_q = len(q_rows)
+		pdfs_ok = 0
+		last_prog_ts = 0.0
+		for q_idx, r in enumerate(q_rows, start=1):
 			pid = r.get("pieceComptableId")
 			if pid is None:
 				continue
@@ -470,6 +473,7 @@ def _fetch_pieces_for_exercice(
 			if pid_int in seen:
 				continue
 			seen.add(pid_int)
+			type_piece_key = cstr(r.get("typePiece") or "").upper()
 			item = {
 				"piece_comptable_id": pid_int,
 				"identifiant": r.get("identifiant"),
@@ -483,13 +487,19 @@ def _fetch_pieces_for_exercice(
 				"ecriture_grouping_id": r.get("ecritureGroupingId"),
 				"raw": r,
 			}
-			if include_pdfs:
+			if include_pdfs and type_piece_key in FACTURATION_DOCTYPE_BY_TYPE_PIECE:
 				pdf = _fetch_axeane_pdf(base_url, pid_int, r.get("path"), token, session=session)
 				if pdf:
 					item["pdf_base64"] = base64.b64encode(pdf).decode("ascii")
+					pdfs_ok += 1
 			out.append(item)
-		if progress_cb:
-			progress_cb(f"Pièces {queue_name}: {len(out)} trouvée(s)...")
+			if progress_cb:
+				now_ts = time.monotonic()
+				if q_idx == total_q or (now_ts - last_prog_ts) >= 1.0:
+					progress_cb(f"Pièces {queue_name} : {q_idx}/{total_q} ({len(out)} pièces, {pdfs_ok} PDF)...")
+					last_prog_ts = now_ts
+		if progress_cb and total_q == 0:
+			progress_cb(f"Pièces {queue_name} : 0 trouvée.")
 	return out
 
 
@@ -655,7 +665,7 @@ def _set_job_state(
 		"error": error,
 		"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
 	}
-	frappe.cache.set_value(f"{JOB_CACHE_PREFIX}{bridge_job_id}", payload, expires_in_sec=3600)
+	frappe.cache.set_value(f"{JOB_CACHE_PREFIX}{bridge_job_id}", payload, expires_in_sec=14400)
 
 
 def _extract_company_bundle(
@@ -1153,8 +1163,10 @@ def _execute_bridge_import(
 	for idx, target_id in enumerate(target_ids):
 		base_pct = 4.0 + idx * share
 
-		def _progress(frac: float, msg: str, _base: float = base_pct) -> None:
-			_set_job_state(bridge_job_id, "running", msg, int(_base + frac * share))
+		prefix = f"[{idx + 1}/{total}] " if total > 1 else ""
+
+		def _progress(frac: float, msg: str, _base: float = base_pct, _prefix: str = prefix) -> None:
+			_set_job_state(bridge_job_id, "running", f"{_prefix}{msg}", int(_base + frac * share))
 
 		try:
 			bundle = _extract_company_bundle(
@@ -1277,13 +1289,15 @@ def run_bridge_import(
 		selected_ex_ids = [cint(x) for x in exercice_ids if cint(x)]
 
 	bridge_job_id = uuid.uuid4().hex[:16]
+	rq_job_id = f"axeane_bridge_{eid or 'ALL'}_{bridge_job_id}"
 	_set_job_state(bridge_job_id, "queued", _("Tâche mise en file d'attente (worker long)..."), 2)
+	frappe.cache.set_value(f"{JOB_CACHE_PREFIX}{bridge_job_id}:rq", rq_job_id, expires_in_sec=14400)
 
 	frappe.enqueue(
 		"erpnext.custom_modules.organization.doctype.axeane_bridge.axeane_bridge.run_bridge_import_job",
 		queue="long",
-		timeout=3600,
-		job_id=f"axeane_bridge_{eid or 'ALL'}_{bridge_job_id}",
+		timeout=14400,
+		job_id=rq_job_id,
 		bridge_job_id=bridge_job_id,
 		token=token,
 		base_url=base_url,
@@ -1299,7 +1313,38 @@ def run_bridge_import(
 def get_import_job_status(job_id: str) -> dict[str, Any]:
 	"""Poll live progress / result of an enqueued Axeane Bridge import."""
 	_check_permissions()
-	state = frappe.cache.get_value(f"{JOB_CACHE_PREFIX}{cstr(job_id).strip()}")
+	clean_job_id = cstr(job_id).strip()
+	state = frappe.cache.get_value(f"{JOB_CACHE_PREFIX}{clean_job_id}")
 	if not state:
 		return {"status": "unknown", "message": _("Tâche introuvable ou expirée."), "pct": 0}
+	if state.get("status") in ("queued", "running"):
+		rq_job_id = frappe.cache.get_value(f"{JOB_CACHE_PREFIX}{clean_job_id}:rq")
+		if rq_job_id:
+			try:
+				from rq.exceptions import NoSuchJobError
+				from rq.job import Job
+				from frappe.utils.background_jobs import get_redis_conn
+
+				full_rq_id = f"{frappe.local.site}||{rq_job_id}"
+				try:
+					job = Job.fetch(full_rq_id, connection=get_redis_conn())
+					rq_status = job.get_status(refresh=True)
+					if rq_status in ("failed", "stopped", "canceled"):
+						exc_tail = cstr(getattr(job, "exc_info", "") or "")[-800:].strip()
+						err_msg = exc_tail or _("Tâche interrompue par le worker (timeout ou redémarrage).")
+						_set_job_state(clean_job_id, "error", _("Échec de l'importation."), state.get("pct", 0), error=err_msg)
+						return frappe.cache.get_value(f"{JOB_CACHE_PREFIX}{clean_job_id}")
+				except NoSuchJobError:
+					updated_at = cstr(state.get("updated_at") or "")
+					if updated_at:
+						try:
+							age_s = (datetime.now(timezone.utc) - datetime.fromisoformat(updated_at)).total_seconds()
+						except Exception:
+							age_s = 0
+						if age_s > 120:
+							err_msg = _("Tâche RQ introuvable ou arrêtée brutalement par le worker.")
+							_set_job_state(clean_job_id, "error", _("Échec de l'importation."), state.get("pct", 0), error=err_msg)
+							return frappe.cache.get_value(f"{JOB_CACHE_PREFIX}{clean_job_id}")
+			except Exception:
+				pass
 	return state

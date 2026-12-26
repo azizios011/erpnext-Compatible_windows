@@ -269,7 +269,7 @@ function run_import(frm) {
 				import_journals: 1,
 				import_transactions: 1,
 				import_pieces: 1,
-				include_pdfs: 1,
+				include_pdfs: frm.doc.include_pdfs ? 1 : 0,
 				replace_existing_ledger: 1,
 				dry_run: frm.doc.dry_run ? 1 : 0,
 			}
@@ -285,7 +285,7 @@ function run_import(frm) {
 				import_journals: frm.doc.import_journals ? 1 : 0,
 				import_transactions: frm.doc.import_transactions ? 1 : 0,
 				import_pieces: 1,
-				include_pdfs: 1,
+				include_pdfs: frm.doc.include_pdfs ? 1 : 0,
 				replace_existing_ledger: frm.doc.replace_existing_ledger ? 1 : 0,
 				dry_run: frm.doc.dry_run ? 1 : 0,
 			};
