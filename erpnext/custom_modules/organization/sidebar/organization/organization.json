@@ -159,8 +159,8 @@
    "is_default_module": 0,
    "keep_closed": 0,
    "label": "Axeane Bridge (JWT)",
-   "link_to": "Axeane Bridge",
-   "link_type": "DocType",
+   "link_to": "axeane-bridge-view",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"

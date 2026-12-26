@@ -146,8 +146,8 @@
   {
    "type": "Link",
    "label": "Axeane Bridge (JWT)",
-   "link_type": "DocType",
-   "link_to": "Axeane Bridge",
+   "link_type": "Page",
+   "link_to": "axeane-bridge-view",
    "icon": "download",
    "child": 0,
    "indent": 0,
