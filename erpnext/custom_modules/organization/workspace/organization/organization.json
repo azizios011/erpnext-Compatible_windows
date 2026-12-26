@@ -14,7 +14,7 @@
  "is_hidden": 0,
  "label": "Organization",
  "links": [],
- "modified": "2026-12-26 21:20:00.000000",
+ "modified": "2026-12-27 00:10:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Organization",
@@ -150,6 +150,35 @@
    "link_to": "axeane-bridge-view",
    "icon": "download",
    "child": 0,
+   "indent": 0,
+   "collapsible": 1,
+   "keep_closed": 0
+  },
+  {
+   "type": "Section Break",
+   "label": "Journaux",
+   "icon": "notebook-pen",
+   "child": 0,
+   "indent": 1,
+   "collapsible": 1,
+   "keep_closed": 0
+  },
+  {
+   "type": "Link",
+   "label": "Journal",
+   "link_type": "Page",
+   "link_to": "journal-view",
+   "child": 1,
+   "indent": 0,
+   "collapsible": 1,
+   "keep_closed": 0
+  },
+  {
+   "type": "Link",
+   "label": "Journal Model",
+   "link_type": "Page",
+   "link_to": "journal-model-view",
+   "child": 1,
    "indent": 0,
    "collapsible": 1,
    "keep_closed": 0

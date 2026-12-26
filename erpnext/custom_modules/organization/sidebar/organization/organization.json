@@ -265,8 +265,8 @@
    "is_default_module": 0,
    "keep_closed": 0,
    "label": "Journal",
-   "link_to": "Journal",
-   "link_type": "DocType",
+   "link_to": "journal-view",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"
@@ -280,8 +280,8 @@
    "is_default_module": 0,
    "keep_closed": 0,
    "label": "Journal Model",
-   "link_to": "Journal Model",
-   "link_type": "DocType",
+   "link_to": "journal-model-view",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"
@@ -347,7 +347,7 @@
    "show_arrow": 0
   }
  ],
- "modified": "2026-12-26 21:20:00.000000",
+ "modified": "2026-12-27 00:10:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Organization",

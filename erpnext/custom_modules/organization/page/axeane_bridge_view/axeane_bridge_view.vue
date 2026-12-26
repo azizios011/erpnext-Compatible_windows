@@ -323,7 +323,7 @@ onBeforeUnmount(stop_polling);
 </script>
 
 <template>
-	<div class="min-h-full bg-surface-gray-1/50 p-6">
+	<div class="h-full overflow-y-auto bg-surface-gray-1/50 p-6">
 		<div v-if="render_error" class="rounded-lg border border-surface-red-3 bg-surface-red-1 p-4 text-sm text-ink-red-7">
 			{{ render_error }}
 		</div>
@@ -409,9 +409,16 @@ onBeforeUnmount(stop_polling);
 						</div>
 						<div class="mb-2 h-2 overflow-hidden rounded-full bg-surface-gray-2">
 							<div
-								class="h-full transition-all duration-300"
-								:class="job_state.status === 'error' || job_state.status === 'unknown' ? 'bg-surface-red-5' : 'bg-surface-blue-5'"
-								:style="{ width: `${Math.max(0, Math.min(100, Number(job_state.pct || 0)))}%` }"
+								class="h-full rounded-full transition-all duration-300"
+								:class="[
+									job_state.status === 'error' || job_state.status === 'unknown' ? 'bg-red-500' : 'bg-blue-600',
+									importing && job_state.status !== 'error' && job_state.status !== 'unknown' ? 'animate-pulse' : '',
+								]"
+								:style="{
+									width: `${Math.max(0, Math.min(100, Number(job_state.pct || 0)))}%`,
+									minWidth: Number(job_state.pct || 0) > 0 ? '8px' : '0px',
+									backgroundColor: job_state.status === 'error' || job_state.status === 'unknown' ? '#dc2626' : '#2563eb',
+								}"
 							/>
 						</div>
 						<div class="text-xs text-ink-gray-6">{{ job_state.message }}</div>

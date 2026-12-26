@@ -903,8 +903,9 @@ def _extract_company_bundle(
 					if isinstance(r, dict):
 						gl_rows.append(r)
 				total_pages = data.get("totalPages") if isinstance(data, dict) else None
+				page_ratio = ((page + 1) / cint(total_pages)) if total_pages and cint(total_pages) > 0 else min(0.95, (page + 1) / 20.0)
 				_prog(
-					ex_frac_start + ex_frac_span * 0.75,
+					ex_frac_start + ex_frac_span * (0.10 + 0.65 * page_ratio),
 					f"Grand Livre {annee} : page {page + 1}{f'/{total_pages}' if total_pages else ''} ({len(gl_rows)} lignes)...",
 				)
 				if not rows:
