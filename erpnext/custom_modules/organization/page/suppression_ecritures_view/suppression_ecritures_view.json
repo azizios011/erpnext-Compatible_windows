@@ -1,0 +1,27 @@
+{
+ "content": null,
+ "creation": "2026-12-27 00:30:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "idx": 0,
+ "modified": "2026-12-27 00:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Organization",
+ "name": "suppression-ecritures-view",
+ "owner": "Administrator",
+ "page_name": "suppression-ecritures-view",
+ "roles": [
+  {
+   "role": "Accounts Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "script": null,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "Suppression des Ecritures",
+ "type": "Frappe UI"
+}

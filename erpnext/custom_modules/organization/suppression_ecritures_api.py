@@ -159,9 +159,8 @@ def _build_declaration_where(
 	filters: dict[str, Any],
 	context: dict[str, Any],
 ) -> tuple[str, dict[str, Any]]:
-	"""The Declaration Transaction columns are the DM redesign's (mois, type,
-	status, numero_recepisse) — no journal / mvt / posting_date: the shared
-	entry filters map onto them, the rest are ignored."""
+	"""Map shared entry filters onto Declaration Transaction columns
+	(mois, type_declaration, status, numero_declaration, quittance, date_operation/depose_le)."""
 	clauses: list[str] = [
 		"e.entreprise = %(entreprise)s",
 		"e.exercice = %(exercice)s",
@@ -171,17 +170,46 @@ def _build_declaration_where(
 		"exercice": context["exercice"],
 	}
 
+	journals = _parse_journals(filters.get("journal"))
+	if journals:
+		placeholders = ", ".join(f"%(j{i})s" for i in range(len(journals)))
+		clauses.append(f"e.type_declaration IN ({placeholders})")
+		for i, j in enumerate(journals):
+			params[f"j{i}"] = j
+
 	if filters.get("mvt"):
-		clauses.append("e.name LIKE %(mvt)s")
+		clauses.append("(e.name LIKE %(mvt)s OR e.mois LIKE %(mvt)s)")
 		params["mvt"] = f"%{filters['mvt']}%"
 
 	if filters.get("ref_doc"):
-		clauses.append("e.numero_recepisse LIKE %(ref_doc)s")
+		clauses.append("(e.numero_declaration LIKE %(ref_doc)s OR e.quittance LIKE %(ref_doc)s)")
 		params["ref_doc"] = f"%{filters['ref_doc']}%"
 
+	if filters.get("date_from"):
+		clauses.append("COALESCE(e.date_operation, e.depose_le) >= %(date_from)s")
+		params["date_from"] = filters["date_from"]
+
+	if filters.get("date_to"):
+		clauses.append("COALESCE(e.date_operation, e.depose_le) <= %(date_to)s")
+		params["date_to"] = filters["date_to"]
+
 	if filters.get("libelle"):
-		clauses.append("e.type_declaration LIKE %(libelle)s")
+		clauses.append("(e.type_declaration LIKE %(libelle)s OR e.status LIKE %(libelle)s)")
 		params["libelle"] = f"%{filters['libelle']}%"
+
+	if filters.get("compte"):
+		clauses.append(
+			f"""EXISTS (
+				SELECT 1 FROM `tab{LEDGER_DOCTYPE}` ec
+				WHERE ec.source_entry_doctype = 'Declaration Transaction'
+				  AND ec.source_entry = e.name
+				  AND ec.account LIKE %(compte)s
+			)"""
+		)
+		params["compte"] = f"%{filters['compte']}%"
+
+	if filters.get("origin") == "Imported":
+		clauses.append("1 = 0")
 
 	return " AND ".join(clauses), params
 
@@ -311,12 +339,11 @@ def search_transactions(
 			  AND (ec.lettrage_status != 'Non lettre' OR ec.pointe = 1)) > 0"""
 
 		if dt == "Declaration Transaction":
-			# the DM redesign's columns mapped onto the shared row shape:
-			# mois in the Mvt slot, the type in Journal, the status in
-			# Libelle, the receipisse in Ref and the grand total once
 			select_columns = (
-				"e.mois AS mvt, e.type_declaration AS journal, e.depose_le AS date_operation, "
-				"e.status AS libelle, e.numero_recepisse AS ref_doc, "
+				"e.mois AS mvt, e.type_declaration AS journal, "
+				"COALESCE(e.date_operation, e.depose_le) AS date_operation, "
+				"e.status AS libelle, "
+				"COALESCE(NULLIF(e.numero_declaration, ''), e.quittance, '') AS ref_doc, "
 				"e.total_a_payer AS total_debit, 0 AS total_credit"
 			)
 		else:
@@ -672,6 +699,12 @@ def delete_transactions(
 	# if large batch, run as background job
 	if len(targets) > CHUNK_SIZE:
 		job_id = f"suppression_ecritures_{context['entreprise']}_{context['exercice']}"
+		_set_delete_job_state(
+			job_id,
+			"queued",
+			0,
+			_("Mise en file d'attente ({0} écritures)...").format(len(targets)),
+		)
 		try:
 			frappe.enqueue(
 				_delete_batch_job,
@@ -679,6 +712,7 @@ def delete_transactions(
 				timeout=3600,
 				job_id=job_id,
 				deduplicate=True,
+				job_key=job_id,
 				targets=targets,
 				context=context,
 				force=force_flag,
@@ -695,11 +729,44 @@ def delete_transactions(
 	return result
 
 
+DELETE_JOB_PREFIX = "suppression_ecritures_job:"
+
+
+def _set_delete_job_state(
+	job_key: str,
+	status: str,
+	pct: int,
+	message: str,
+	result: dict[str, int] | None = None,
+) -> None:
+	if not job_key:
+		return
+	frappe.cache.set_value(
+		f"{DELETE_JOB_PREFIX}{job_key}",
+		{
+			"job_id": job_key,
+			"status": status,
+			"pct": max(0, min(100, cint(pct))),
+			"message": message,
+			"result": result,
+		},
+		expires_in_sec=3600,
+	)
+
+
+@frappe.whitelist()
+def get_delete_job_status(job_id: str) -> dict[str, Any]:
+	_check_roles()
+	state = frappe.cache.get_value(f"{DELETE_JOB_PREFIX}{str(job_id or '').strip()}")
+	return state or {"status": "unknown", "pct": 0, "message": _("Tâche introuvable ou expirée.")}
+
+
 def _delete_batch_job(
 	targets: list[dict[str, str]],
 	context: dict[str, Any],
 	force: bool,
 	filters: dict[str, Any],
+	job_key: str = "",
 ) -> None:
 	"""Background job: delete in chunks with progress."""
 	total = len(targets)
@@ -730,22 +797,29 @@ def _delete_batch_job(
 
 		if (i + 1) % CHUNK_SIZE == 0:
 			frappe.db.commit()
+			pct = int(((i + 1) / total) * 100)
+			desc = _("{0}/{1} traitées — {2} supprimées, {3} ignorées").format(i + 1, total, deleted, skipped)
+			_set_delete_job_state(job_key, "running", pct, desc)
 			frappe.publish_progress(
-				percent=((i + 1) / total) * 100,
+				percent=pct,
 				title=_("Suppression des écritures"),
-				description=_(
-					"{0}/{1} traitées — {2} supprimées, {3} ignorées"
-				).format(i + 1, total, deleted, skipped),
+				description=desc,
 			)
 
 	frappe.db.commit()
 	_log_deletion(context, filters, deleted, skipped, failed, forced)
+	done_desc = _("Terminé: {0} supprimées, {1} ignorées, {2} échouées").format(deleted, skipped, failed)
+	_set_delete_job_state(
+		job_key,
+		"done",
+		100,
+		done_desc,
+		result={"deleted": deleted, "skipped": skipped, "failed": failed, "forced": forced},
+	)
 	frappe.publish_progress(
 		percent=100,
 		title=_("Suppression des écritures"),
-		description=_(
-			"Terminé: {0} supprimées, {1} ignorées, {2} échouées"
-		).format(deleted, skipped, failed),
+		description=done_desc,
 	)
 
 

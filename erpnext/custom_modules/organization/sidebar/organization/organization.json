@@ -296,8 +296,8 @@
    "is_default_module": 0,
    "keep_closed": 0,
    "label": "Suppression des Ecritures",
-   "link_to": "Suppression Ecritures",
-   "link_type": "DocType",
+   "link_to": "suppression-ecritures-view",
+   "link_type": "Page",
    "open_in_new_tab": 0,
    "show_arrow": 0,
    "type": "Link"
@@ -347,7 +347,7 @@
    "show_arrow": 0
   }
  ],
- "modified": "2026-12-27 00:10:00.000000",
+ "modified": "2026-12-27 00:30:00.000000",
  "modified_by": "Administrator",
  "module": "Organization",
  "name": "Organization",
