@@ -1566,6 +1566,7 @@ def _sync_dm_config(
 	dm_rubriques: list[dict[str, Any]],
 	account_by_number: dict[str, str],
 	dry_run: bool,
+	warnings: list[str] | None = None,
 ) -> dict[str, int]:
 	stats = {"familles": 0, "rubriques": 0}
 	if not dm_familles and not dm_rubriques:
@@ -1635,25 +1636,40 @@ def _sync_dm_config(
 			for c in (r.get("comptes_retenu") or [])
 			if c in account_by_number
 		]
+		if tc_brut == "COMPTE" and not comptes_brut:
+			tc_brut = "FIXE"
+			if warnings is not None:
+				warnings.append(f"Rubrique {code}: aucun compte brut mappé -> basculée en FIXE.")
+		if tc_ret == "COMPTE" and not comptes_retenu:
+			tc_ret = "FIXE"
+			if warnings is not None:
+				warnings.append(f"Rubrique {code}: aucun compte retenu mappé -> basculée en FIXE.")
 
-		frappe.get_doc(
-			{
-				"doctype": "Rubrique Declaration",
-				"entreprise": entreprise,
-				"famille": fam_name,
-				"code": code,
-				"libelle": cstr(r.get("libelle") or code)[:140],
-				"taux": flt(r.get("taux") or 0),
-				"actif": 1,
-				"type_calcul_brut": tc_brut,
-				"sens_brut": "CREDIT" if tc_brut == "COMPTE" else "",
-				"comptes_brut": comptes_brut,
-				"type_calcul_retenu": tc_ret,
-				"sens_retenu": "CREDIT" if tc_ret == "COMPTE" else "",
-				"comptes_retenu": comptes_retenu,
-			}
-		).insert(ignore_permissions=True)
-		stats["rubriques"] += 1
+		sp = f"ab_rub_{re.sub(r'[^a-zA-Z0-9_]', '_', code)}"
+		try:
+			frappe.db.savepoint(sp)
+			frappe.get_doc(
+				{
+					"doctype": "Rubrique Declaration",
+					"entreprise": entreprise,
+					"famille": fam_name,
+					"code": code,
+					"libelle": cstr(r.get("libelle") or code)[:140],
+					"taux": flt(r.get("taux") or 0),
+					"actif": 1,
+					"type_calcul_brut": tc_brut,
+					"sens_brut": "CREDIT" if tc_brut == "COMPTE" else "",
+					"comptes_brut": comptes_brut,
+					"type_calcul_retenu": tc_ret,
+					"sens_retenu": "CREDIT" if tc_ret == "COMPTE" else "",
+					"comptes_retenu": comptes_retenu,
+				}
+			).insert(ignore_permissions=True)
+			stats["rubriques"] += 1
+		except Exception as exc:
+			frappe.db.rollback(save_point=sp)
+			if warnings is not None:
+				warnings.append(f"Rubrique {code} ignorée: {exc}")
 
 	return stats
 
@@ -1702,20 +1718,61 @@ def _sync_pieces(
 		ocr_raw = cstr(p.get("status_ocr") or raw.get("statusOcr") or "").upper()
 		ocr_val = "Termine" if "TERMIN" in ocr_raw else ("En cours" if "COURS" in ocr_raw or "ATTENTE" in ocr_raw else "Non traite")
 
-		doc = frappe.get_doc(
-			{
-				"doctype": dt,
-				"entreprise": entreprise,
-				"exercice": exercice,
-				"posting_date": posting_date or getdate(),
-				"reference_number": ref_num,
-				"status": status_val,
-				"ocr_status": ocr_val,
-				"description": cstr(raw.get("description") or "")[:500],
-				"file_name": file_name,
-			}
-		)
-		doc.insert(ignore_permissions=True)
+		payload: dict[str, Any] = {
+			"doctype": dt,
+			"entreprise": entreprise,
+			"exercice": exercice,
+			"posting_date": posting_date or getdate(),
+			"reference_number": ref_num,
+			"status": status_val,
+			"ocr_status": ocr_val,
+			"description": cstr(raw.get("description") or "")[:500],
+			"file_name": file_name,
+		}
+		meta = frappe.get_meta(dt)
+		reqd_links = [
+			df
+			for df in meta.fields
+			if df.reqd and df.fieldtype == "Link" and not payload.get(df.fieldname)
+		]
+		missing_reqd: list[str] = []
+		for df in reqd_links:
+			resolved = None
+			if df.fieldname == "bank_account" and df.options == "Banque":
+				for cand in (raw.get("banque"), raw.get("bankName"), raw.get("compteBancaire"), raw.get("bankAccount")):
+					c_str = cstr(cand.get("libelle") or cand.get("nom") or cand.get("name") if isinstance(cand, dict) else cand).strip()
+					if c_str and frappe.db.exists("Banque", c_str):
+						resolved = c_str
+						break
+					if c_str:
+						resolved = frappe.db.get_value("Banque", {"entreprise": entreprise, "bank_name": c_str}, "name")
+						if resolved:
+							break
+			elif df.fieldname in ("supplier", "customer"):
+				for cand in (raw.get("tier"), raw.get("tiers"), raw.get("fournisseur"), raw.get("client"), raw.get("nomTier"), raw.get("raisonSociale")):
+					c_str = cstr(cand.get("raisonSociale") or cand.get("libelle") or cand.get("nom") or cand.get("name") if isinstance(cand, dict) else cand).strip()
+					if c_str and frappe.db.exists(df.options, c_str):
+						resolved = c_str
+						break
+			if resolved:
+				payload[df.fieldname] = resolved
+			else:
+				missing_reqd.append(df.fieldname)
+		if missing_reqd:
+			warnings.append(
+				f"Pièce ignorée ({dt} {ref_num or axeane_pid}) : champ(s) obligatoire(s) introuvable(s) ({', '.join(missing_reqd)})."
+			)
+			continue
+
+		sp = f"ab_piece_{re.sub(r'[^a-zA-Z0-9_]', '_', axeane_pid or str(created))}"
+		try:
+			frappe.db.savepoint(sp)
+			doc = frappe.get_doc(payload)
+			doc.insert(ignore_permissions=True)
+		except Exception as exc:
+			frappe.db.rollback(save_point=sp)
+			warnings.append(f"Pièce ignorée ({dt} {ref_num or axeane_pid}) : {exc}")
+			continue
 
 		pdf_b64 = p.get("pdf_base64")
 		if pdf_b64:
@@ -2023,6 +2080,7 @@ def sync_axeane_bundle(
 			data.get("dm_rubriques") or [],
 			account_by_number,
 			dry,
+			warnings=warnings,
 		)
 		tfp_applied = _sync_taux_tfp(entreprise, data.get("taux_tfp"), dry)
 
