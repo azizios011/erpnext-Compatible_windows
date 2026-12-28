@@ -4,19 +4,24 @@
 """Axeane search scope.
 
 For everyone except Administrator the awesome bar and the global search
-only SHOW items belonging to the custom modules (or linked from their
-sidebars). This is a display filter, not a permission change: direct URLs
-and the sidebar keep working — every underlying query stays
-permission-checked by frappe itself.
+only SHOW items belonging to the modules enabled for the user in HRMS
+(SF Employee / AR Employee / BR Employee module_access checkboxes), or
+erpnext's custom modules as fallback when no HRMS Employee record exists.
+This is a display filter, not a permission change: direct URLs and the
+sidebar keep working — every underlying query stays permission-checked by
+frappe itself.
 """
 
-from typing import Any
-
 import frappe
-from frappe import _
 
 # kinds the search modal knows about
 KINDS = ("doctypes", "reports", "pages", "workspaces", "dashboards")
+
+HRMS_EMPLOYEE_SCOPES = (
+	("SF User", "SF Employee", "SF Module Access"),
+	("AR User", "AR Employee", "AR Module Access"),
+	("BR User", "BR Employee", "BR Module Access"),
+)
 
 
 def custom_module_names() -> set[str]:
@@ -28,14 +33,65 @@ def custom_module_names() -> set[str]:
 	return set(get_custom_module_names())
 
 
+def _user_blocked_modules(user: str) -> set[str]:
+	try:
+		return set(frappe.get_all("Block Module", filters={"parent": user, "parenttype": "User"}, pluck="module"))
+	except Exception:
+		return set()
+
+
+def _hrms_allowed_modules_for_user(user: str) -> tuple[bool, set[str]]:
+	"""Return (has_employee_record, enabled_modules) across HRMS Employee DocTypes."""
+	user_email = (frappe.db.get_value("User", user, "email") or "").strip().lower()
+	candidates = {user}
+	if user_email:
+		candidates.add(user_email)
+
+	has_employee = False
+	enabled_modules: set[str] = set()
+
+	for user_dt, emp_dt, access_dt in HRMS_EMPLOYEE_SCOPES:
+		if not (frappe.db.exists("DocType", emp_dt) and frappe.db.exists("DocType", access_dt)):
+			continue
+
+		ws_candidates = set(candidates)
+		if frappe.db.exists("DocType", user_dt):
+			ws_candidates.update(
+				frappe.get_all(user_dt, filters={"frappe_user_id": user}, pluck="name")
+			)
+			if user_email:
+				ws_candidates.update(
+					frappe.get_all(user_dt, filters={"email": user_email}, pluck="name")
+				)
+
+		emp_names = frappe.get_all(
+			emp_dt,
+			filters={"workspace_user": ("in", list(ws_candidates)), "status": "Active"},
+			pluck="name",
+		)
+		if not emp_names:
+			continue
+
+		has_employee = True
+		enabled_modules.update(
+			frappe.get_all(
+				access_dt,
+				filters={"parent": ("in", emp_names), "parenttype": emp_dt, "enabled": 1},
+				pluck="module_name",
+			)
+		)
+
+	return has_employee, enabled_modules
+
+
 def sidebar_linked_entities(modules: set[str]) -> dict[str, set[str]]:
-	"""Entities reachable from the custom modules' Workspace Sidebars, so
-	core doctypes and reports those sidebars link to (Bank Reconciliation
-	Tool, Banque, Fiscal Year, the bank reports, …) stay searchable. The
-	core Bank / Bank Account / Bank Transaction / Bank Statement Import left
-	the sidebars (Banque replaced them), so they left this list too."""
+	"""Entities reachable from the allowed modules' Sidebars."""
 	out = {kind: set() for kind in KINDS}
-	sidebars = frappe.get_all("Sidebar", filters={"name": ("in", modules)}, pluck="name")
+	if not modules:
+		return out
+	sidebars = frappe.get_all("Sidebar", filters={"module": ("in", modules)}, pluck="name")
+	if not sidebars:
+		sidebars = frappe.get_all("Sidebar", filters={"name": ("in", modules)}, pluck="name")
 	if not sidebars:
 		return out
 	items = frappe.get_all(
@@ -55,6 +111,8 @@ def sidebar_linked_entities(modules: set[str]) -> dict[str, set[str]]:
 
 def _module_entities(modules: set[str]) -> dict[str, set[str]]:
 	out = {kind: set() for kind in KINDS}
+	if not modules:
+		return out
 	out["doctypes"] = set(
 		frappe.get_all("DocType", filters={"module": ("in", modules)}, pluck="name")
 	)
@@ -65,6 +123,9 @@ def _module_entities(modules: set[str]) -> dict[str, set[str]]:
 	out["workspaces"] = set(
 		frappe.get_all("Workspace", filters={"module": ("in", modules)}, pluck="name")
 	)
+	out["dashboards"] = set(
+		frappe.get_all("Dashboard", filters={"module": ("in", modules)}, pluck="name")
+	)
 	return out
 
 
@@ -72,10 +133,17 @@ def get_scope() -> dict[str, list[str]] | None:
 	"""The search allowlist for the current user; None = unrestricted
 	(Administrator, or an error computing the scope must not blind the
 	user entirely)."""
-	if frappe.session.user == "Administrator":
+	user = frappe.session.user
+	if user == "Administrator":
 		return None
 	try:
-		modules = custom_module_names()
+		blocked = _user_blocked_modules(user)
+		has_employee, hrms_modules = _hrms_allowed_modules_for_user(user)
+		if has_employee:
+			modules = hrms_modules - blocked
+		else:
+			modules = custom_module_names() - blocked
+
 		scope = _module_entities(modules)
 		linked = sidebar_linked_entities(modules)
 		for kind in KINDS:
