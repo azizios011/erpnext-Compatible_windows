@@ -9,7 +9,7 @@ app_license = "GNU General Public License (v3)"
 required_apps = ["print_designer"]
 source_link = "https://github.com/frappe/erpnext"
 app_logo_url = "/assets/erpnext/images/erpnext-logo.svg"
-app_home = "/desk/home"
+app_home = "/desk/erpnext-home"
 
 add_to_apps_screen = [
 	{
