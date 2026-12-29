@@ -44,6 +44,15 @@ DEFAULT_ENABLED_MODULES = set(CORE_REQUIRED_MODULES) | set(AXEANE_CUSTOM_MODULES
 	"Setup",
 	"Tunisian Univer Engine",
 	"Workflow",
+	# HRMS custom role/admin workspaces
+	"System Framework",
+	"Drive Roles",
+	"Books Roles",
+	"Accounting Roles",
+	"Human Resources",
+	"Sales Support Portal",
+	"Buying Stock Logistics",
+	"Manufacturing Projects Quality",
 }
 
 FIRM_DEFAULT_KEYS = {
