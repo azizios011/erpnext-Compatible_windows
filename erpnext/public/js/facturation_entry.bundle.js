@@ -520,6 +520,28 @@ erpnext.facturation.list_settings = function (doctype) {
 					});
 				});
 			});
+			if (doctype === "Facture Achat" || doctype === "Facture Vente") {
+				const is_achat = doctype === "Facture Achat";
+				const label = is_achat ? __("Créer Relevé Achat") : __("Créer Relevé Vente");
+				const method = is_achat
+					? "erpnext.custom_modules.facturation.releve_from_invoices.create_releve_achat_from_invoices"
+					: "erpnext.custom_modules.facturation.releve_from_invoices.create_releve_vente_from_invoices";
+				const target_page = is_achat ? "releve-achat-view" : "releve-vente-view";
+				safe(function () {
+					listview.page.add_actions_menu_item(label, function () {
+						const names = (listview.get_checked_items(true) || []).filter(Boolean);
+						if (!names.length) {
+							frappe.msgprint(__("Sélectionnez au moins une facture."));
+							return;
+						}
+						frappe.xcall(method, { invoice_names: names }).then((res) => {
+							listview.clear_checked_items?.();
+							frappe.show_alert({ message: __("{0} créé ({1} facture(s)).", [res.mvt || res.name, res.row_count]), indicator: "green" });
+							frappe.set_route(target_page, "modify", res.name);
+						});
+					});
+				});
+			}
 		},
 		refresh(listview) {
 			hide_standard_toolbar(listview);

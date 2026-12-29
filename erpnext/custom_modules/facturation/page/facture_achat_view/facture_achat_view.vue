@@ -181,6 +181,39 @@ const list_search = ref("");
 const list_status = ref("all");
 const list_ocr = ref("all");
 const list_entry_status = ref("all");
+const selected_names = ref([]);
+const creating_releve = ref(false);
+const all_selected = computed(
+	() => rows.value.length > 0 && rows.value.every((r) => selected_names.value.includes(r.name))
+);
+function toggle_all(e) {
+	selected_names.value = e.target.checked ? rows.value.map((r) => r.name) : [];
+}
+function toggle_row(name) {
+	selected_names.value = selected_names.value.includes(name)
+		? selected_names.value.filter((n) => n !== name)
+		: [...selected_names.value, name];
+}
+async function create_releve_achat() {
+	if (!selected_names.value.length) return;
+	creating_releve.value = true;
+	try {
+		const res = await frappe.xcall(
+			"erpnext.custom_modules.facturation.releve_from_invoices.create_releve_achat_from_invoices",
+			{ invoice_names: selected_names.value }
+		);
+		selected_names.value = [];
+		frappe.show_alert({
+			message: __("Relevé Achat {0} créé ({1} facture(s)).", [res.mvt || res.name, res.row_count]),
+			indicator: "green",
+		});
+		frappe.set_route("releve-achat-view", "modify", res.name);
+	} catch (e) {
+		frappe.msgprint({ title: __("Erreur"), message: e?.message || String(e), indicator: "red" });
+	} finally {
+		creating_releve.value = false;
+	}
+}
 const date_from = ref("");
 const date_to = ref("");
 
@@ -1150,6 +1183,13 @@ function status_theme(st) {
 				<span class="text-gray-400">→</span>
 				<input v-model="date_to" type="date" class="fa-input !w-36 !py-1.5" @change="page = 1; load_list()" />
 				<Button variant="subtle" :label="__('Filtrer')" @click="page = 1; load_list()" />
+			<Button
+				v-if="selected_names.length"
+				variant="solid"
+				:loading="creating_releve"
+				:label="__('Créer Relevé Achat ({0})', [selected_names.length])"
+				@click="create_releve_achat"
+			/>
 			</div>
 
 			<!-- Table -->
@@ -1158,7 +1198,10 @@ function status_theme(st) {
 					<table class="w-full text-left border-collapse text-xs">
 						<thead>
 							<tr class="bg-gray-50 border-b border-gray-200 text-[10.5px] uppercase tracking-wider text-gray-500">
-								<th class="py-2.5 px-3">{{ __("MVT") }}</th>
+								<th class="py-2.5 px-3 w-9" @click.stop>
+								<input type="checkbox" :checked="all_selected" @change="toggle_all" />
+							</th>
+							<th class="py-2.5 px-3">{{ __("MVT") }}</th>
 								<th class="py-2.5 px-3">{{ __("Date pièce") }}</th>
 								<th class="py-2.5 px-3">{{ __("Réf. Facture") }}</th>
 								<th class="py-2.5 px-3">{{ __("Fournisseur") }}</th>
@@ -1172,10 +1215,10 @@ function status_theme(st) {
 						</thead>
 						<tbody class="divide-y divide-gray-100">
 							<tr v-if="list_loading">
-								<td colspan="10" class="py-10 text-center text-gray-400">{{ __("Chargement...") }}</td>
+								<td colspan="11" class="py-10 text-center text-gray-400">{{ __("Chargement...") }}</td>
 							</tr>
 							<tr v-else-if="!rows.length">
-								<td colspan="10" class="py-12 text-center text-gray-400">
+								<td colspan="11" class="py-12 text-center text-gray-400">
 									{{ __("Aucune Facture Achat pour ce contexte.") }}
 								</td>
 							</tr>
@@ -1185,7 +1228,10 @@ function status_theme(st) {
 								class="hover:bg-blue-50/40 cursor-pointer transition"
 								@click="open_row(row)"
 							>
-								<td class="py-2.5 px-3 font-mono font-semibold text-blue-700">{{ row.mvt || row.name }}</td>
+								<td class="py-2.5 px-3 w-9" @click.stop>
+								<input type="checkbox" :checked="selected_names.includes(row.name)" @change="toggle_row(row.name)" />
+							</td>
+							<td class="py-2.5 px-3 font-mono font-semibold text-blue-700">{{ row.mvt || row.name }}</td>
 								<td class="py-2.5 px-3 text-gray-700">{{ row.posting_date }}</td>
 								<td class="py-2.5 px-3 font-mono text-gray-800">{{ row.reference_number || "—" }}</td>
 								<td class="py-2.5 px-3 text-gray-800 font-medium">{{ row.supplier || "—" }}</td>

@@ -126,6 +126,39 @@ const total_count = ref(0);
 const page = ref(1);
 const list_search = ref("");
 const list_status = ref("all");
+const selected_names = ref([]);
+const creating_releve = ref(false);
+const all_selected = computed(
+	() => rows.value.length > 0 && rows.value.every((r) => selected_names.value.includes(r.name))
+);
+function toggle_all(e) {
+	selected_names.value = e.target.checked ? rows.value.map((r) => r.name) : [];
+}
+function toggle_row(name) {
+	selected_names.value = selected_names.value.includes(name)
+		? selected_names.value.filter((n) => n !== name)
+		: [...selected_names.value, name];
+}
+async function create_releve_vente() {
+	if (!selected_names.value.length) return;
+	creating_releve.value = true;
+	try {
+		const res = await frappe.xcall(
+			"erpnext.custom_modules.facturation.releve_from_invoices.create_releve_vente_from_invoices",
+			{ invoice_names: selected_names.value }
+		);
+		selected_names.value = [];
+		frappe.show_alert({
+			message: __("Relevé Vente {0} créé ({1} facture(s)).", [res.mvt || res.name, res.row_count]),
+			indicator: "green",
+		});
+		frappe.set_route("releve-vente-view", "modify", res.name);
+	} catch (e) {
+		frappe.msgprint({ title: __("Erreur"), message: e?.message || String(e), indicator: "red" });
+	} finally {
+		creating_releve.value = false;
+	}
+}
 
 const list_kpis = computed(() => {
 	let ht = 0;
@@ -910,13 +943,23 @@ onBeforeUnmount(() => {
 							<option value="Processed">Processed</option>
 							<option value="Rejected">Rejected</option>
 						</select>
-						<span class="ml-auto text-gray-500 font-mono text-[11px]">{{ total_count }} {{ __("facture(s)") }}</span>
+						<Button
+						v-if="selected_names.length"
+						variant="solid"
+						:loading="creating_releve"
+						:label="__('Créer Relevé Vente ({0})', [selected_names.length])"
+						@click="create_releve_vente"
+					/>
+					<span class="ml-auto text-gray-500 font-mono text-[11px]">{{ total_count }} {{ __("facture(s)") }}</span>
 					</div>
 
 					<div class="overflow-x-auto">
 						<table class="w-full text-left border-collapse text-xs">
 							<thead>
 								<tr class="bg-white border-b border-gray-200 text-[10.5px] font-semibold uppercase tracking-wide text-gray-500">
+									<th class="px-3 py-2.5 w-9" @click.stop>
+										<input type="checkbox" :checked="all_selected" @change="toggle_all" />
+									</th>
 									<th class="px-4 py-2.5">{{ __("N° Facture") }}</th>
 									<th class="px-4 py-2.5">{{ __("Code Client") }}</th>
 									<th class="px-4 py-2.5">{{ __("Client") }}</th>
@@ -930,9 +973,12 @@ onBeforeUnmount(() => {
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-gray-100">
-								<tr v-if="list_loading"><td colspan="10" class="px-4 py-10 text-center text-gray-400">{{ __("Chargement…") }}</td></tr>
-								<tr v-else-if="!rows.length"><td colspan="10" class="px-4 py-10 text-center text-gray-400">{{ __("Aucune Facture Vente pour ce contexte.") }}</td></tr>
+								<tr v-if="list_loading"><td colspan="11" class="px-4 py-10 text-center text-gray-400">{{ __("Chargement…") }}</td></tr>
+								<tr v-else-if="!rows.length"><td colspan="11" class="px-4 py-10 text-center text-gray-400">{{ __("Aucune Facture Vente pour ce contexte.") }}</td></tr>
 								<tr v-for="r in rows" :key="r.name" class="hover:bg-blue-50/40 cursor-pointer transition" @click="open_doc(r.name, 'inspect')">
+									<td class="px-3 py-2.5 w-9" @click.stop>
+										<input type="checkbox" :checked="selected_names.includes(r.name)" @change="toggle_row(r.name)" />
+									</td>
 									<td class="px-4 py-2.5 font-mono font-semibold text-[#2490ef]">{{ r.reference_number || r.name }}</td>
 									<td class="px-4 py-2.5 font-mono font-semibold text-gray-700">{{ r.client_code || "—" }}</td>
 									<td class="px-4 py-2.5 font-semibold text-gray-900">{{ r.client_name || r.customer || "—" }}</td>
