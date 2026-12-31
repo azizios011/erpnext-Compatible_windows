@@ -168,7 +168,7 @@ def get_journal(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_journal(payload, record_name: str | None = None) -> dict:
+def save_journal(payload: str | dict, record_name: str | None = None) -> dict:
 	data = _parse_payload(payload)
 	code = cstr(data.get("journal_code")).strip().upper()
 	jname = cstr(data.get("journal_name")).strip()
@@ -331,7 +331,7 @@ def get_journal_model(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_journal_model_record(payload, record_name: str | None = None) -> dict:
+def save_journal_model_record(payload: str | dict, record_name: str | None = None) -> dict:
 	data = _parse_payload(payload)
 	journal = cstr(data.get("journal")).strip()
 	model_name = cstr(data.get("model_name")).strip()

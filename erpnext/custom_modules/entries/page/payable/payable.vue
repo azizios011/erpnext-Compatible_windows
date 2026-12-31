@@ -589,6 +589,7 @@ function clear_desk_buttons() {
 }
 
 function sync_desk_buttons() {
+	if (window.frappe?.get_route?.()?.[0] !== PAGE) return;
 	const p = get_desk_page();
 	if (!p) return;
 	clear_desk_buttons();

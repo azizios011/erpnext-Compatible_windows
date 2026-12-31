@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onErrorCaptured, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
 import { Badge, Button, Dialog, FormControl } from "frappe-ui";
 
 const frappe = window.frappe;
@@ -152,8 +152,26 @@ watch(search, () => {
 	search_timer = setTimeout(load_list, 200);
 });
 watch([filter_type, filter_status], load_list);
-watch(() => props.route, load_record, { deep: true });
-onMounted(load_record);
+function clear_desk_buttons() {
+	if (window.frappe?.get_route?.()?.[0] !== "journal-view") return;
+	const p = window.frappe?.get_current_page?.() || window.cur_page?.page?.page;
+	if (!p) return;
+	p.clear_actions?.();
+	p.clear_inner_toolbar?.();
+}
+
+watch(() => props.route, () => {
+	load_record();
+	nextTick(clear_desk_buttons);
+}, { deep: true });
+onMounted(() => {
+	window.$(document).on("page-change.journal-view-island", () => nextTick(clear_desk_buttons));
+	load_record();
+	setTimeout(clear_desk_buttons, 60);
+});
+onUnmounted(() => {
+	window.$(document).off("page-change.journal-view-island");
+});
 </script>
 
 <template>
