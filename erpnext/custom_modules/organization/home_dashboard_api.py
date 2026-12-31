@@ -326,7 +326,7 @@ def _build_organization(entreprise: str) -> dict[str, Any]:
 
 	metrics = [
 		{"label": _("Entreprises"), "count": ent_stats["total"], "route": "/desk/entreprise-view"},
-		{"label": _("Exercices"), "count": ex_stats["total"], "route": "/desk/exercice"},
+		{"label": _("Exercices"), "count": ex_stats["total"], "route": "/desk/exercice-view"},
 		{"label": _("Clients"), "count": _simple_count("Client"), "route": "/desk/client-view"},
 		{"label": _("Suppliers"), "count": _simple_count("Fournisseur"), "route": "/desk/fournisseur-view"},
 		{"label": _("Banks"), "count": _simple_count("Banque"), "route": "/desk/banque-view"},
@@ -349,10 +349,10 @@ def _build_organization(entreprise: str) -> dict[str, Any]:
 			{"label": _("Axeane Bridge (JWT)"), "route": "/desk/axeane-bridge-view"},
 			{"label": _("Suppression des Ecritures"), "route": "/desk/suppression-ecritures-view"},
 			{"label": _("Import Configuration"), "route": "/desk/import-configuration"},
-			{"label": _("Forme Juridique"), "route": "/desk/forme-juridique"},
-			{"label": _("Convention Collective"), "route": "/desk/convention-collective"},
-			{"label": _("Activités"), "route": "/desk/activite"},
-			{"label": _("Operations de Tresorerie"), "route": "/desk/operation-tresorerie"},
+			{"label": _("Forme Juridique"), "route": "/desk/forme-juridique-view"},
+			{"label": _("Convention Collective"), "route": "/desk/convention-collective-view"},
+			{"label": _("Activités"), "route": "/desk/activite-view"},
+			{"label": _("Operations de Tresorerie"), "route": "/desk/operation-tresorerie-view"},
 			{"label": _("Familles de declaration"), "route": "/desk/famille-declaration"},
 			{"label": _("Rubriques de declaration"), "route": "/desk/rubrique-declaration"},
 		],
