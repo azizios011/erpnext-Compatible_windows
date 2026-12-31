@@ -148,7 +148,8 @@ onMounted(() => {
 </script>
 
 <template>
-	<div class="hd-island">
+	<div class="hd-scroll">
+		<div class="hd-island">
 		<header class="hd-header">
 			<div class="hd-header-left">
 				<h1 class="hd-title">{{ __("Welcome back, {0}", [userName]) }}</h1>
@@ -596,10 +597,16 @@ onMounted(() => {
 		<div v-else class="hd-state">
 			<p class="hd-muted">{{ __("Loading workspace dashboards...") }}</p>
 		</div>
+		</div>
 	</div>
 </template>
 
 <style scoped>
+.hd-scroll {
+	height: 100%;
+	width: 100%;
+	overflow-y: auto;
+}
 .hd-island {
 	width: 100%;
 	max-width: 1200px;
