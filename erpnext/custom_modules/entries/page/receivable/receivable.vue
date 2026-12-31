@@ -26,6 +26,8 @@ import DocumentViewer from "./document_viewer.vue";
 import EntryLinesGrid from "./entry_lines_grid.vue";
 import ModelDialogs from "./model_dialogs.vue";
 import TotalsFooter from "./totals_footer.vue";
+import DocumentSlideOver from "./DocumentSlideOver.vue";
+import AttachFacturationModal from "./AttachFacturationModal.vue";
 
 // ── page constants (the only difference between the two islands) ─────────────
 const DOCTYPE = "Receivable Transaction";
@@ -118,6 +120,52 @@ const record_name = computed(() =>
 // ── list mode ────────────────────────────────────────────────────────────────
 const entries = ref([]);
 const entries_loading = ref(false);
+const row_attachments = ref({});
+const slide_doc = ref({ open: false, url: "", source_doctype: "", source_name: "", filename: "" });
+const attach_open = ref(false);
+
+function open_slide_doc(info) {
+	if (!info?.attachment) return;
+	slide_doc.value = {
+		open: true,
+		url: info.attachment,
+		source_doctype: info.source_doctype || "",
+		source_name: info.source_name || "",
+		filename: info.file_name || "",
+	};
+}
+function close_slide_doc() {
+	slide_doc.value = { ...slide_doc.value, open: false };
+}
+async function load_row_attachments() {
+	const names = (entries.value || []).map((r) => r.name).filter(Boolean);
+	if (!names.length) {
+		row_attachments.value = {};
+		return;
+	}
+	try {
+		row_attachments.value = (await frappe.xcall(`${METHOD}.get_entries_source_attachments`, {
+			entry_doctype: DOCTYPE,
+			names: JSON.stringify(names),
+		})) || {};
+	} catch (_e) {
+		row_attachments.value = {};
+	}
+}
+function on_source_attached(res) {
+	if (!doc.value || !res) return;
+	doc.value.source_doctype = res.source_doctype || "";
+	doc.value.source_name = res.source_name || "";
+	if (mode.value === "creation") {
+		if (res.mvt && !doc.value.mvt) doc.value.mvt = res.mvt;
+		if (res.reference_number && !doc.value.ref_doc) doc.value.ref_doc = res.reference_number;
+		if (res.journal) doc.value.journal = res.journal;
+	}
+	source_attachment.value = res.attachment || "";
+	viewer_collapsed.value = true;
+	frappe.show_alert({ message: __("Document rattaché : {0}", [res.source_name]), indicator: "green" });
+	nextTick(sync_desk_buttons);
+}
 const total_rows = ref(0);
 const page = ref(1);
 const list_search = ref("");
@@ -172,6 +220,7 @@ async function load_entries() {
 			page.value = total_pages.value;
 			entries.value = await frappe.xcall("frappe.client.get_list", args);
 		}
+		await load_row_attachments();
 	} finally {
 		entries_loading.value = false;
 	}
@@ -340,7 +389,7 @@ async function init_new() {
 	can_modify.value = true;
 	status.value = "Brouillon";
 	source_attachment.value = "";
-	viewer_collapsed.value = false;
+	viewer_collapsed.value = true;
 	const q = props.query || {};
 	const source_doctype = q.source_doctype || "";
 	const source_name = q.source_name || "";
@@ -387,7 +436,7 @@ async function init_new() {
 async function init_record(name, head) {
 	form_error.value = null;
 	page_error.value = null;
-	viewer_collapsed.value = false;
+	viewer_collapsed.value = true;
 	loading_doc.value = true;
 	try {
 		// the resolver enforces existence, permissions and the context match,
@@ -603,10 +652,21 @@ function sync_desk_buttons() {
 
 	p.add_inner_button(__("← Liste"), () => go_back());
 
-	if (has_source.value && source_attachment.value && viewer_collapsed.value) {
-		p.add_inner_button(__("Afficher la pièce"), () => {
-			viewer_collapsed.value = false;
+	if (source_attachment.value) {
+		p.add_inner_button(__("Voir document"), () => {
+			open_slide_doc({
+				attachment: source_attachment.value,
+				source_doctype: doc.value?.source_doctype || "",
+				source_name: doc.value?.source_name || "",
+				file_name: "",
+			});
 		});
+	}
+	if (mode.value !== "inspect" || can_modify.value) {
+		p.add_inner_button(
+			has_source.value ? __("Changer document") : __("Joindre document"),
+			() => { attach_open.value = true; }
+		);
 	}
 
 	if (mode.value !== "inspect") {
@@ -838,13 +898,14 @@ const list_all_balanced = computed(() =>
 										<th class="px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Libellé") }}</th>
 										<th class="px-3 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Tot Débit") }}</th>
 										<th class="px-3 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Tot Crédit") }}</th>
+										<th class="px-3 py-2.5 text-center text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Document") }}</th>
 										<th class="px-4 py-2.5 text-end text-[10.5px] font-semibold uppercase tracking-wider">{{ __("Status") }}</th>
 									</tr>
 								</thead>
 								<tbody class="et-grid-body text-[12.5px]">
 									<template v-if="entries_loading">
 										<tr v-for="i in 6" :key="i">
-											<td v-for="j in 8" :key="j" class="px-3.5 py-3">
+											<td v-for="j in 9" :key="j" class="px-3.5 py-3">
 												<div class="et-skeleton h-4 w-3/4 animate-pulse rounded" />
 											</td>
 										</tr>
@@ -880,6 +941,10 @@ const list_all_balanced = computed(() =>
 											<td class="et-strong px-3 py-2.5 text-end font-mono font-medium tabular-nums">
 												{{ fmt_tn(row.total_credit) }}
 											</td>
+											<td class="px-3 py-2.5 text-center">
+												<button v-if="row_attachments[row.name]?.attachment" type="button" class="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100" :title="row_attachments[row.name]?.file_name || row_attachments[row.name]?.source_name" @click.stop="open_slide_doc(row_attachments[row.name])">{{ __("Voir") }}</button>
+												<span v-else class="et-faint">—</span>
+											</td>
 											<td class="px-4 py-2.5 text-end">
 												<span
 													class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
@@ -893,7 +958,7 @@ const list_all_balanced = computed(() =>
 									</template>
 									<template v-else>
 										<tr>
-											<td colspan="8" class="px-6 py-12 text-center">
+											<td colspan="9" class="px-6 py-12 text-center">
 												<p class="et-strong text-[13.5px] font-semibold">{{ __("Aucun résultat") }}</p>
 												<p class="et-lbl mt-1 text-[12px]">{{ __("Aucune écriture ne correspond aux filtres actifs.") }}</p>
 											</td>
@@ -1176,6 +1241,25 @@ const list_all_balanced = computed(() =>
 			:journal="doc.journal || ''"
 			:lines="doc.lines"
 			@apply-lines="apply_model_lines"
+		/>
+		<DocumentSlideOver
+			:open="slide_doc.open"
+			:url="slide_doc.url"
+			:source-doctype="slide_doc.source_doctype"
+			:source-name="slide_doc.source_name"
+			:filename="slide_doc.filename"
+			@close="close_slide_doc"
+			@open-source="() => { if (slide_doc.source_doctype && slide_doc.source_name) { close_slide_doc(); frappe.set_route('Form', slide_doc.source_doctype, slide_doc.source_name); } }"
+		/>
+		<AttachFacturationModal
+			:open="attach_open"
+			:entry-doctype="DOCTYPE"
+			:entry-name="doc?.name || ''"
+			:current-source-doctype="doc?.source_doctype || ''"
+			:current-source-name="doc?.source_name || ''"
+			@close="attach_open = false"
+			@attached="on_source_attached"
+			@preview="open_slide_doc"
 		/>
 	</div>
 </template>

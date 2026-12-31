@@ -11,6 +11,8 @@
        Brouillon (Calculer, Save carry, Cloturer) -> Cloture (De-cloturer, Deposer) -> Depose (read-only). -->
 <script setup>
 import DmPreviewDrawer from "../../../facturation/page/components/dm_preview_drawer.vue";
+import DocumentSlideOver from "./DocumentSlideOver.vue";
+import AttachFacturationModal from "./AttachFacturationModal.vue";
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from "vue";
 import { useHost } from "@framework/ui/island";
 import { Button, Dialog, FormControl } from "frappe-ui";
@@ -154,6 +156,59 @@ const record_name = computed(() =>
 
 // ── list mode ────────────────────────────────────────────────────────────────
 const declarations = ref([]);
+const ENTRIES_API = "erpnext.custom_modules.entries.api";
+const row_attachments = ref({});
+const slide_doc = ref({ open: false, url: "", source_doctype: "", source_name: "", filename: "" });
+const attach_open = ref(false);
+const mensuelle_attachment = ref("");
+
+function open_slide_doc(info) {
+	if (!info?.attachment) return;
+	slide_doc.value = {
+		open: true,
+		url: info.attachment,
+		source_doctype: info.source_doctype || "Mensuelle",
+		source_name: info.source_name || "",
+		filename: info.file_name || "",
+	};
+}
+function close_slide_doc() {
+	slide_doc.value = { ...slide_doc.value, open: false };
+}
+async function load_row_attachments() {
+	const names = (declarations.value || []).map((r) => r.name).filter(Boolean);
+	if (!names.length) {
+		row_attachments.value = {};
+		return;
+	}
+	try {
+		row_attachments.value = (await frappe.xcall(`${ENTRIES_API}.get_entries_source_attachments`, {
+			entry_doctype: DOCTYPE,
+			names: JSON.stringify(names),
+		})) || {};
+	} catch (_e) {
+		row_attachments.value = {};
+	}
+}
+async function load_mensuelle_attachment(mensuelle_name) {
+	mensuelle_attachment.value = "";
+	if (!mensuelle_name) return;
+	try {
+		const r = await frappe.xcall("frappe.client.get_value", {
+			doctype: "Mensuelle",
+			filters: { name: mensuelle_name },
+			fieldname: ["attachment"],
+		});
+		mensuelle_attachment.value = r?.attachment || "";
+	} catch (_e) {}
+}
+function on_source_attached(res) {
+	if (!doc.value || !res) return;
+	doc.value.mensuelle = res.source_name || "";
+	mensuelle_attachment.value = res.attachment || "";
+	frappe.show_alert({ message: __("Mensuelle rattachée : {0}", [res.source_name]), indicator: "green" });
+	nextTick(sync_desk_buttons);
+}
 const list_loading = ref(false);
 const list_search = ref("");
 const list_statut = ref("ALL");
@@ -183,6 +238,7 @@ async function load_list() {
 			limit_page_length: 200,
 		});
 		declarations.value = rows || [];
+		await load_row_attachments();
 	} finally {
 		list_loading.value = false;
 	}
@@ -357,6 +413,7 @@ async function init_record(name) {
 		}
 		doc.value = loaded;
 		sync_portal_draft(loaded);
+		await load_mensuelle_attachment(loaded.mensuelle || "");
 	} catch (error) {
 		doc.value = null;
 		page_error.value = [extract_error(error)];
@@ -590,6 +647,7 @@ function clear_desk_buttons() {
 	p.clear_inner_toolbar?.();
 }
 function sync_desk_buttons() {
+	if (window.frappe?.get_route?.()?.[0] !== PAGE) return;
 	const p = get_desk_page();
 	if (!p) return;
 	clear_desk_buttons();
@@ -603,6 +661,22 @@ function sync_desk_buttons() {
 	}
 
 	p.add_inner_button(__("← Liste"), () => go_back());
+	if (mensuelle_attachment.value) {
+		p.add_inner_button(__("Voir document"), () => {
+			open_slide_doc({
+				attachment: mensuelle_attachment.value,
+				source_doctype: "Mensuelle",
+				source_name: doc.value?.mensuelle || "",
+				file_name: "",
+			});
+		});
+	}
+	if (is_new.value || is_brouillon.value || !doc.value?.mensuelle) {
+		p.add_inner_button(
+			doc.value?.mensuelle ? __("Changer document") : __("Joindre document"),
+			() => { attach_open.value = true; }
+		);
+	}
 	if (doc.value?.mensuelle) {
 		p.add_inner_button(__("Voir Mensuelle"), () => open_mensuelle());
 	}
@@ -627,7 +701,7 @@ function sync_desk_buttons() {
 }
 
 watch(
-	[mode, () => doc.value?.name, () => doc.value?.status, () => doc.value?.mensuelle],
+	[mode, () => doc.value?.name, () => doc.value?.status, () => doc.value?.mensuelle, mensuelle_attachment],
 	() => nextTick(sync_desk_buttons)
 );
 
@@ -860,13 +934,14 @@ async function export_dm_xlsx() {
 									<th class="w-36 px-3 py-2.5 text-right font-semibold">{{ __("TVA (ب / R)") }}</th>
 									<th class="w-32 px-3 py-2.5 text-right font-semibold">{{ __("Liquidé") }}</th>
 									<th class="w-28 px-3 py-2.5 text-center font-semibold">{{ __("Statut") }}</th>
+									<th class="w-24 px-3 py-2.5 text-center font-semibold">{{ __("Document") }}</th>
 									<th class="w-20 px-4 py-2.5 text-right font-semibold">{{ __("Action") }}</th>
 								</tr>
 							</thead>
 							<tbody class="et-grid-body">
 								<template v-if="list_loading">
 									<tr v-for="i in 5" :key="i">
-										<td v-for="j in 9" :key="j" class="px-3 py-3">
+										<td v-for="j in 10" :key="j" class="px-3 py-3">
 											<div class="et-skeleton h-4 w-3/4 animate-pulse rounded" />
 										</td>
 									</tr>
@@ -908,6 +983,10 @@ async function export_dm_xlsx() {
 												{{ status_label(row.status) }}
 											</span>
 										</td>
+										<td class="px-3 py-2.5 text-center">
+											<button v-if="row_attachments[row.name]?.attachment" type="button" class="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100" :title="row_attachments[row.name]?.file_name || row_attachments[row.name]?.source_name" @click.stop="open_slide_doc(row_attachments[row.name])">{{ __("Voir") }}</button>
+											<span v-else class="et-faint">—</span>
+										</td>
 										<td class="px-4 py-2.5 text-right">
 											<button type="button" class="et-link text-[12px] font-semibold" @click.stop="open_decl(row)">
 												{{ __("Ouvrir →") }}
@@ -917,7 +996,7 @@ async function export_dm_xlsx() {
 								</template>
 								<template v-else>
 									<tr>
-										<td colspan="9" class="et-lbl px-6 py-12 text-center">
+										<td colspan="10" class="et-lbl px-6 py-12 text-center">
 											{{ __("Aucune déclaration trouvée.") }}
 										</td>
 									</tr>
@@ -1529,6 +1608,25 @@ async function export_dm_xlsx() {
 			@close="dm_preview_open = false"
 			@refresh="refresh_dm_preview"
 			@export-xlsx="export_dm_xlsx"
+		/>
+		<DocumentSlideOver
+			:open="slide_doc.open"
+			:url="slide_doc.url"
+			:source-doctype="slide_doc.source_doctype"
+			:source-name="slide_doc.source_name"
+			:filename="slide_doc.filename"
+			@close="close_slide_doc"
+			@open-source="() => { if (slide_doc.source_name) { close_slide_doc(); frappe.set_route('mensuelle-view', 'inspect', slide_doc.source_name); } }"
+		/>
+		<AttachFacturationModal
+			:open="attach_open"
+			:entry-doctype="DOCTYPE"
+			:entry-name="doc?.name || ''"
+			current-source-doctype="Mensuelle"
+			:current-source-name="doc?.mensuelle || ''"
+			@close="attach_open = false"
+			@attached="on_source_attached"
+			@preview="open_slide_doc"
 		/>
 	</div>
 </template>

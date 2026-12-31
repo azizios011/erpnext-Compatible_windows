@@ -11,6 +11,7 @@ import { Badge, Button } from "frappe-ui";
 
 import RsPdfViewer from "./rs_pdf_viewer.vue";
 import EcritureLettragePanel from "../components/ecriture_lettrage_panel.vue";
+import SaisieEcritureDrawer from "../components/SaisieEcritureDrawer.vue";
 
 const DOCTYPE = "RS Achat";
 const PAGE = "rs-achat-view";
@@ -219,7 +220,29 @@ const total_pages = computed(() => Math.max(1, Math.ceil(total_rows.value / PAGE
 function open_new() { frappe.set_route(PAGE, "creation"); }
 function open_row(row) { frappe.set_route(PAGE, "modify", row.name); }
 function back_to_list() { frappe.set_route(PAGE, {}); }
-function open_entry_action(name) { window.erpnext?.facturation?.open_entry?.(DOCTYPE, name); }
+const entry_drawer_open = ref(false);
+const entry_drawer_name = ref("");
+function open_entry_action(name) {
+	const target = name || doc.name || "";
+	if (!target) {
+		const msg = __("Enregistrez d'abord le document pour saisir son écriture.");
+		if (typeof toast === "function") toast(msg, "orange");
+		else frappe.show_alert({ message: msg, indicator: "orange" });
+		return;
+	}
+	entry_drawer_name.value = target;
+	entry_drawer_open.value = true;
+}
+function on_entry_saved(res) {
+	if (!res) return;
+	if (entry_drawer_name.value === doc.name) {
+		doc.entry = res.entry || doc.entry;
+		doc.entry_doctype = res.entry_doctype || doc.entry_doctype;
+		doc.entry_status = res.entry_status || "Comptabilisee";
+	}
+	if (mode.value === "list" && typeof load_list === "function") load_list();
+	if (typeof sync_desk_buttons === "function") nextTick(sync_desk_buttons);
+}
 function view_entry_action() {
 	if (doc.entry && doc.entry_doctype) window.erpnext?.facturation?.view_entry?.(doc.entry_doctype, doc.entry);
 }
@@ -787,6 +810,7 @@ function clear_desk_buttons() {
 	p.clear_inner_toolbar?.();
 }
 function sync_desk_buttons() {
+	if (window.frappe?.get_route?.()?.[0] !== "rs-achat-view") return;
 	const p = get_desk_page();
 	if (!p) return;
 	clear_desk_buttons();
@@ -803,9 +827,7 @@ function sync_desk_buttons() {
 		show_viewer.value = !show_viewer.value;
 	});
 	p.add_inner_button(__("Verify RS Math"), () => verify_math());
-	if (doc.name) {
-		p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
-	}
+	p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
 	if (doc.entry && doc.entry_doctype) {
 		p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
 	}
@@ -1304,6 +1326,15 @@ function status_theme(st) {
 				</div>
 			</aside>
 		</div>
+		<SaisieEcritureDrawer
+			:open="entry_drawer_open"
+			:source-doctype="DOCTYPE"
+			:source-name="entry_drawer_name || doc.name || ''"
+			:suggested-lines="entry_drawer_name === doc.name ? rs_preview_lines : []"
+			:source-meta="entry_drawer_name === doc.name ? { posting_date: doc.posting_date || '', reference_number: doc.reference_number || '', period_month: doc.period_month || '' } : {}"
+			@close="entry_drawer_open = false"
+			@saved="on_entry_saved"
+		/>
 	</div>
 </template>
 

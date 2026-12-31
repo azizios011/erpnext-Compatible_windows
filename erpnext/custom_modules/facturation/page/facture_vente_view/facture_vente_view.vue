@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, reacti
 
 import FacturePdfViewer from "../facture_achat_view/facture_pdf_viewer.vue";
 import EcritureLettragePanel from "../components/ecriture_lettrage_panel.vue";
+import SaisieEcritureDrawer from "../components/SaisieEcritureDrawer.vue";
 
 const DOCTYPE = "Facture Vente";
 const TITLE = "Facture Vente";
@@ -825,7 +826,29 @@ function verify_math() {
 	);
 }
 
-function open_entry_action(name) { window.erpnext?.facturation?.open_entry?.(DOCTYPE, name || doc.name); }
+const entry_drawer_open = ref(false);
+const entry_drawer_name = ref("");
+function open_entry_action(name) {
+	const target = name || doc.name || "";
+	if (!target) {
+		const msg = __("Enregistrez d'abord le document pour saisir son écriture.");
+		if (typeof toast === "function") toast(msg, "orange");
+		else frappe.show_alert({ message: msg, indicator: "orange" });
+		return;
+	}
+	entry_drawer_name.value = target;
+	entry_drawer_open.value = true;
+}
+function on_entry_saved(res) {
+	if (!res) return;
+	if (entry_drawer_name.value === doc.name) {
+		doc.entry = res.entry || doc.entry;
+		doc.entry_doctype = res.entry_doctype || doc.entry_doctype;
+		doc.entry_status = res.entry_status || "Comptabilisee";
+	}
+	if (mode.value === "list" && typeof load_list === "function") load_list();
+	if (typeof sync_desk_buttons === "function") nextTick(sync_desk_buttons);
+}
 function view_entry_action() { window.erpnext?.facturation?.view_entry?.({ entry_doctype: doc.entry_doctype, entry: doc.entry }); }
 
 // ── Native Frappe Desk Header Buttons ────────────────────────────────────────
@@ -837,6 +860,7 @@ function clear_desk_buttons() {
 	p.clear_inner_toolbar?.();
 }
 function sync_desk_buttons() {
+	if (window.frappe?.get_route?.()?.[0] !== "facture-vente-view") return;
 	const p = get_desk_page();
 	if (!p) return;
 	clear_desk_buttons();
@@ -856,8 +880,8 @@ function sync_desk_buttons() {
 		p.add_inner_button(__("Re-scanner OCR"), () => rescan_ocr());
 	}
 	p.add_inner_button(__("Verify Math"), () => verify_math());
-	if (doc.name && !doc.entry) p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
-	else if (doc.entry) p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
+	p.add_inner_button(__("Saisie écriture"), () => open_entry_action(doc.name));
+	if (doc.entry) p.add_inner_button(__("Voir l'écriture"), () => view_entry_action());
 	p.add_inner_button(__("Export JSON"), () => { copy_text(json_text.value, "JSON"); active_tab.value = "json"; });
 	if (doc.name && mode.value !== "inspect") p.add_inner_button(__("Supprimer"), () => delete_doc());
 	if (mode.value === "inspect") p.set_primary_action(__("Modifier"), () => { mode.value = "modify"; nextTick(sync_desk_buttons); });
@@ -1327,6 +1351,15 @@ onBeforeUnmount(() => {
 				</section>
 			</main>
 		</template>
+		<SaisieEcritureDrawer
+			:open="entry_drawer_open"
+			:source-doctype="DOCTYPE"
+			:source-name="entry_drawer_name || doc.name || ''"
+			:suggested-lines="entry_drawer_name === doc.name ? fv_preview_lines : []"
+			:source-meta="entry_drawer_name === doc.name ? { posting_date: doc.posting_date || '', reference_number: doc.reference_number || '', period_month: doc.period_month || '' } : {}"
+			@close="entry_drawer_open = false"
+			@saved="on_entry_saved"
+		/>
 	</div>
 </template>
 
