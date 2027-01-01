@@ -1,0 +1,161 @@
+{
+ "actions": [],
+ "autoname": "",
+ "naming_rule": "By script",
+ "creation": "2027-01-01 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "category",
+  "ledger_type",
+  "template_title",
+  "layout_id",
+  "is_default",
+  "logo",
+  "editor_section",
+  "editor_mode",
+  "html_code",
+  "css_code",
+  "python_code",
+  "validation_log",
+  "extraction_schema",
+  "validated_hash",
+  "validated_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Ledger",
+   "default": "Ledger",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ledger_type",
+   "fieldtype": "Select",
+   "label": "Ledger Type",
+   "options": "\nGeneral\nAuxiliaire Tous\nAuxiliaire Client\nAuxiliaire Fournisseur",
+   "reqd": 0,
+   "in_list_view": 1,
+   "depends_on": "eval:!doc.is_default",
+   "description": "Scope this template to a specific Grand Livre type when not set as Default."
+  },
+  {
+   "fieldname": "template_title",
+   "fieldtype": "Data",
+   "label": "Template Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "layout_id",
+   "fieldtype": "Data",
+   "label": "Layout ID",
+   "default": "default",
+   "in_list_view": 1,
+   "description": "Unique layout slug (allows multiple Ledger templates to choose from in Reports)."
+  },
+  {
+   "default": "0",
+   "description": "Applies as the Reports section default template when no specific Ledger Type format is selected.",
+   "fieldname": "is_default",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Default Template"
+  },
+  {
+   "fieldname": "logo",
+   "fieldtype": "Attach Image",
+   "label": "Logo"
+  },
+  {
+   "fieldname": "editor_section",
+   "fieldtype": "Section Break",
+   "label": "Template Editor"
+  },
+  {
+   "fieldname": "editor_mode",
+   "fieldtype": "Select",
+   "label": "Editor",
+   "options": "HTML/CSS\nPython",
+   "default": "HTML/CSS",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "html_code",
+   "fieldtype": "Code",
+   "label": "HTML",
+   "options": "HTML",
+   "depends_on": "eval:doc.editor_mode=='HTML/CSS'"
+  },
+  {
+   "fieldname": "css_code",
+   "fieldtype": "Code",
+   "label": "CSS",
+   "options": "CSS",
+   "depends_on": "eval:doc.editor_mode=='HTML/CSS'"
+  },
+  {
+   "fieldname": "python_code",
+   "fieldtype": "Code",
+   "label": "Python",
+   "options": "Python",
+   "depends_on": "eval:doc.editor_mode=='Python'"
+  },
+  {
+   "fieldname": "validation_log",
+   "fieldtype": "Code",
+   "label": "Validation Log",
+   "options": "Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "extraction_schema",
+   "fieldtype": "Code",
+   "label": "Extraction Schema",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "validated_hash",
+   "fieldtype": "Data",
+   "label": "Validated Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "validated_on",
+   "fieldtype": "Datetime",
+   "label": "Validated On",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2027-01-01 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Facturation",
+ "name": "Reports Print Format",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "title_field": "template_title"
+}

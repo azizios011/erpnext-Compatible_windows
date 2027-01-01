@@ -901,12 +901,236 @@ def _fmt_fr_num(value: Any) -> str:
 	return formatted
 
 
+def _wrap_grand_livre_html(html_code: str, css_code: str = "", title: str = "Grand Livre") -> str:
+	body = (html_code or "").strip()
+	if "<html" in body.lower() or "<!doctype" in body.lower():
+		if (css_code or "").strip() and "<style" not in body.lower() and "</head>" in body.lower():
+			idx = body.lower().index("</head>")
+			return body[:idx] + f"<style>\n{css_code}\n</style>\n" + body[idx:]
+		return body
+	style_tag = f"<style>\n{css_code}\n</style>" if (css_code or "").strip() else ""
+	return (
+		"<!DOCTYPE html>\n"
+		'<html lang="fr">\n'
+		f"<head>\n<meta charset=\"UTF-8\" />\n<title>{title}</title>\n{style_tag}\n</head>\n"
+		f"<body>\n{body}\n</body>\n</html>"
+	)
+
+
+def _resolve_ledger_print_format(print_format: str = "", ledger_type: str = "") -> dict[str, Any] | None:
+	"""Resolve the Reports Print Format (Ledger) to use for preview/PDF.
+	Pass print_format='__builtin__' to force the built-in PyMuPDF layout."""
+	if print_format == "__builtin__":
+		return None
+	if not frappe.db.exists("DocType", "Reports Print Format"):
+		return None
+	fields = ["name", "template_title", "layout_id", "ledger_type", "is_default", "editor_mode", "html_code", "css_code", "modified"]
+
+	def _pick(filters: dict[str, Any]) -> dict[str, Any] | None:
+		rows = frappe.get_all(
+			"Reports Print Format",
+			filters=filters,
+			fields=fields,
+			order_by="modified desc",
+			limit_page_length=20,
+		)
+		for r in rows:
+			if (r.get("html_code") or "").strip():
+				return r
+		return None
+
+	if print_format:
+		doc = _pick({"name": print_format, "category": "Ledger"})
+		if doc:
+			return doc
+	if ledger_type:
+		doc = _pick({"category": "Ledger", "ledger_type": ledger_type, "is_default": 0})
+		if doc:
+			return doc
+	doc = _pick({"category": "Ledger", "is_default": 1})
+	if doc:
+		return doc
+	return _pick({"category": "Ledger"})
+
+
+@frappe.whitelist()
+def get_ledger_print_formats() -> list[dict[str, Any]]:
+	"""List saved Reports Print Format (Ledger) records for the Reports PDF picker."""
+	check_ledger_read_permission()
+	if not frappe.db.exists("DocType", "Reports Print Format"):
+		return []
+	rows = frappe.get_all(
+		"Reports Print Format",
+		filters={"category": "Ledger"},
+		fields=["name", "template_title", "layout_id", "ledger_type", "is_default", "editor_mode", "html_code", "modified"],
+		order_by="is_default desc, modified desc",
+		limit_page_length=50,
+	)
+	out: list[dict[str, Any]] = []
+	for r in rows:
+		out.append(
+			{
+				"name": r.get("name"),
+				"template_title": r.get("template_title") or r.get("name"),
+				"layout_id": r.get("layout_id") or "default",
+				"ledger_type": r.get("ledger_type") or "",
+				"is_default": int(r.get("is_default") or 0),
+				"editor_mode": r.get("editor_mode") or "HTML/CSS",
+				"has_html": bool((r.get("html_code") or "").strip()),
+				"modified": str(r.get("modified") or ""),
+			}
+		)
+	return out
+
+
+def _render_grand_livre_template_html(payload: dict[str, Any], tpl_doc: dict[str, Any]) -> str:
+	default_widths = [10.5, 5.5, 15.0, 22.0, 4.5, 14.5, 12.5, 12.5, 13.5]
+	col_widths = payload.get("col_widths") or default_widths
+	total_w = sum(col_widths) or 110.5
+	col_pct_widths = [f"{(w / total_w) * 100:.3f}%" for w in col_widths]
+
+	prepared_pages: list[dict[str, Any]] = []
+	for page_obj in payload.get("pages") or []:
+		rows = page_obj.get("rows") or []
+		footer_rows = [r for r in rows if r.get("kind") in ("reporter", "footer")]
+		body_rows = [r for r in rows if r.get("kind") not in ("reporter", "footer")]
+		while body_rows and body_rows[-1].get("kind") == "gap":
+			body_rows.pop()
+		prepared_pages.append(
+			{
+				**page_obj,
+				"body_rows": body_rows,
+				"footer_rows": footer_rows,
+			}
+		)
+
+	company = payload.get("company") or {}
+	period = payload.get("period") or {}
+	flat_lines: list[dict[str, Any]] = []
+	for p in prepared_pages:
+		current_acc = ""
+		for r in p["body_rows"]:
+			if r.get("kind") == "acc_title":
+				current_acc = r.get("account_label") or ""
+			elif r.get("kind") == "entry":
+				flat_lines.append(
+					{
+						"date": r.get("date") or "",
+						"mvt": r.get("mvt") or "",
+						"account": current_acc,
+						"label": r.get("libelle") or "",
+						"journal": r.get("jrn") or "",
+						"piece": r.get("ref") or "",
+						"debit": _fmt_fr_num(r.get("debit")),
+						"credit": _fmt_fr_num(r.get("credit")),
+						"balance": _fmt_fr_num(r.get("solde")),
+					}
+				)
+
+	source = _wrap_grand_livre_html(
+		tpl_doc.get("html_code") or "",
+		tpl_doc.get("css_code") or "",
+		title=f"Grand Livre — {company.get('name') or ''}",
+	)
+	return frappe.render_template(
+		source,
+		{
+			"pages": prepared_pages,
+			"col_pct_widths": col_pct_widths,
+			"company": company,
+			"period": period,
+			"extract_label": payload.get("extract_label") or "",
+			"totals": payload.get("totals") or {},
+			"header": {
+				"company_name": company.get("name") or "",
+				"company_tax_id": company.get("tax_id") or "",
+				"period_from": period.get("from_date") or "",
+				"period_to": period.get("to_date") or "",
+				"ledger_type": payload.get("extract_label") or "Grand Livre",
+			},
+			"lines": flat_lines,
+			"fmt_num": _fmt_fr_num,
+		},
+	)
+
+
+@frappe.whitelist()
+def render_grand_livre_html(
+	filters: str = "{}",
+	column_query: str = "{}",
+	sheet_page: int = 1,
+	pages_per_view: int = 10,
+	print_format: str = "",
+) -> dict[str, Any]:
+	"""Render Grand Livre pages using the chosen Reports Print Format Jinja template."""
+	check_ledger_read_permission()
+	parsed_filters = _parse_json_arg(filters, {})
+	ledger_type = parsed_filters.get("ledger_type") or "General"
+	tpl_doc = _resolve_ledger_print_format(print_format=print_format, ledger_type=ledger_type)
+	if not tpl_doc:
+		return {"use_builtin": True, "print_format": "", "print_format_title": ""}
+
+	payload = _prepare_sheet_payload(
+		filters=filters,
+		column_query=column_query,
+		sheet_page=sheet_page,
+		pages_per_view=max(min(cint(pages_per_view) or 10, 25), 1),
+	)
+	html = _render_grand_livre_template_html(payload, tpl_doc)
+	return {
+		"use_builtin": False,
+		"html": html,
+		"print_format": tpl_doc.get("name") or "",
+		"print_format_title": tpl_doc.get("template_title") or tpl_doc.get("name") or "",
+		"total_pages": payload.get("total_pages") or 1,
+		"sheet_page": payload.get("sheet_page") or 1,
+		"total_sheet_views": payload.get("total_sheet_views") or 1,
+		"page_range_start": payload.get("page_range_start") or 1,
+		"page_range_end": payload.get("page_range_end") or 1,
+		"total_accounts": payload.get("total_accounts") or 0,
+		"total_entries": payload.get("total_entries") or 0,
+		"totals": payload.get("totals") or {},
+		"company": payload.get("company") or {},
+		"period": payload.get("period") or {},
+	}
+
+
 @frappe.whitelist()
 def download_grand_livre_pdf(
 	filters: str = "{}",
 	column_query: str = "{}",
+	print_format: str = "",
 ) -> dict[str, Any]:
-	"""Render the Grand Livre A4 pages directly to a vector PDF using PyMuPDF (no LibreOffice needed)."""
+	"""Render the Grand Livre A4 PDF using the selected Reports Print Format
+	(Frappe Jinja -> PDF) or fall back to the built-in PyMuPDF renderer."""
+	parsed_filters = _parse_json_arg(filters, {})
+	ledger_type = parsed_filters.get("ledger_type") or "General"
+	tpl_doc = _resolve_ledger_print_format(print_format=print_format, ledger_type=ledger_type)
+	if tpl_doc and (tpl_doc.get("html_code") or "").strip():
+		from frappe.utils.pdf import get_pdf
+
+		payload = _prepare_sheet_payload(
+			filters=filters,
+			column_query=column_query,
+			sheet_page=1,
+			pages_per_view=100000,
+		)
+		html = _render_grand_livre_template_html(payload, tpl_doc)
+		try:
+			pdf_bytes = get_pdf(html, options={"page-size": "A4", "orientation": "Portrait"})
+			period = payload.get("period") or {}
+			f_dt = (period.get("from_date") or "").replace("/", "-")
+			t_dt = (period.get("to_date") or "").replace("/", "-")
+			label = (payload.get("context_label") or "Grand Livre").replace("/", "_")
+			filename = f"Grand Livre {label} {f_dt} - {t_dt}.pdf".strip()
+			return {
+				"filename": filename,
+				"content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
+				"print_format": tpl_doc.get("name") or "",
+				"print_format_title": tpl_doc.get("template_title") or tpl_doc.get("name") or "",
+			}
+		except Exception:  # noqa: BLE001 — fall back to PyMuPDF if Chromium/wkhtmltopdf fails
+			frappe.log_error("Grand Livre Jinja PDF failed; falling back to PyMuPDF", frappe.get_traceback())
 	try:
 		import pymupdf as fitz
 	except ImportError:

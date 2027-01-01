@@ -45,11 +45,11 @@ def _assert_print_format_doctype(doctype: str) -> None:
 
 @tool(
 	name="list_print_formats",
-	description="List saved Facturation Print Format templates (Payable, Receivable, Treasury, or Declaration).",
+	description="List saved Facturation Print Format templates (Payable, Receivable, Treasury, Declaration, or Reports).",
 )
 def list_print_formats(
-	doctype: Annotated[str, "One of: 'Payable Print Format', 'Receivable Print Format', 'Treasury Print Format', 'Declaration Print Format'."],
-	category: Annotated[str, "Optional category filter (e.g. 'Facture Achat', 'RS Vente', 'Releve Bancaire', 'Mensuelle')."] = "",
+	doctype: Annotated[str, "One of: 'Payable Print Format', 'Receivable Print Format', 'Treasury Print Format', 'Declaration Print Format', 'Reports Print Format'."],
+	category: Annotated[str, "Optional category filter (e.g. 'Facture Achat', 'RS Vente', 'Releve Bancaire', 'Mensuelle', 'Ledger')."] = "",
 	*,
 	ctx: ToolContext,
 ) -> list[dict[str, Any]]:

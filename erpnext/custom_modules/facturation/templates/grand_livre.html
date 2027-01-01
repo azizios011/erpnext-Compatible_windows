@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Grand Livre — {{ (company or {}).get("name") or "" }}</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 6mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #000000;
+      font-family: Arial, "Helvetica Neue", "DejaVu Sans", sans-serif;
+      font-size: 9pt;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .gl-print-sheet {
+      page-break-after: always;
+      position: relative;
+      min-height: 280mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .gl-print-sheet:last-child {
+      page-break-after: auto;
+    }
+
+    .gl-pdf-table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+    }
+
+    .gl-pdf-cell {
+      padding: 2px 4px;
+      vertical-align: middle;
+      overflow: hidden;
+      font-size: 7.5pt;
+      line-height: 1.2;
+    }
+
+    .gl-pdf-box {
+      border: 0.75px solid #334155;
+    }
+
+    .gl-pdf-company {
+      font-weight: 700;
+      font-size: 9pt;
+      text-align: left;
+      padding: 1px 2px;
+    }
+
+    .gl-pdf-title {
+      font-size: 16pt;
+      color: #000080;
+      text-align: center;
+      font-weight: 400;
+    }
+
+    .gl-pdf-period {
+      font-weight: 700;
+      font-size: 9pt;
+      text-align: center;
+      white-space: pre-line;
+      padding: 3px 2px;
+    }
+
+    .gl-pdf-gap {
+      height: 6px;
+      padding: 0;
+    }
+
+    .gl-pdf-acc-name {
+      font-style: italic;
+      font-size: 9.5pt;
+      text-align: left;
+      background: #fafcff;
+    }
+
+    .gl-pdf-hdr-navy {
+      color: #000080;
+      text-align: center;
+      background: #f8fafc;
+      font-size: 8pt;
+    }
+
+    .gl-pdf-hdr-black {
+      color: #000000;
+      text-align: center;
+      background: #f8fafc;
+      font-size: 8pt;
+    }
+
+    .gl-pdf-center {
+      text-align: center;
+    }
+
+    .gl-pdf-left {
+      text-align: left;
+    }
+
+    .gl-pdf-right {
+      text-align: right;
+    }
+
+    .gl-pdf-wrap {
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .gl-pdf-ref {
+      font-size: 6.8pt;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .gl-pdf-num {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gl-pdf-total-lbl {
+      font-weight: 700;
+      font-style: italic;
+      font-size: 7.8pt;
+      white-space: pre-line;
+      text-align: left;
+    }
+
+    .gl-pdf-total-num {
+      font-weight: 700;
+      font-size: 8pt;
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gl-pdf-reporter {
+      background: #b8b8e6;
+    }
+
+    .gl-pdf-footer-table {
+      margin-top: 8px;
+    }
+
+    .gl-pdf-footer-left {
+      font-size: 7.5pt;
+      text-align: left;
+      color: #334155;
+      padding-top: 4px;
+    }
+
+    .gl-pdf-footer-page {
+      font-size: 7.5pt;
+      font-weight: 700;
+      text-align: right;
+      padding-top: 4px;
+    }
+  </style>
+</head>
+<body>
+{% if pages %}
+  {% for page_obj in pages %}
+  <div class="gl-print-sheet">
+    <table class="gl-pdf-table">
+      <colgroup>
+        {% for w in col_pct_widths %}
+        <col style="width: {{ w }};" />
+        {% endfor %}
+      </colgroup>
+      <tbody>
+        {% for row in page_obj.body_rows %}
+          {% if row.kind == "company" %}
+          <tr>
+            <td colspan="3" class="gl-pdf-cell gl-pdf-company">{{ row.company_text or "" }}</td>
+            {% if row.show_title %}
+            <td colspan="4" rowspan="4" class="gl-pdf-cell gl-pdf-title">Grand Livre</td>
+            {% endif %}
+            <td class="gl-pdf-cell"></td>
+            <td class="gl-pdf-cell"></td>
+          </tr>
+          {% elif row.kind == "period" %}
+          <tr>
+            <td colspan="9" class="gl-pdf-cell gl-pdf-period">{{ row.text or "" }}</td>
+          </tr>
+          {% elif row.kind == "gap" %}
+          <tr>
+            <td colspan="9" class="gl-pdf-cell gl-pdf-gap"></td>
+          </tr>
+          {% elif row.kind == "acc_title" %}
+          <tr>
+            <td colspan="6" class="gl-pdf-cell gl-pdf-box gl-pdf-acc-name">{{ row.account_label or "" }}</td>
+            <td colspan="2" class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Mouvements</td>
+            <td rowspan="2" class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Solde</td>
+          </tr>
+          {% elif row.kind == "acc_cols" %}
+          <tr>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Date</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Mvt</td>
+            <td colspan="2" class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Libellé écriture</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Jrn</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Réf.</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Débit</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Crédit</td>
+          </tr>
+          {% elif row.kind == "entry" %}
+          <tr>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ row.date or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ row.mvt or "" }}</td>
+            <td colspan="2" class="gl-pdf-cell gl-pdf-box gl-pdf-left gl-pdf-wrap">{{ row.libelle or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ row.jrn or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-left gl-pdf-ref">{{ row.ref or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ fmt_num(row.debit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ fmt_num(row.credit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ fmt_num(row.solde) }}</td>
+          </tr>
+          {% elif row.kind == "acc_total" %}
+          <tr>
+            <td colspan="6" class="gl-pdf-cell gl-pdf-box gl-pdf-total-lbl">{{ row.label or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-total-num">{{ fmt_num(row.debit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-total-num">{{ fmt_num(row.credit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-total-num">{{ fmt_num(row.solde) }}</td>
+          </tr>
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <table class="gl-pdf-table gl-pdf-footer-table">
+      <colgroup>
+        {% for w in col_pct_widths %}
+        <col style="width: {{ w }};" />
+        {% endfor %}
+      </colgroup>
+      <tbody>
+        {% for frow in page_obj.footer_rows %}
+          {% if frow.kind == "reporter" %}
+          <tr>
+            <td colspan="6" class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-lbl">A reporter</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ fmt_num(frow.debit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ fmt_num(frow.credit) }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ fmt_num(frow.solde) }}</td>
+          </tr>
+          {% elif frow.kind == "footer" %}
+          <tr>
+            <td colspan="5" class="gl-pdf-cell gl-pdf-footer-left">Date de tirage {{ frow.generated_at or "" }}</td>
+            <td class="gl-pdf-cell"></td>
+            <td class="gl-pdf-cell"></td>
+            <td colspan="2" class="gl-pdf-cell gl-pdf-footer-page">Page {{ frow.page_num }}/{{ frow.total_pages }}</td>
+          </tr>
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+{% else %}
+  <div class="gl-print-sheet">
+    <div>
+      <table class="gl-pdf-table">
+        <tr>
+          <td style="width: 40%;" class="gl-pdf-cell gl-pdf-company">
+            {{ (header or {}).get("company_name") or "" }}<br />
+            {{ (header or {}).get("company_tax_id") or "" }}
+          </td>
+          <td style="width: 60%;" class="gl-pdf-cell gl-pdf-title">Grand Livre</td>
+        </tr>
+        <tr>
+          <td colspan="2" class="gl-pdf-cell gl-pdf-period">
+            Période du {{ (header or {}).get("period_from") or "" }} au {{ (header or {}).get("period_to") or "" }}
+          </td>
+        </tr>
+      </table>
+      <table class="gl-pdf-table" style="margin-top: 8px;">
+        <thead>
+          <tr>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Date</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Mvt</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Compte</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Libellé écriture</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Jrn</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-black">Réf.</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Débit</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Crédit</th>
+            <th class="gl-pdf-cell gl-pdf-box gl-pdf-hdr-navy">Solde</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for line in (lines or []) %}
+          <tr>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ line.get("date") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ line.get("mvt") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ line.get("account") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-left gl-pdf-wrap">{{ line.get("label") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-center">{{ line.get("journal") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-left gl-pdf-ref">{{ line.get("piece") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ line.get("debit") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ line.get("credit") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-right gl-pdf-num">{{ line.get("balance") or "" }}</td>
+          </tr>
+          {% endfor %}
+          <tr>
+            <td colspan="6" class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-lbl">Total</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ (totals or {}).get("total_debit") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ (totals or {}).get("total_credit") or "" }}</td>
+            <td class="gl-pdf-cell gl-pdf-box gl-pdf-reporter gl-pdf-total-num">{{ (totals or {}).get("closing_balance") or "" }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+</body>
+</html>

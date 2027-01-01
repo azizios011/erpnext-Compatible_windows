@@ -26,7 +26,7 @@
    "fieldname": "category",
    "fieldtype": "Select",
    "label": "Category",
-   "options": "Mensuelle\nLedger",
+   "options": "Mensuelle",
    "default": "Mensuelle",
    "read_only": 1,
    "in_list_view": 1

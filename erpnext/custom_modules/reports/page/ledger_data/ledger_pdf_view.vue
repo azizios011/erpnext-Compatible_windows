@@ -18,6 +18,8 @@ const props = defineProps({
 const emit = defineEmits(["open-entry", "download-pdf-fallback"]);
 
 const SHEET_API = "erpnext.custom_modules.reports.grand_livre_api.get_grand_livre_sheet";
+const RENDER_API = "erpnext.custom_modules.reports.grand_livre_api.render_grand_livre_html";
+const FORMATS_API = "erpnext.custom_modules.reports.grand_livre_api.get_ledger_print_formats";
 const PDF_API = "erpnext.custom_modules.reports.grand_livre_api.download_grand_livre_pdf";
 const DEFAULT_COL_WIDTHS = [10.5, 5.5, 15.0, 22.0, 4.5, 14.5, 12.5, 12.5, 13.5];
 
@@ -38,6 +40,12 @@ const error_text = ref("");
 const sheet_page = ref(1);
 const zoom_pct = ref(100);
 const stage_ref = ref(null);
+const custom_iframe_ref = ref(null);
+const print_formats = ref([]);
+const selected_print_format = ref("");
+const active_print_format_title = ref("");
+const custom_html = ref("");
+const use_custom_template = ref(false);
 
 const doc_data = reactive({
 	col_widths: [...DEFAULT_COL_WIDTHS],
@@ -80,33 +88,73 @@ function split_page_rows(rows) {
 	return { body, footer };
 }
 
+async function load_print_formats() {
+	try {
+		const rows = (await frappe.xcall(FORMATS_API)) || [];
+		print_formats.value = Array.isArray(rows) ? rows : [];
+	} catch {
+		print_formats.value = [];
+	}
+}
+
+function on_print_format_change() {
+	sheet_page.value = 1;
+	load_pdf_pages(1);
+}
+
+function open_print_formats_studio() {
+	frappe.set_route("print-formats-view");
+}
+
+function apply_meta_fields(res) {
+	doc_data.total_pages = res.total_pages || 1;
+	doc_data.sheet_page = res.sheet_page || 1;
+	sheet_page.value = doc_data.sheet_page;
+	doc_data.total_sheet_views = res.total_sheet_views || 1;
+	doc_data.page_range_start = res.page_range_start || 1;
+	doc_data.page_range_end = res.page_range_end || 1;
+	doc_data.total_accounts = res.total_accounts || 0;
+	doc_data.total_entries = res.total_entries || 0;
+	doc_data.totals = res.totals || { total_debit: 0, total_credit: 0, solde: 0, balanced: true };
+	doc_data.company = res.company || { name: "" };
+	doc_data.period = res.period || { from_date: "", to_date: "" };
+}
+
 let load_seq = 0;
 async function load_pdf_pages(target_page = sheet_page.value) {
 	const seq = ++load_seq;
 	loading.value = true;
 	error_text.value = "";
+	const common_args = {
+		filters: JSON.stringify({ ...(props.filters || {}) }),
+		column_query: JSON.stringify({ ...(props.columnQuery || {}) }),
+		sheet_page: target_page,
+		pages_per_view: 10,
+	};
 	try {
-		const res =
-			(await frappe.xcall(SHEET_API, {
-				filters: JSON.stringify({ ...(props.filters || {}) }),
-				column_query: JSON.stringify({ ...(props.columnQuery || {}) }),
-				sheet_page: target_page,
-				pages_per_view: 10,
-			})) || {};
+		if (selected_print_format.value !== "__builtin__") {
+			const rendered =
+				(await frappe.xcall(RENDER_API, {
+					...common_args,
+					print_format: selected_print_format.value || "",
+				})) || {};
+			if (seq !== load_seq) return;
+			if (!rendered.use_builtin && rendered.html) {
+				use_custom_template.value = true;
+				custom_html.value = rendered.html;
+				active_print_format_title.value = rendered.print_format_title || "";
+				apply_meta_fields(rendered);
+				return;
+			}
+		}
+		use_custom_template.value = false;
+		custom_html.value = "";
+		active_print_format_title.value = "";
+		const res = (await frappe.xcall(SHEET_API, common_args)) || {};
 		if (seq !== load_seq) return;
 		doc_data.col_widths = res.col_widths || [...DEFAULT_COL_WIDTHS];
 		doc_data.pages = res.pages || [];
-		doc_data.total_pages = res.total_pages || 1;
-		doc_data.sheet_page = res.sheet_page || 1;
-		sheet_page.value = doc_data.sheet_page;
-		doc_data.total_sheet_views = res.total_sheet_views || 1;
-		doc_data.page_range_start = res.page_range_start || 1;
-		doc_data.page_range_end = res.page_range_end || 1;
-		doc_data.total_accounts = res.total_accounts || 0;
-		doc_data.total_entries = res.total_entries || 0;
-		doc_data.totals = res.totals || { total_debit: 0, total_credit: 0, solde: 0, balanced: true };
-		doc_data.company = res.company || { name: "" };
-		doc_data.period = res.period || { from_date: "", to_date: "" };
+		apply_meta_fields(res);
 	} catch (err) {
 		if (seq !== load_seq) return;
 		error_text.value = err?.message || __("Impossible de charger l'apercu PDF du Grand Livre.");
@@ -129,6 +177,11 @@ function on_entry_dblclick(row) {
 }
 
 function print_pages() {
+	if (use_custom_template.value && custom_iframe_ref.value?.contentWindow) {
+		custom_iframe_ref.value.contentWindow.focus();
+		custom_iframe_ref.value.contentWindow.print();
+		return;
+	}
 	const stage = stage_ref.value;
 	if (!stage) return;
 	const sheets = stage.querySelectorAll(".gl-pdf-paper");
@@ -200,6 +253,7 @@ async function download_pdf() {
 			(await frappe.xcall(PDF_API, {
 				filters: JSON.stringify({ ...(props.filters || {}) }),
 				column_query: JSON.stringify({ ...(props.columnQuery || {}) }),
+				print_format: selected_print_format.value || "",
 			})) || {};
 		if (res.fallback) {
 			emit("download-pdf-fallback");
@@ -238,7 +292,10 @@ watch(
 	}
 );
 
-onMounted(() => load_pdf_pages(1));
+onMounted(() => {
+	load_print_formats();
+	load_pdf_pages(1);
+});
 </script>
 
 <template>
@@ -290,6 +347,26 @@ onMounted(() => load_pdf_pages(1));
 					</button>
 				</div>
 
+				<div class="gl-pf-picker">
+					<select
+						v-model="selected_print_format"
+						class="gl-pf-select"
+						:title="__('Format d\'impression (Reports Print Format)')"
+						@change="on_print_format_change"
+					>
+						<option value="">
+							{{ active_print_format_title ? __("Auto ({0})", [active_print_format_title]) : __("Auto (Par défaut)") }}
+						</option>
+						<option v-for="pf in print_formats" :key="pf.name" :value="pf.name">
+							{{ pf.template_title }}{{ pf.ledger_type ? ` · ${pf.ledger_type}` : "" }}{{ pf.is_default ? " ★" : "" }}
+						</option>
+						<option value="__builtin__">{{ __("Standard (intégré PyMuPDF)") }}</option>
+					</select>
+					<button type="button" class="gl-pdf-nav-btn" :title="__('Gérer les formats')" @click="open_print_formats_studio">
+						&#9998;
+					</button>
+				</div>
+
 				<div class="gl-zoom-group" :title="__('Zoom')">
 					<button
 						v-for="z in [75, 90, 100, 115]"
@@ -303,7 +380,7 @@ onMounted(() => load_pdf_pages(1));
 					</button>
 				</div>
 
-				<Button variant="subtle" size="sm" :disabled="loading || !doc_data.pages.length" @click="print_pages">
+				<Button variant="subtle" size="sm" :disabled="loading || (!use_custom_template && !doc_data.pages.length) || (use_custom_template && !custom_html)" @click="print_pages">
 					{{ __("Imprimer") }}
 				</Button>
 				<Button variant="subtle" size="sm" :loading="downloading" :disabled="loading" @click="download_pdf">
@@ -317,13 +394,21 @@ onMounted(() => load_pdf_pages(1));
 
 		<!-- A4 Portrait Light Paper Stage -->
 		<div ref="stage_ref" class="gl-pdf-stage">
-			<div v-if="loading && !doc_data.pages.length" class="gl-pdf-state text-muted">
+			<div v-if="loading && !doc_data.pages.length && !custom_html" class="gl-pdf-state text-muted">
 				{{ __("Preparation de l'apercu PDF...") }}
 			</div>
 			<div v-else-if="error_text" class="gl-pdf-state gl-pdf-err">
 				<span>{{ error_text }}</span>
 				<Button variant="solid" size="sm" @click="load_pdf_pages(sheet_page)">{{ __("Reessayer") }}</Button>
 			</div>
+
+			<iframe
+				v-else-if="use_custom_template && custom_html"
+				ref="custom_iframe_ref"
+				class="gl-pdf-custom-frame"
+				:title="__('Aperçu Grand Livre')"
+				:srcdoc="custom_html"
+			/>
 
 			<div v-else class="gl-pdf-pages">
 				<div
@@ -543,6 +628,36 @@ onMounted(() => load_pdf_pages(1));
 	font-weight: 600;
 	color: var(--gl-text-secondary, #334155);
 	padding: 0 4px;
+}
+
+.gl-pf-picker {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	background: var(--gl-surface-track, #ffffff);
+	border: 1px solid var(--gl-border-input, #cbd5e1);
+	border-radius: 6px;
+	padding: 1px 4px;
+}
+.gl-pf-select {
+	border: 0;
+	background: transparent;
+	color: var(--gl-text-secondary, #334155);
+	font-size: 11px;
+	font-weight: 500;
+	outline: none;
+	max-width: 210px;
+	padding: 2px 4px;
+	cursor: pointer;
+}
+.gl-pdf-custom-frame {
+	width: 100%;
+	min-height: 760px;
+	height: calc(100vh - 250px);
+	border: 1px solid var(--gl-border, #e2e8f0);
+	border-radius: 6px;
+	background: #ffffff;
+	box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
 .gl-zoom-group {

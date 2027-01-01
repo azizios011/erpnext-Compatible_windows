@@ -6,6 +6,7 @@ doctypes so admins can inspect, edit, validate, and preview them directly inside
 each section:
   - templates/declaration_mensuelle.html -> Declaration Print Format (Mensuelle)
   - templates/rs_certificate.html        -> Payable Print Format (RS Achat)
+  - templates/grand_livre.html           -> Reports Print Format (Ledger)
 """
 
 import os
@@ -28,6 +29,12 @@ DEFAULT_PRINT_FORMATS = (
 		"category": "RS Achat",
 		"template_title": "Official RS Achat (TEJ)",
 		"template_file": "rs_certificate.html",
+	},
+	{
+		"doctype": "Reports Print Format",
+		"category": "Ledger",
+		"template_title": "Official Grand Livre",
+		"template_file": "grand_livre.html",
 	},
 )
 

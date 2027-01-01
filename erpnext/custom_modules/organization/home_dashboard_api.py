@@ -226,6 +226,7 @@ def _build_facturation(entreprise: str, exercice: str) -> dict[str, Any]:
 			{"label": _("Receivable Print Format"), "route": "/desk/receivable-print-format"},
 			{"label": _("Treasury Print Format"), "route": "/desk/treasury-print-format"},
 			{"label": _("Declaration Print Format"), "route": "/desk/declaration-print-format"},
+		{"label": _("Reports Print Format"), "route": "/desk/reports-print-format"},
 		],
 	}
 

@@ -27,6 +27,7 @@ PRINT_FORMAT_DOCTYPES = (
 	"Receivable Print Format",
 	"Treasury Print Format",
 	"Declaration Print Format",
+	"Reports Print Format",
 )
 
 
@@ -210,9 +211,15 @@ PRINT_FORMAT_SECTIONS: dict[str, dict] = {
 	},
 	"Declaration": {
 		"doctype": "Declaration Print Format",
-		"category_options": ("Mensuelle", "Ledger"),
+		"category_options": ("Mensuelle",),
 		"single_layout": True,
 		"owner_fields": ("month",),
+	},
+	"Reports": {
+		"doctype": "Reports Print Format",
+		"category_options": ("Ledger",),
+		"single_layout": False,
+		"owner_fields": ("ledger_type",),
 	},
 }
 
@@ -250,7 +257,7 @@ def list_print_formats(
 	status: str = "",
 	search: str = "",
 ) -> dict:
-	"""List all Print Formats across Payable, Receivable, Treasury, Declaration."""
+	"""List all Print Formats across Payable, Receivable, Treasury, Declaration, Reports."""
 	rows: list[dict] = []
 	q = (search or "").strip().lower()
 
@@ -335,6 +342,7 @@ def get_print_format(doctype: str, name: str) -> dict:
 		"bank": doc.get("bank") or "",
 		"beneficiary": doc.get("beneficiary") or "",
 		"month": doc.get("month") or "",
+		"ledger_type": doc.get("ledger_type") or "",
 		"logo": doc.get("logo") or "",
 		"html_code": doc.get("html_code") or "",
 		"css_code": doc.get("css_code") or "",
@@ -380,6 +388,7 @@ def save_print_format(payload: str | dict) -> dict:
 		"bank",
 		"beneficiary",
 		"month",
+		"ledger_type",
 		"logo",
 		"html_code",
 		"css_code",

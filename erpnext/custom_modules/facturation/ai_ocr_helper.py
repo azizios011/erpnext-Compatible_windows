@@ -832,7 +832,7 @@ def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str 
 		"Remise de Cheque": ("Treasury Print Format", "bank"),
 		"Versement Espece": ("Treasury Print Format", "bank"),
 		"Mensuelle": ("Declaration Print Format", "month"),
-		"Ledger": ("Declaration Print Format", "month"),
+		"Ledger": ("Reports Print Format", "ledger_type"),
 	}
 	if doctype in pf_map and not (tab_schema or "").strip():
 		pf_dt, link_field = pf_map[doctype]

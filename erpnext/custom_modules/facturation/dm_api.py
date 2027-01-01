@@ -82,13 +82,108 @@ def _try_pdf(html: str, *, landscape: bool = False) -> tuple[str, str]:
 		return "", str(exc).splitlines()[0][:240]
 
 
-def _render_dm_jinja(meta: dict, vals: dict) -> str:
+def _wrap_declaration_html(html_code: str, css_code: str = "", title: str = "") -> str:
+	body = (html_code or "").strip()
+	if "<html" in body.lower() or "<!doctype" in body.lower():
+		if (css_code or "").strip() and "<style" not in body.lower() and "</head>" in body.lower():
+			idx = body.lower().index("</head>")
+			return body[:idx] + f"<style>\n{css_code}\n</style>\n" + body[idx:]
+		return body
+	title_tag = f"<title>{title}</title>" if title else ""
+	style_tag = f"<style>\n{css_code}\n</style>" if (css_code or "").strip() else ""
+	return (
+		"<!DOCTYPE html>\n"
+		'<html lang="ar">\n'
+		f"<head>\n<meta charset=\"UTF-8\" />\n{title_tag}\n{style_tag}\n</head>\n"
+		f"<body>\n{body}\n</body>\n</html>"
+	)
+
+
+def _resolve_declaration_print_format(month: int | None = None, print_format: str = "") -> dict | None:
+	"""Resolve the Declaration Print Format (Mensuelle) to render:
+	1. Explicit print_format name when supplied
+	2. Month-specific template matching MM (if any)
+	3. Default template (is_default=1)
+	4. Most recently modified template with non-empty html_code."""
+	if print_format == "__builtin__":
+		return None
+	if not frappe.db.exists("DocType", "Declaration Print Format"):
+		return None
+	meta_dt = frappe.get_meta("Declaration Print Format")
+	fields = ["name", "template_title", "month", "is_default", "html_code", "css_code", "editor_mode"]
+	if meta_dt.has_field("status"):
+		fields.append("status")
+
+	def _pick(filters: dict) -> dict | None:
+		rows = frappe.get_all(
+			"Declaration Print Format",
+			filters=filters,
+			fields=fields,
+			order_by="modified desc",
+			limit_page_length=20,
+		)
+		if meta_dt.has_field("status"):
+			active = [r for r in rows if r.get("status") == "Active" and (r.get("html_code") or "").strip()]
+			if active:
+				return active[0]
+		for r in rows:
+			if (r.get("html_code") or "").strip():
+				return r
+		return None
+
+	if print_format:
+		doc = _pick({"name": print_format, "category": "Mensuelle"})
+		if doc:
+			return doc
+	if month is not None:
+		mm = f"{int(month):02d}"
+		doc = _pick({"category": "Mensuelle", "month": mm, "is_default": 0})
+		if doc:
+			return doc
+	doc = _pick({"category": "Mensuelle", "is_default": 1})
+	if doc:
+		return doc
+	return _pick({"category": "Mensuelle"})
+
+
+@frappe.whitelist()
+def list_declaration_print_formats() -> list[dict]:
+	"""List available Declaration Print Format (Mensuelle) templates for pickers."""
+	if not frappe.db.exists("DocType", "Declaration Print Format"):
+		return []
+	meta_dt = frappe.get_meta("Declaration Print Format")
+	fields = ["name", "template_title", "month", "is_default", "editor_mode", "modified"]
+	if meta_dt.has_field("status"):
+		fields.append("status")
+	rows = frappe.get_all(
+		"Declaration Print Format",
+		filters={"category": "Mensuelle"},
+		fields=fields,
+		order_by="is_default desc, modified desc",
+		limit_page_length=50,
+	)
+	for r in rows:
+		r["is_default"] = int(r.get("is_default") or 0)
+		r["modified"] = str(r.get("modified") or "")
+	return rows
+
+
+def _render_dm_jinja(meta: dict, vals: dict, print_format: str = "") -> tuple[str, dict | None]:
 	calc = compute_summary(vals)
 	year_str = f"{int(meta['year']):04d}"
 	month_int = int(meta["month"])
 	mf = str(meta.get("matricule_fiscal") or "").replace(" ", "")[:8].ljust(8)
-	source = _load_template("declaration_mensuelle.html")
-	return frappe.render_template(
+	tpl_doc = _resolve_declaration_print_format(month=month_int, print_format=print_format)
+	if tpl_doc and (tpl_doc.get("html_code") or "").strip():
+		source = _wrap_declaration_html(
+			tpl_doc.get("html_code") or "",
+			tpl_doc.get("css_code") or "",
+			title=f"التصريح الشهري بالأداءات — {meta.get('sheet_name') or ''}",
+		)
+	else:
+		tpl_doc = None
+		source = _load_template("declaration_mensuelle.html")
+	html = frappe.render_template(
 		source,
 		{
 			"meta": meta,
@@ -105,6 +200,7 @@ def _render_dm_jinja(meta: dict, vals: dict) -> str:
 			"fmt_pct1": _fmt_pct1,
 		},
 	)
+	return html, tpl_doc
 
 
 def _load_entreprise(entreprise: str):
@@ -165,17 +261,21 @@ def _resolve_declaration_transaction_payload(name: str) -> tuple[dict, dict, str
 
 
 @frappe.whitelist(methods=["POST"])
-def render_mensuelle_html(name: str = "", doc_json: str = "") -> dict:
-	"""Render official Arabic 2-page Déclaration Mensuelle HTML/PDF via Frappe Jinja."""
+def render_mensuelle_html(name: str = "", doc_json: str = "", print_format: str = "") -> dict:
+	"""Render official Arabic 2-page Déclaration Mensuelle HTML/PDF via Frappe Jinja
+	using the active/default Declaration Print Format (falling back to shipped HTML)."""
 	meta, vals, filename = _resolve_mensuelle_payload(name=name, doc_json=doc_json)
-	html = _render_dm_jinja(meta, vals)
+	html, tpl_doc = _render_dm_jinja(meta, vals, print_format=print_format)
 	pdf_b64, pdf_err = _try_pdf(html, landscape=False)
+	tpl_title = (tpl_doc or {}).get("template_title") or (tpl_doc or {}).get("name") or "DM_Template"
 	return {
 		"html": html,
 		"pdf_base64": pdf_b64,
 		"pdf_error": pdf_err,
 		"filename": f"{filename}.pdf",
-		"engine": "Official A4 · Frappe Jinja (DM_Template)",
+		"print_format": (tpl_doc or {}).get("name") or "",
+		"print_format_title": tpl_title,
+		"engine": f"A4 · Frappe Jinja ({tpl_title})",
 	}
 
 
@@ -191,17 +291,21 @@ def export_mensuelle_xlsx(name: str = "", doc_json: str = "") -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def render_declaration_transaction_html(name: str) -> dict:
-	"""Render official Arabic 2-page Déclaration Mensuelle HTML/PDF for an Entries doc."""
+def render_declaration_transaction_html(name: str, print_format: str = "") -> dict:
+	"""Render official Arabic 2-page Déclaration Mensuelle HTML/PDF for an Entries doc
+	using the active/default Declaration Print Format (falling back to shipped HTML)."""
 	meta, vals, filename = _resolve_declaration_transaction_payload(name)
-	html = _render_dm_jinja(meta, vals)
+	html, tpl_doc = _render_dm_jinja(meta, vals, print_format=print_format)
 	pdf_b64, pdf_err = _try_pdf(html, landscape=False)
+	tpl_title = (tpl_doc or {}).get("template_title") or (tpl_doc or {}).get("name") or "DM_Template"
 	return {
 		"html": html,
 		"pdf_base64": pdf_b64,
 		"pdf_error": pdf_err,
 		"filename": f"{filename}.pdf",
-		"engine": "Official A4 · Frappe Jinja (DM_Template)",
+		"print_format": (tpl_doc or {}).get("name") or "",
+		"print_format_title": tpl_title,
+		"engine": f"A4 · Frappe Jinja ({tpl_title})",
 	}
 
 

@@ -52,6 +52,13 @@ const sections = ref([
 		single_layout: true,
 		owner_fields: ["month"],
 	},
+	{
+		section: "Reports",
+		doctype: "Reports Print Format",
+		category_options: ["Ledger"],
+		single_layout: false,
+		owner_fields: ["ledger_type"],
+	},
 ]);
 
 // ── List state ──────────────────────────────────────────────────────────────
@@ -77,6 +84,7 @@ const empty_form = () => ({
 	bank: "",
 	beneficiary: "",
 	month: "",
+	ledger_type: "",
 	logo: "",
 	html_code: "",
 	css_code: "",
@@ -92,6 +100,7 @@ const form = ref(empty_form());
 const saving = ref(false);
 const validating = ref(false);
 const previewing = ref(false);
+const copying_prompt = ref(false);
 const show_validation_log = ref(false);
 const preview = ref(null); // { file_url, kind: "pdf" | "xlsx" }
 const preview_error = ref("");
@@ -113,6 +122,7 @@ const SECTION_THEME = {
 	Receivable: "green",
 	Treasury: "amber",
 	Declaration: "purple",
+	Reports: "indigo",
 };
 
 function validation_theme(val) {
@@ -253,6 +263,41 @@ function save_format() {
 		})
 		.finally(() => {
 			saving.value = false;
+		});
+}
+
+function copy_prompt() {
+	const category = form.value.category || "";
+	if (!category) return;
+	copying_prompt.value = true;
+	frappe
+		.xcall("frappe.custom_modules.axeane_settings.api.get_template_prompt", {
+			document_type: category,
+			mode: form.value.editor_mode || "HTML/CSS",
+		})
+		.then(async (res) => {
+			const text = res?.content || "";
+			if (!text) {
+				frappe.show_alert({ message: __("Aucun prompt trouvé pour {0}.", [category]), indicator: "orange" });
+				return;
+			}
+			try {
+				await navigator.clipboard.writeText(text);
+			} catch {
+				const ta = document.createElement("textarea");
+				ta.value = text;
+				document.body.appendChild(ta);
+				ta.select();
+				document.execCommand("copy");
+				ta.remove();
+			}
+			frappe.show_alert({
+				message: __("Prompt {0} ({1}) copié !", [category, form.value.editor_mode || "HTML/CSS"]),
+				indicator: "green",
+			});
+		})
+		.finally(() => {
+			copying_prompt.value = false;
 		});
 }
 
@@ -508,6 +553,7 @@ onMounted(() => {
 						</button>
 					</div>
 
+					<Button variant="outline" size="sm" icon-left="copy" :loading="copying_prompt" :label="__('Copier prompt')" @click="copy_prompt" />
 					<Button variant="outline" size="sm" icon-left="check-circle" :loading="validating" :label="__('Valider')" @click="validate_format" />
 					<Button variant="outline" size="sm" icon-left="eye" :loading="previewing" :label="__('Aperçu')" @click="run_preview" />
 					<Button variant="solid" size="sm" icon-left="save" :loading="saving" :label="__('Enregistrer')" @click="save_format" />
@@ -549,6 +595,19 @@ onMounted(() => {
 					:options="[
 						{ label: 'Draft', value: 'Draft' },
 						{ label: 'Active', value: 'Active' },
+					]"
+				/>
+				<FormControl
+					v-if="form.section === 'Reports' && !form.is_default"
+					v-model="form.ledger_type"
+					type="select"
+					:label="__('Type Grand Livre')"
+					:options="[
+						{ label: __('Tous'), value: '' },
+						{ label: 'General', value: 'General' },
+						{ label: 'Auxiliaire Tous', value: 'Auxiliaire Tous' },
+						{ label: 'Auxiliaire Client', value: 'Auxiliaire Client' },
+						{ label: 'Auxiliaire Fournisseur', value: 'Auxiliaire Fournisseur' },
 					]"
 				/>
 				<div class="flex items-end pb-1.5">

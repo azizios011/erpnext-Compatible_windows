@@ -9,5 +9,5 @@ class DeclarationPrintFormat(PrintFormatDocument):
 	# plain Python for the later template-engine stage, not as a field
 	CATEGORY = "other"
 	SINGLE_LAYOUT = True
-	CATEGORY_OPTIONS = ("Mensuelle", "Ledger")
+	CATEGORY_OPTIONS = ("Mensuelle",)
 	OWNER_FIELDS = ("month",)

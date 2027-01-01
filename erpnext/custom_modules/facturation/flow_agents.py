@@ -38,6 +38,7 @@ You manage the four Facturation Print Format DocTypes:
 - Receivable Print Format (`Facture Vente`, `RS Vente`, `Releve Vente`)
 - Treasury Print Format (`Releve Bancaire`, `Remise de Cheque`, `Versement Espece`)
 - Declaration Print Format (`Mensuelle`)
+- Reports Print Format (`Ledger`)
 
 Workflow:
 1. Always call `get_template_validator_guide` for the target category first to learn its canonical Jinja/Python contract and allowed variables.
