@@ -689,7 +689,20 @@
 					const st = await frappe.xcall(API_BASE + "get_helper_run_status", { run_name: runName });
 					state.runInfo = { ...(state.runInfo || {}), ...st };
 					if (state.tab === "ai") renderAiTab();
-					if (["Completed", "Failed", "Denied"].includes(st.status)) stopPolling();
+					if (["Completed", "Failed", "Denied"].includes(st.status)) {
+						stopPolling();
+						if (st.status === "Completed") {
+							try {
+								if (window.cur_frm && cur_frm.doctype === doctype) {
+									cur_frm.reload_doc();
+								}
+								if (window.cur_list && cur_list.doctype === doctype) {
+									cur_list.refresh();
+								}
+								window.$(document).trigger("facturation-run-completed", { doctype, names: state.selectedNames });
+							} catch {}
+						}
+					}
 				} catch {
 					stopPolling();
 				}

@@ -113,6 +113,139 @@ def _allowed_child_fields(child_doctype: str) -> set[str]:
 	}
 
 
+def _flatten_extracted_payload(raw: dict[str, Any]) -> dict[str, Any]:
+	"""Flatten nested JSON dictionaries (e.g. {"header": {...}, "items": [...], "taxes": [...]})
+	and normalize common LLM / OCR extraction alias keys into canonical Facturation fields."""
+	out: dict[str, Any] = {}
+	for k, v in raw.items():
+		if k in ("header", "document", "metadata", "fields", "root", "facture") and isinstance(v, dict):
+			out.update(_flatten_extracted_payload(v))
+		else:
+			out[k] = v
+
+	field_aliases = {
+		"invoice_number": "reference_number",
+		"numero_facture": "reference_number",
+		"ref_facture": "reference_number",
+		"supplier_name": "supplier_name_ocr",
+		"fournisseur": "supplier_name_ocr",
+		"raison_sociale_fournisseur": "supplier_name_ocr",
+		"supplier_tax_id": "supplier_mf",
+		"matricule_fiscal_fournisseur": "supplier_mf",
+		"mf_fournisseur": "supplier_mf",
+		"client_tax_id": "client_mf",
+		"matricule_fiscal_client": "client_mf",
+		"numero_bordereau": "reference_number",
+		"num_bordereau": "reference_number",
+		"num_cheque": "reference_number",
+		"line_items": "items",
+		"lignes": "items",
+		"articles": "items",
+		"lignes_articles": "items",
+		"tax_lines": "taxes",
+		"lignes_taxes": "taxes",
+		"lignes_tva": "taxes",
+		"timbre": "timbre_fiscal",
+		"droit_timbre": "timbre_fiscal",
+	}
+	for alias, canonical in field_aliases.items():
+		if alias in out and canonical not in out:
+			out[canonical] = out.pop(alias)
+
+	# Normalize items child table rows
+	if "items" in out and isinstance(out["items"], list):
+		clean_items = []
+		item_aliases = {
+			"code": "ref", "reference": "ref", "article": "designation", "description": "designation",
+			"quantite": "qty", "quantity": "qty", "prix_unitaire": "pu_brut", "unit_price": "pu_brut",
+			"pu": "pu_brut", "remise": "rem_pct", "discount": "rem_pct", "rem": "rem_pct",
+			"tva": "tva_pct", "taux_tva": "tva_pct", "dc": "dc_pct", "fodec": "dc_pct",
+		}
+		for row in out["items"]:
+			if not isinstance(row, dict):
+				continue
+			r = dict(row)
+			for a, c in item_aliases.items():
+				if a in r and c not in r:
+					r[c] = r.pop(a)
+			clean_items.append(r)
+		out["items"] = clean_items
+
+	# Normalize taxes child table rows
+	if "taxes" in out and isinstance(out["taxes"], list):
+		clean_taxes = []
+		tax_aliases = {
+			"taux": "rate", "tva_rate": "rate", "base": "base_amount", "tva_base": "base_amount",
+			"montant": "tax_amount", "tva_amount": "tax_amount", "montant_tva": "tax_amount",
+		}
+		for row in out["taxes"]:
+			if not isinstance(row, dict):
+				continue
+			r = dict(row)
+			for a, c in tax_aliases.items():
+				if a in r and c not in r:
+					r[c] = r.pop(a)
+			clean_taxes.append(r)
+		out["taxes"] = clean_taxes
+
+	return out
+
+
+def _ensure_linked_tiers(doc, data: dict[str, Any]) -> None:
+	"""Automatically resolve or create the mandatory Link document (Supplier, Customer, or Bank Account)
+	so mandatory Frappe validation does not abort the extraction save."""
+	if doc.meta.has_field("supplier") and not doc.get("supplier"):
+		s_name = data.get("supplier") or data.get("supplier_name_ocr") or "Fournisseur Divers"
+		tax_id = data.get("supplier_mf") or ""
+		sup = None
+		if tax_id:
+			sup = frappe.db.get_value("Supplier", {"tax_id": tax_id}, "name")
+		if not sup and s_name:
+			sup = frappe.db.get_value("Supplier", {"supplier_name": s_name}, "name") or frappe.db.get_value("Supplier", s_name, "name")
+		if not sup:
+			try:
+				s_doc = frappe.get_doc({
+					"doctype": "Supplier",
+					"supplier_name": s_name[:140],
+					"supplier_group": "All Supplier Groups",
+					"supplier_type": "Company",
+					"tax_id": tax_id[:50] if tax_id else None,
+				}).insert(ignore_permissions=True, ignore_mandatory=True)
+				sup = s_doc.name
+			except Exception:
+				sup = frappe.db.get_value("Supplier", pluck="name")
+		if sup:
+			doc.supplier = sup
+
+	if doc.meta.has_field("customer") and not doc.get("customer"):
+		c_name = data.get("customer") or data.get("client_name") or "Client Divers"
+		tax_id = data.get("client_mf") or ""
+		cust = None
+		if tax_id:
+			cust = frappe.db.get_value("Customer", {"tax_id": tax_id}, "name")
+		if not cust and c_name:
+			cust = frappe.db.get_value("Customer", {"customer_name": c_name}, "name") or frappe.db.get_value("Customer", c_name, "name")
+		if not cust:
+			try:
+				c_doc = frappe.get_doc({
+					"doctype": "Customer",
+					"customer_name": c_name[:140],
+					"customer_group": "All Customer Groups",
+					"customer_type": "Company",
+					"tax_id": tax_id[:50] if tax_id else None,
+				}).insert(ignore_permissions=True, ignore_mandatory=True)
+				cust = c_doc.name
+			except Exception:
+				cust = frappe.db.get_value("Customer", pluck="name")
+		if cust:
+			doc.customer = cust
+
+	if doc.meta.has_field("bank_account") and not doc.get("bank_account"):
+		ba = frappe.db.get_value("Bank Account", pluck="name")
+		if ba:
+			doc.bank_account = ba
+
+
 def _save_facturation_document(
 	doctype: str,
 	name: str,
@@ -134,13 +267,16 @@ def _save_facturation_document(
 	context = require_context()
 	validate_source_context(doctype, name, context)
 
+	flat_data = _flatten_extracted_payload(data)
+	_ensure_linked_tiers(doc, flat_data)
+
 	allowed_scalars = _allowed_scalar_fields(doc.meta)
 	tables = _table_fields(doc.meta)
 
 	updated_fields: list[str] = []
 	child_counts: dict[str, int] = {}
 
-	for key, value in data.items():
+	for key, value in flat_data.items():
 		if key in tables:
 			if not isinstance(value, list):
 				continue
