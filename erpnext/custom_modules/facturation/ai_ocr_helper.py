@@ -182,7 +182,16 @@ DOCTYPE_SIGNATURES: dict[str, dict[str, float]] = {
 		"fodec": 2.5,
 		"bon de livraison": 1.8,
 		"bon de commande": 2.0,
-		"arrete la presente facture": 3.0,
+		"arrete la presente facture": 3.5,
+		"arretee la presente facture": 3.5,
+		"bl/facture": 5.5,
+		"total htva": 3.8,
+		"base tva": 3.2,
+		"mat. fiscal": 2.8,
+		"code client": 2.2,
+		"designation": 2.0,
+		"mode de reglement": 2.0,
+		"millimes": 2.0,
 		"tva 19": 2.0,
 		"tva 7": 1.8,
 		"tva 13": 1.8,
@@ -205,7 +214,16 @@ DOCTYPE_SIGNATURES: dict[str, dict[str, float]] = {
 		"net a payer": 3.2,
 		"fodec": 2.5,
 		"bon de livraison": 1.8,
-		"arrete la presente facture": 3.0,
+		"arrete la presente facture": 3.5,
+		"arretee la presente facture": 3.5,
+		"bl/facture": 5.5,
+		"total htva": 3.8,
+		"base tva": 3.2,
+		"mat. fiscal": 2.8,
+		"code client": 2.2,
+		"designation": 2.0,
+		"mode de reglement": 2.0,
+		"millimes": 2.0,
 		"tva 19": 2.0,
 		"tva 7": 1.8,
 		"tva 13": 1.8,
@@ -219,7 +237,7 @@ DOCTYPE_SIGNATURES: dict[str, dict[str, float]] = {
 
 # Patterns that give extra boost for specific types
 REGEX_SIGNALS: list[tuple[str, str, float, str]] = [
-	("Releve Bancaire", r"\b\d{2}\s*\d{3}\s*\d{13}\s*\d{2}\b", 5.0, "RIB format (20 digits)"),
+	("Releve Bancaire", r"\b\d{2}\s*\d{3}\s*\d{13}\s*\d{2}\b", 1.5, "RIB format (20 digits)"),
 	("Facture Achat", r"\b\d{7}[a-z]\s*/\s*[a-z]\s*/\s*[a-z]\s*/\s*\d{3}\b", 1.8, "Matricule fiscal"),
 	("Facture Vente", r"\b\d{7}[a-z]\s*/\s*[a-z]\s*/\s*[a-z]\s*/\s*\d{3}\b", 1.8, "Matricule fiscal"),
 	("RS Achat", r"\btej\b|\bretenue\s+a\s+la\s+source\b", 4.0, "TEJ / Retenue"),
@@ -250,6 +268,35 @@ def _resolve_file_path(file_url: str) -> str | None:
 		full = frappe.get_site_path("public", "files", path[len("/files/") :])
 		return full if os.path.isfile(full) else None
 	return None
+
+
+_RAPIDOCR_ENGINE = None
+
+
+def _run_rapidocr_bytes(img_bytes: bytes) -> str:
+	"""Run RapidOCR (v3 API) on PNG/image bytes using a cached worker singleton."""
+	global _RAPIDOCR_ENGINE
+	try:
+		if _RAPIDOCR_ENGINE is None:
+			from rapidocr import RapidOCR
+
+			_RAPIDOCR_ENGINE = RapidOCR()
+		out = _RAPIDOCR_ENGINE(img_bytes)
+		txts = getattr(out, "txts", None)
+		if txts:
+			return "\n".join(str(t) for t in txts if str(t).strip())
+	except Exception:
+		pass
+	try:
+		from rapidocr_onnxruntime import RapidOCR as RapidOCROnnx
+
+		engine = RapidOCROnnx()
+		res, _ = engine(img_bytes)
+		if res:
+			return "\n".join(str(item[1]) for item in res if len(item) >= 2)
+	except Exception:
+		pass
+	return ""
 
 
 def _extract_text_from_file(file_path: str) -> dict[str, Any]:
@@ -290,6 +337,26 @@ def _extract_text_from_file(file_path: str) -> dict[str, Any]:
 				if len(text) >= 25:
 					result["text"] = text
 					result["source"] = "pdfplumber"
+					return result
+		except Exception:
+			pass
+
+		# Scanned PDF (no embedded text layer): render pages with PyMuPDF and run local RapidOCR
+		try:
+			import pymupdf
+
+			with pymupdf.open(file_path) as doc:
+				result["pages"] = result["pages"] or len(doc)
+				ocr_chunks = []
+				for page in doc[:2]:
+					pix = page.get_pixmap(dpi=150)
+					page_text = _run_rapidocr_bytes(pix.tobytes("png"))
+					if page_text:
+						ocr_chunks.append(page_text)
+				combined = "\n".join(ocr_chunks).strip()
+				if len(combined) >= 20:
+					result["text"] = combined
+					result["source"] = "rapidocr_pdf"
 					return result
 		except Exception:
 			pass
@@ -337,16 +404,12 @@ def _extract_text_from_file(file_path: str) -> dict[str, Any]:
 		except Exception:
 			pass
 		try:
-			from rapidocr_onnxruntime import RapidOCR
-
-			engine = RapidOCR()
-			res, _ = engine(file_path)
-			if res:
-				text = "\n".join(item[1] for item in res if len(item) >= 2)
-				if len(text.strip()) >= 20:
-					result["text"] = text
-					result["source"] = "rapidocr"
-					return result
+			with open(file_path, "rb") as f:
+				text = _run_rapidocr_bytes(f.read())
+			if len(text.strip()) >= 20:
+				result["text"] = text
+				result["source"] = "rapidocr"
+				return result
 		except Exception:
 			pass
 		result["needs_vlm"] = True
