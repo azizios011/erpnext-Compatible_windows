@@ -313,6 +313,27 @@ def _make_axeane_session(token: str) -> requests.Session:
 	return sess
 
 
+_ACTIVE_TRACKER_LOCK = threading.Lock()
+_ACTIVE_TRACKER: Any = None
+
+
+def _set_active_tracker(tracker: Any) -> None:
+	global _ACTIVE_TRACKER
+	with _ACTIVE_TRACKER_LOCK:
+		_ACTIVE_TRACKER = tracker
+
+
+def _get_active_tracker() -> Any:
+	with _ACTIVE_TRACKER_LOCK:
+		return _ACTIVE_TRACKER
+
+
+def _emit_term(msg: str, level: str = "INFO", tag: str = "") -> None:
+	tr = _get_active_tracker()
+	if tr is not None:
+		tr.term(msg, level=level, tag=tag)
+
+
 def _fetch_axeane_json(
 	url: str,
 	token: str,
@@ -325,16 +346,20 @@ def _fetch_axeane_json(
 	rate_limiter: _AxeaneRateLimiter | None = None,
 ) -> Any:
 	_assert_axeane_read_only(method, url)
+	rel = _extract_axeane_service_path(url)
+	m = method.upper()
 	sess = session or _make_axeane_session(token)
 	backoffs = (4, 10, 20, 35)
 	last_resp = None
 	for attempt in range(max_retries + 1):
 		if rate_limiter:
 			rate_limiter.wait()
-		if method.upper() == "POST":
+		t0 = time.monotonic()
+		if m == "POST":
 			resp = sess.post(url, json=payload, timeout=timeout)
 		else:
 			resp = sess.get(url, timeout=timeout)
+		dt_ms = int((time.monotonic() - t0) * 1000)
 		last_resp = resp
 		if resp.status_code in (429, 502, 503, 504) and attempt < max_retries:
 			if rate_limiter:
@@ -343,12 +368,16 @@ def _fetch_axeane_json(
 			wait_s = backoffs[min(attempt, len(backoffs) - 1)]
 			if retry_after and retry_after.strip().isdigit():
 				wait_s = max(wait_s, min(60, int(retry_after.strip())))
+			_emit_term(f"{m} {rel} -> HTTP {resp.status_code} ({dt_ms}ms) · retry {attempt + 1}/{max_retries} in {wait_s}s", level="WARN", tag="HTTP")
 			if progress_cb:
 				progress_cb(f"Limite API Axeane ({resp.status_code}), pause {wait_s}s avant nouvelle tentative...")
 			time.sleep(wait_s)
 			continue
 		if resp.status_code < 400 and rate_limiter:
 			rate_limiter.on_success()
+		sz_kb = len(resp.content or b"") / 1024.0
+		lvl = "HTTP" if resp.status_code < 400 else "ERR"
+		_emit_term(f"{m} {rel} -> HTTP {resp.status_code} ({dt_ms}ms, {sz_kb:.1f} KB)", level=lvl, tag="HTTP")
 		break
 
 	assert last_resp is not None
@@ -375,23 +404,31 @@ def _fetch_axeane_bytes(
 	_assert_axeane_read_only(method, url)
 	sess = session or _make_axeane_session(token)
 	headers = {"Accept": "*/*", "Content-Type": "application/json"}
+	rel = _extract_axeane_service_path(url)
+	m = method.upper()
 	if rate_limiter:
 		rate_limiter.wait()
+	t0 = time.monotonic()
 	try:
-		if method.upper() == "POST":
+		if m == "POST":
 			resp = sess.post(url, data=data, headers=headers, timeout=timeout)
 		else:
 			resp = sess.get(url, headers=headers, timeout=timeout)
-	except requests.RequestException:
+	except requests.RequestException as exc:
+		_emit_term(f"PDF {m} {rel} -> network error: {exc}", level="WARN", tag="PDF")
 		return None
+	dt_ms = int((time.monotonic() - t0) * 1000)
 	if resp.status_code in (429, 502, 503, 504):
 		if rate_limiter:
 			rate_limiter.on_throttle()
+		_emit_term(f"PDF {m} {rel} -> HTTP {resp.status_code} ({dt_ms}ms) throttled", level="WARN", tag="PDF")
 		return None
 	if resp.status_code == 200 and resp.content.startswith(b"%PDF"):
 		if rate_limiter:
 			rate_limiter.on_success()
+		_emit_term(f"PDF {m} {rel} -> 200 OK ({dt_ms}ms, {len(resp.content) / 1024.0:.1f} KB)", level="OK", tag="PDF")
 		return resp.content
+	_emit_term(f"PDF {m} {rel} -> HTTP {resp.status_code} ({dt_ms}ms) no PDF", level="INFO", tag="PDF")
 	return None
 
 
@@ -829,9 +866,18 @@ def _set_job_state(
 
 
 class _LiveJobTracker:
-	"""Streams live phase, counters, and activity feed into Redis with throttling."""
+	"""Thread-safe tracker streaming phase, counters, feed, and detailed
+	console terminal lines into Redis with throttling."""
+
+	_LEVEL_MAP = {
+		"info": "INFO",
+		"success": "OK",
+		"warning": "WARN",
+		"error": "ERR",
+	}
 
 	def __init__(self, bridge_job_id: str) -> None:
+		self._lock = threading.Lock()
 		self.job_id = bridge_job_id
 		self.phase = "auth"
 		self.current_company = ""
@@ -839,6 +885,7 @@ class _LiveJobTracker:
 		self.pct = 2
 		self.message = ""
 		self.feed: list[dict[str, str]] = []
+		self.terminal: list[dict[str, str]] = []
 		self.stats: dict[str, int] = {
 			"companies_total": 0,
 			"companies_done": 0,
@@ -853,12 +900,33 @@ class _LiveJobTracker:
 			"treasury_ops_created": 0,
 			"gl_rows_inserted": 0,
 			"pieces_created": 0,
-		"pdfs_saved": 0,
 			"pdfs_saved": 0,
 			"pdfs_skipped": 0,
 			"dm_declarations_created": 0,
 		}
 		self._last_flush = 0.0
+
+	def term(self, msg: str, *, level: str = "INFO", tag: str = "") -> None:
+		should_flush = False
+		with self._lock:
+			ts = datetime.now(AXEANE_TZ).strftime("%H:%M:%S.%f")[:-3]
+			self.terminal.append(
+				{
+					"ts": ts,
+					"level": (level or "INFO").upper(),
+					"tag": (tag or self.phase or "SYS").upper()[:8],
+					"msg": cstr(msg),
+				}
+			)
+			if len(self.terminal) > 250:
+				self.terminal = self.terminal[-250:]
+			if (time.monotonic() - self._last_flush) >= 0.45:
+				should_flush = True
+		if should_flush:
+			try:
+				self.flush()
+			except Exception:
+				pass
 
 	def log(
 		self,
@@ -870,42 +938,55 @@ class _LiveJobTracker:
 		force: bool = False,
 		record_feed: bool = True,
 	) -> None:
-		if phase:
-			self.phase = phase
-		if pct is not None:
-			self.pct = max(0, min(100, cint(pct)))
-		self.message = msg
-		if record_feed:
-			ts = datetime.now(AXEANE_TZ).strftime("%H:%M:%S")
-			self.feed.append({"ts": ts, "level": level, "phase": self.phase, "msg": msg})
-			if len(self.feed) > 50:
-				self.feed = self.feed[-50:]
-		now = time.monotonic()
-		if force or (now - self._last_flush) >= 0.35:
+		should_flush = force
+		with self._lock:
+			if phase:
+				self.phase = phase
+			if pct is not None:
+				self.pct = max(0, min(100, cint(pct)))
+			self.message = msg
+			ts_short = datetime.now(AXEANE_TZ).strftime("%H:%M:%S")
+			ts_ms = datetime.now(AXEANE_TZ).strftime("%H:%M:%S.%f")[:-3]
+			if record_feed:
+				self.feed.append({"ts": ts_short, "level": level, "phase": self.phase, "msg": msg})
+				if len(self.feed) > 50:
+					self.feed = self.feed[-50:]
+			t_lvl = self._LEVEL_MAP.get(level, level.upper())
+			self.terminal.append(
+				{
+					"ts": ts_ms,
+					"level": t_lvl,
+					"tag": (self.phase or "SYS").upper()[:8],
+					"msg": cstr(msg),
+				}
+			)
+			if len(self.terminal) > 250:
+				self.terminal = self.terminal[-250:]
+			if (time.monotonic() - self._last_flush) >= 0.35:
+				should_flush = True
+		if should_flush:
 			self.flush()
 
 	def inc(self, key: str, delta: int = 1) -> None:
-		self.stats[key] = self.stats.get(key, 0) + cint(delta)
+		with self._lock:
+			self.stats[key] = self.stats.get(key, 0) + cint(delta)
 
 	def flush(self, status: str = "running", result: dict[str, Any] | None = None, error: str = "") -> None:
-		self._last_flush = time.monotonic()
-		_set_job_state(
-			self.job_id,
-			status,
-			self.message,
-			self.pct,
-			result=result,
-			error=error,
-			extra={
+		with self._lock:
+			self._last_flush = time.monotonic()
+			extra = {
 				"phase": self.phase,
 				"current_company": self.current_company,
 				"current_exercice": self.current_exercice,
 				"live_stats": dict(self.stats),
 				"feed": list(self.feed[-40:]),
+				"terminal": list(self.terminal[-200:]),
 				"read_only_axeane": True,
 				"pdf_folder": "Home/Facturation",
-			},
-		)
+			}
+			msg = self.message
+			pct = self.pct
+		_set_job_state(self.job_id, status, msg, pct, result=result, error=error, extra=extra)
 
 
 def _extract_company_bundle(
@@ -1487,6 +1568,7 @@ def _stream_pieces_for_exercice(
 				item.pop("pdf_bytes", None)
 			if not dry_run:
 				frappe.db.commit()
+				tracker.term(f"COMMIT batch {queue_name} [{start + 1}-{min(start + BATCH_SIZE, len(q_items))}/{len(q_items)}] created={created_now} pdfs={new_pdfs}", level="SAVE", tag="FACT")
 			total_created += created_now
 			tracker.inc("pieces_created", created_now)
 			tracker.inc("pdfs_saved", new_pdfs)
@@ -1573,6 +1655,7 @@ def _stream_company_import(
 	)
 	if not dry_run:
 		frappe.db.commit()
+		tracker.term(f"COMMIT entreprise={entreprise} ({ent_action}), exercices={len(to_close)}", level="SAVE", tag="DB")
 	tracker.log(f"{prefix}{company_label} : entreprise ({ent_action}) & {len(to_close)} exercice(s) enregistrés.", phase="companies", pct=_pct(0.06), force=True)
 
 	# ── Stage 2: Parallel read-only referential fetch -> save immediately ────
@@ -1834,6 +1917,7 @@ def _stream_company_import(
 				)
 				if not dry_run:
 					frappe.db.commit()
+					tracker.term(f"COMMIT GL exercice={ex_name} rows={cint(gl_res.get('rows_inserted') or 0)}", level="SAVE", tag="DB")
 				ledger_results.append({"exercice": ex_name, "annee": ex_info["annee"], **gl_res})
 				rows_ins = cint(gl_res.get("rows_inserted") or 0)
 				tracker.inc("gl_rows_inserted", rows_ins)
@@ -2016,7 +2100,29 @@ def _execute_bridge_import(
 	axeane_sess = _make_axeane_session(token)
 	rate_limiter = _AxeaneRateLimiter(min_interval=0.06, max_interval=1.5)
 	tracker = _LiveJobTracker(bridge_job_id)
+	_set_active_tracker(tracker)
+	tracker.term("Axeane Bridge v2 started · READ-ONLY allowlist ACTIVE · PDF target: Home/Facturation", level="INFO", tag="BOOT")
 
+	try:
+		return _run_execute_bridge_import_inner(
+			token, base_url, eid, selected_ex_ids, opts, full_import, dry_run, axeane_sess, rate_limiter, tracker
+		)
+	finally:
+		_set_active_tracker(None)
+
+
+def _run_execute_bridge_import_inner(
+	token: str,
+	base_url: str,
+	eid: int,
+	selected_ex_ids: list[int],
+	opts: dict[str, Any],
+	full_import: bool,
+	dry_run: bool,
+	axeane_sess: requests.Session,
+	rate_limiter: _AxeaneRateLimiter,
+	tracker: _LiveJobTracker,
+) -> dict[str, Any]:
 	if full_import:
 		tracker.log(_("Découverte de toutes les entreprises du JWT (lecture seule Axeane)..."), phase="auth", pct=2, force=True)
 		companies = _discover_all_companies(token, base_url, session=axeane_sess)

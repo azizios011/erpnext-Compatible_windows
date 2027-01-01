@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from "vue";
 import { Badge, Button, FormControl } from "frappe-ui";
 
 const frappe = window.frappe;
@@ -121,6 +121,68 @@ const live_feed = computed(() => {
 	const items = job_state.value?.feed || [];
 	return [...items].reverse();
 });
+
+// ── Live Console Terminal state ─────────────────────────────────────────────
+const term_el = ref(null);
+const term_filter = ref("ALL");
+const term_search = ref("");
+const term_autoscroll = ref(true);
+const term_cleared_at = ref(0);
+
+const TERM_LEVELS = ["ALL", "HTTP", "SAVE", "OK", "WARN", "ERR"];
+
+const raw_terminal = computed(() => {
+	const lines = job_state.value?.terminal || [];
+	return lines.slice(term_cleared_at.value);
+});
+
+const filtered_terminal = computed(() => {
+	const lvl = term_filter.value;
+	const q = (term_search.value || "").trim().toLowerCase();
+	return raw_terminal.value.filter((line) => {
+		if (lvl !== "ALL" && line.level !== lvl) return false;
+		if (q) {
+			const hay = `${line.ts} ${line.level} ${line.tag || ""} ${line.msg || ""}`.toLowerCase();
+			if (!hay.includes(q)) return false;
+		}
+		return true;
+	});
+});
+
+function term_level_class(level) {
+	if (level === "HTTP") return "text-cyan-400";
+	if (level === "SAVE") return "text-sky-400";
+	if (level === "OK") return "text-emerald-400";
+	if (level === "WARN") return "text-amber-400";
+	if (level === "ERR") return "text-rose-400";
+	return "text-slate-400";
+}
+
+function clear_terminal() {
+	term_cleared_at.value = (job_state.value?.terminal || []).length;
+}
+
+function copy_terminal() {
+	const text = filtered_terminal.value
+		.map((l) => `[${l.ts}] [${l.level}] [${l.tag || "SYS"}] ${l.msg}`)
+		.join("\n");
+	if (!text) return;
+	navigator.clipboard?.writeText(text).then(() => {
+		frappe.show_alert({ message: __("Journal terminal copié."), indicator: "green" });
+	}).catch(() => {});
+}
+
+watch(
+	() => (job_state.value?.terminal || []).length,
+	() => {
+		if (!term_autoscroll.value) return;
+		nextTick(() => {
+			if (term_el.value) {
+				term_el.value.scrollTop = term_el.value.scrollHeight;
+			}
+		});
+	}
+);
 
 const result_summary = computed(() => {
 	const res = import_result.value;
@@ -286,7 +348,7 @@ function start_polling(job_id) {
 			.catch(() => {});
 	};
 	poll();
-	poll_timer = setInterval(poll, 1200);
+	poll_timer = setInterval(poll, 1000);
 }
 
 function run_import() {
@@ -340,8 +402,9 @@ function run_import() {
 
 	stop_polling();
 	import_result.value = null;
+	term_cleared_at.value = 0;
 	importing.value = true;
-	active_tab.value = "live";
+	active_tab.value = "terminal";
 	job_state.value = {
 		status: "queued",
 		phase: "auth",
@@ -549,6 +612,15 @@ onBeforeUnmount(stop_polling);
 						<button
 							type="button"
 							class="rounded-md px-3.5 py-1.5 text-xs font-medium transition"
+							:class="active_tab === 'terminal' ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-6 hover:bg-surface-gray-1'"
+							@click="active_tab = 'terminal'"
+						>
+							{{ __("Terminal") }}
+							<span v-if="raw_terminal.length" class="ml-1 font-mono text-[10px] opacity-75">{{ raw_terminal.length }}</span>
+						</button>
+						<button
+							type="button"
+							class="rounded-md px-3.5 py-1.5 text-xs font-medium transition"
 							:class="active_tab === 'results' ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-6 hover:bg-surface-gray-1'"
 							@click="active_tab = 'results'"
 						>
@@ -696,6 +768,100 @@ onBeforeUnmount(stop_polling);
 									</button>
 								</div>
 							</div>
+						</div>
+					</div>
+
+					<!-- TAB: LIVE CONSOLE TERMINAL -->
+					<div v-else-if="active_tab === 'terminal'" class="overflow-hidden rounded-lg border border-slate-800 bg-slate-950 shadow-xs">
+						<!-- Terminal Chrome Header -->
+						<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2">
+							<div class="flex items-center gap-2">
+								<div class="flex items-center gap-1.5">
+									<span class="h-2.5 w-2.5 rounded-full bg-rose-500/80" />
+									<span class="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
+									<span class="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
+								</div>
+								<span class="ml-1 font-mono text-[11px] font-semibold text-slate-200">
+									axeane-bridge · live-console
+								</span>
+								<span
+									v-if="importing"
+									class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
+								>
+									<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+									LIVE {{ job_state?.pct || 0 }}%
+								</span>
+							</div>
+							<div class="flex flex-wrap items-center gap-1.5">
+								<label class="mr-1 flex cursor-pointer items-center gap-1 font-mono text-[10px] text-slate-400">
+									<input v-model="term_autoscroll" type="checkbox" class="accent-emerald-500" />
+									auto-scroll
+								</label>
+								<button
+									type="button"
+									class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-slate-700"
+									@click="copy_terminal"
+								>
+									Copy
+								</button>
+								<button
+									type="button"
+									class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-slate-700"
+									@click="clear_terminal"
+								>
+									Clear
+								</button>
+							</div>
+						</div>
+
+						<!-- Filter Bar -->
+						<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-3.5 py-2">
+							<div class="flex flex-wrap items-center gap-1">
+								<button
+									v-for="lvl in TERM_LEVELS"
+									:key="lvl"
+									type="button"
+									class="rounded px-2 py-0.5 font-mono text-[10px] font-medium transition"
+									:class="term_filter === lvl ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'"
+									@click="term_filter = lvl"
+								>
+									{{ lvl }}
+								</button>
+							</div>
+							<input
+								v-model="term_search"
+								type="text"
+								placeholder="filter logs..."
+								class="w-44 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-200 placeholder-slate-500 outline-none focus:border-cyan-500"
+							/>
+						</div>
+
+						<!-- Terminal Output -->
+						<div
+							ref="term_el"
+							class="h-[420px] overflow-y-auto p-3 font-mono text-[11px] leading-relaxed"
+						>
+							<div v-if="!filtered_terminal.length" class="py-12 text-center text-slate-500">
+								$ waiting for axeane bridge logs...
+							</div>
+							<div
+								v-for="(line, i) in filtered_terminal"
+								:key="i"
+								class="flex items-start gap-2 border-b border-slate-900/60 py-0.5 hover:bg-slate-900/50"
+							>
+								<span class="shrink-0 text-slate-500">{{ line.ts }}</span>
+								<span class="w-11 shrink-0 font-semibold" :class="term_level_class(line.level)">
+									{{ line.level }}
+								</span>
+								<span class="w-16 shrink-0 truncate text-slate-400">[{{ line.tag || "SYS" }}]</span>
+								<span class="flex-1 break-all text-slate-200">{{ line.msg }}</span>
+							</div>
+						</div>
+
+						<!-- Mini Progress Footer -->
+						<div class="flex items-center justify-between border-t border-slate-800 bg-slate-900 px-3.5 py-1.5 font-mono text-[10px] text-slate-400">
+							<span>{{ job_state?.current_company || "idle" }}<template v-if="job_state?.current_exercice"> · {{ job_state.current_exercice }}</template></span>
+							<span>{{ filtered_terminal.length }} / {{ raw_terminal.length }} lines</span>
 						</div>
 					</div>
 
