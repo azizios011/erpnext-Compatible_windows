@@ -93,24 +93,35 @@ def validate_print_format(template: str, template_doctype: str, category: str, e
 
 @frappe.whitelist(methods=["POST"])
 def preview_print_format(template: str, template_doctype: str, category: str, editor_mode: str, html_code: str, css_code: str, python_code: str, logo: str = "") -> dict:
-	"""Render dataset A of the current editor contents: HTML/CSS becomes a
-	PDF (the chrome generator frappe already uses), Python produces the xlsx
-	(converted to PDF when LibreOffice is available). No persistence beyond
-	the preview file itself."""
+	"""Render a realistic dummy-data preview of the current editor contents:
+	HTML/CSS becomes a PDF (Frappe PDF engine), Python produces an XLSX
+	(converted to PDF when LibreOffice is available).
+
+	Runs the static safety scan first, then tries strict schema resolution.
+	If a draft template has incomplete/mismatched metadata, preview still
+	restricts to safe rendering using the doctype's canonical dummy dataset and
+	returns the contract warnings in the response."""
 	frappe.only_for("System Manager")
 	validator = _validator(category)
 	mode, files, _code_hash = _collect_args(
 		template, template_doctype, category, editor_mode, html_code, css_code, python_code
 	)
+	engine = validator._mode_engine(mode)
+	scan_errors = engine.static_scan(files)
+	if scan_errors:
+		frappe.throw(_("Security/static scan failed: {0}").format("; ".join(scan_errors)))
+
+	preview_warnings: list[str] = []
+	schema: dict = {"page": dict(validator.DEFAULT_PAGE)}
 	try:
-		schema, errors, _warnings = validator.resolve_schema(mode=mode, files=files)
+		resolved_schema, contract_errors, contract_warnings = validator.resolve_schema(mode=mode, files=files)
+		schema = resolved_schema or schema
+		preview_warnings.extend(contract_warnings or [])
+		preview_warnings.extend(contract_errors or [])
 	except ValueError as error:
-		frappe.throw(str(error))
-	if errors:
-		frappe.throw(
-			_("The template does not satisfy the contract: {0}").format("; ".join(errors))
-		)
-	dataset = validator.sample_datasets(schema)[0]["data"]
+		preview_warnings.append(str(error))
+
+	dataset = validator.build_dummy_dataset(schema=schema, line_count=5)
 	if not logo and template and template_doctype and frappe.db.exists(template_doctype, template):
 		if frappe.get_meta(template_doctype).has_field("logo"):
 			logo = frappe.db.get_value(template_doctype, template, "logo") or ""
@@ -153,7 +164,7 @@ def preview_print_format(template: str, template_doctype: str, category: str, ed
 		"attached_to_name": template or None,
 	})
 	file_doc.insert()
-	return {"file_url": file_doc.file_url, "kind": kind}
+	return {"file_url": file_doc.file_url, "kind": kind, "warnings": preview_warnings}
 
 
 def _xlsx_to_pdf(xlsx_path: str, out_dir: str) -> str | None:

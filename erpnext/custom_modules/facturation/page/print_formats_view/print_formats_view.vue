@@ -95,6 +95,7 @@ const previewing = ref(false);
 const show_validation_log = ref(false);
 const preview = ref(null); // { file_url, kind: "pdf" | "xlsx" }
 const preview_error = ref("");
+const preview_warnings = ref([]);
 
 // ── Computed ────────────────────────────────────────────────────────────────
 const current_section_cfg = computed(() =>
@@ -286,9 +287,26 @@ function validate_format() {
 		});
 }
 
+function extract_frappe_error(err, fallback) {
+	if (!err) return fallback;
+	try {
+		if (err._server_messages) {
+			const arr = JSON.parse(err._server_messages);
+			const msgs = arr.map((item) => {
+				try { return JSON.parse(item).message || item; } catch { return item; }
+			}).filter(Boolean);
+			if (msgs.length) return msgs.join("\n");
+		}
+	} catch {}
+	if (err.exception) return String(err.exception);
+	if (err.message) return String(err.message);
+	return fallback;
+}
+
 function run_preview() {
 	previewing.value = true;
 	preview_error.value = "";
+	preview_warnings.value = [];
 	frappe
 		.xcall(`${API}.preview_print_format`, {
 			template: form.value.name || "",
@@ -303,10 +321,11 @@ function run_preview() {
 		.then((res) => {
 			if (res?.file_url) {
 				preview.value = { file_url: res.file_url, kind: res.kind || "pdf" };
+				preview_warnings.value = res.warnings || [];
 			}
 		})
 		.catch((err) => {
-			preview_error.value = err?.message || __("Échec de la génération de l'aperçu.");
+			preview_error.value = extract_frappe_error(err, __("Échec de la génération de l'aperçu."));
 		})
 		.finally(() => {
 			previewing.value = false;
@@ -626,6 +645,13 @@ onMounted(() => {
 
 					<div v-if="preview_error" class="m-4 rounded-md border border-surface-red-3 bg-surface-red-1 p-3 text-xs text-ink-red-7 whitespace-pre-wrap">
 						{{ preview_error }}
+					</div>
+					<div
+						v-if="preview_warnings.length && !preview_error"
+						class="border-b border-surface-amber-3 bg-surface-amber-1 px-3 py-1.5 text-[11px] text-ink-amber-7"
+					>
+						<strong>{{ __("Aperçu avec données fictives") }} :</strong> {{ preview_warnings[0] }}
+						<span v-if="preview_warnings.length > 1"> (+{{ preview_warnings.length - 1 }})</span>
 					</div>
 
 					<div v-else-if="previewing" class="flex flex-1 items-center justify-center p-8 text-xs text-ink-gray-5">

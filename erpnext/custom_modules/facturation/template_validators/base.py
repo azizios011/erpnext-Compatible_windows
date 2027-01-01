@@ -1117,9 +1117,7 @@ class BaseDocumentValidator:
 		]
 		return "\n".join(lines)
 
-	def build_default_prompt(self) -> str:
-		"""Code-backed AI generation prompt for this doctype (HTML/CSS + Python),
-		embedding the doctype's exact metadata schema and canonical contract."""
+	def _meta_example_json(self) -> str:
 		page = self.DEFAULT_PAGE or {"size": "A4", "orientation": "portrait"}
 		header_meta = {
 			k: {"label": v["label"], "type": v["type"]}
@@ -1133,7 +1131,7 @@ class BaseDocumentValidator:
 			k: {"label": v["label"], "type": v["type"]}
 			for k, v in (self.CANONICAL.get("totals") or {}).items()
 		}
-		meta_example = json.dumps(
+		return json.dumps(
 			{
 				"DOCUMENT_TYPE": self.DOCUMENT_TYPE,
 				"TEMPLATE_NAME": f"{self.DOCUMENT_TYPE} Template",
@@ -1147,31 +1145,104 @@ class BaseDocumentValidator:
 			indent=2,
 			ensure_ascii=False,
 		)
+
+	def build_dummy_dataset(self, schema: dict | None = None, line_count: int = 5) -> dict:
+		"""Generate a realistic preview dataset for this Facturation document type
+		using its canonical field registry (plus any declared extra fields)."""
+		active_schema: dict = {"header": {}, "lines": {}, "totals": {}, "extra": {}, "page": dict(self.DEFAULT_PAGE)}
+		for sec in DATA_SECTIONS:
+			merged = dict(self.CANONICAL.get(sec) or {})
+			if schema and isinstance(schema.get(sec), dict):
+				merged.update(schema[sec])
+			active_schema[sec] = merged
+		if schema and isinstance(schema.get("extra"), dict):
+			active_schema["extra"] = dict(schema["extra"])
+
+		data = build_sample_dataset(active_schema, "EX", max(1, line_count))
+
+		header_defaults = {
+			"reference": "REF-2027-0142",
+			"certificate_number": "RS-2027-0084",
+			"statement_number": "REL-2027-0019",
+			"invoice_number": "FA-2027-00412",
+			"created_date": "2027-01-15",
+			"payment_date": "2027-01-15",
+			"statement_date": "2027-01-31",
+			"invoice_date": "2027-01-15",
+			"date": "2027-01-15",
+			"period_from": "2027-01-01",
+			"period_to": "2027-01-31",
+			"fiscal_year": "2027",
+			"currency": "TND",
+			"place": "Tunis",
+			"company_name": "SOCIETE EXEMPLE TUNISIE SARL",
+			"company_tax_id": "1234567A/A/M/000",
+			"company_address": "14 Avenue Habib Bourguiba, 1001 Tunis",
+			"payer_id_type": "MF",
+			"payer_tax_id": "1234567A/A/M/000",
+			"payer_name": "SOCIETE PAYEUSE SARL",
+			"payer_address": "14 Avenue Habib Bourguiba, 1001 Tunis",
+			"payer_activity": "Conseil & Services Informatiques",
+			"beneficiary_id_type": "MF",
+			"beneficiary_tax_id": "7654321B/P/M/000",
+			"beneficiary_name": "FOURNISSEUR EXEMPLE SA",
+			"beneficiary_address": "Zone Industrielle Charguia II, Ariana",
+			"beneficiary_activity": "Commerce de gros & Distribution",
+			"supplier_name": "FOURNISSEUR EXEMPLE SA",
+			"supplier_code": "4010012",
+			"supplier_tax_id": "7654321B/P/M/000",
+			"supplier_address": "Zone Industrielle Charguia II, Ariana",
+			"customer_name": "CLIENT EXEMPLE SARL",
+			"customer_code": "4110045",
+			"customer_tax_id": "9876543C/A/M/000",
+			"customer_address": "Rue du Lac Leman, 1053 Les Berges du Lac",
+			"bank_name": "ATB — Arab Tunisian Bank",
+			"account_number": "01002034567890123456",
+			"rib": "01002034567890123456",
+			"qr_payload": "TN-TEJ-2027-0084-DEMO",
+		}
+		for k, val in header_defaults.items():
+			if k in data["header"]:
+				data["header"][k] = val
+		for idx, line in enumerate(data["lines"], start=1):
+			if "operation_nature" in line:
+				line["operation_nature"] = f"Prestation / Honoraires #{idx}"
+			if "operation" in line:
+				line["operation"] = f"Facture achat n° FA-2027-00{idx:03d}"
+			if "description" in line:
+				line["description"] = f"Article / Service de demonstration #{idx}"
+			if "reference" in line:
+				line["reference"] = f"DOC-2027-{idx:04d}"
+		return data
+
+	def build_html_prompt(self) -> str:
+		"""Code-backed AI prompt specifically for HTML/CSS (Jinja2 -> PDF) templates."""
+		page = self.DEFAULT_PAGE or {"size": "A4", "orientation": "portrait"}
+		meta_example = self._meta_example_json()
 		contract = self.describe_contract()
 		return "\n".join([
-			f"# Print Template Generation Prompt — {self.DOCUMENT_TYPE}",
+			f"# Print Template Prompt (HTML/CSS · Jinja PDF) — {self.DOCUMENT_TYPE}",
 			"",
-			"Convert the attached scanned/sample document image into a reusable Jinja2 template for Axeane Kompta (Frappe Chromium PDF engine).",
+			"Convert the attached scanned/sample document into a reusable **HTML/CSS Jinja2** template for Axeane Kompta (Print Designer PDF engine).",
 			"",
-			"## Output format (TWO separate code blocks: HTML alone, CSS alone)",
+			"## STRICT Output Format — Return TWO separate code blocks",
 			"",
-			"1. **HTML** (pasted into the HTML editor field):",
-			"   - Start with `<script type=\"application/json\" id=\"template-meta\">...</script>` containing the declared metadata JSON.",
-			"   - Use clean semantic HTML with Jinja2 placeholders (`{{ header.field }}`, `{% for line in lines %}`, `{{ totals.field }}`, `{{ extra.field }}`).",
+			"1. **HTML block** (paste into the `HTML / Jinja` editor):",
+			'   - Must start with `<script type="application/json" id="template-meta">...</script>` using the EXACT JSON schema below.',
+			"   - Use ONLY the canonical Jinja2 variables: `{{ header.<key> }}`, `{% for line in lines %}{{ line.<key> }}{% endfor %}`, `{{ totals.<key> }}`, and `{{ extra.<key> }}`.",
+			"   - Never invent variable names outside `HEADER_FIELDS`, `LINE_COLUMNS`, `TOTAL_FIELDS`, or `EXTRA_FIELDS`.",
 			"   - Never hardcode dates, document numbers, amounts, RIBs, or tax IDs from the scan.",
 			"   - Never include `<style>`, `<link>`, `<iframe>`, `on*=` attributes, Tailwind/CDN scripts, or `<button>` print toolbars.",
-			"   - For Arabic/French BiDi text: wrap LTR codes/dates/amounts inside RTL blocks with `<span dir=\"ltr\">...</span>`.",
-			"   - Guard optional numeric fields with `{% if val is not none %}{{ val|fmt_tnd }}{% endif %}`.",
+			'   - For Arabic/French BiDi text: wrap LTR codes/dates/amounts inside RTL blocks with `<span dir="ltr">...</span>`.',
+			"   - Guard optional numeric fields: `{% if val is not none %}{{ val|fmt_tnd }}{% endif %}`.",
 			"   - Embed logos/stamps only as `data:image/...` URIs, inline `<svg>`, or `{{ asset_uri(header.logo) }}`.",
 			"",
-			"2. **CSS** (pasted into the CSS editor field):",
+			"2. **CSS block** (paste into the `CSS` editor):",
 			f"   - Include `@page {{ size: {page.get('size', 'A4')} {page.get('orientation', 'portrait')}; margin: 8mm; }}`.",
 			"   - Self-contained CSS only (no `@import url(...)`, no external fonts/images).",
 			"   - Use `-webkit-print-color-adjust: exact; print-color-adjust: exact;` for borders and shaded headers.",
 			"",
-			"## Metadata JSON skeleton for `<script type=\"application/json\" id=\"template-meta\">`",
-			"",
-			"Remove any optional fields not shown in the scan and add any extra scan fields into `EXTRA_FIELDS` (served via `{{ extra.<key> }}`):",
+			'## Exact Metadata JSON skeleton (`<script type="application/json" id="template-meta">`)',
 			"",
 			"```json",
 			meta_example,
@@ -1179,6 +1250,50 @@ class BaseDocumentValidator:
 			"",
 			contract,
 		])
+
+	def build_xlsx_prompt(self) -> str:
+		"""Code-backed AI prompt specifically for Python (openpyxl -> XLSX) templates."""
+		page = self.DEFAULT_PAGE or {"size": "A4", "orientation": "portrait"}
+		meta_example = self._meta_example_json()
+		contract = self.describe_contract()
+		return "\n".join([
+			f"# Print Template Prompt (Python · XLSX Print Designer) — {self.DOCUMENT_TYPE}",
+			"",
+			"Convert the attached scanned/sample document into a reusable **Python / openpyxl** generator for Axeane Kompta (Print Designer `tunisian_univer_engine`).",
+			"",
+			"## STRICT Output Format — Return ONE self-contained Python code block",
+			"",
+			"1. **Module-level metadata constants** matching the exact schema below:",
+			f'   - `DOCUMENT_TYPE = "{self.DOCUMENT_TYPE}"`',
+			'   - `TEMPLATE_NAME = "..."`',
+			f"   - `PAGE = {json.dumps(page)}`",
+			"   - `HEADER_FIELDS`, `LINE_COLUMNS`, `TOTAL_FIELDS`, `EXTRA_FIELDS`, `LANGUAGES`",
+			"",
+			"2. **Entrypoint function**:",
+			"   ```python",
+			"   def build(data: dict, out_path: str) -> str:",
+			'       """Write a styled .xlsx to out_path and return out_path."""',
+			"   ```",
+			'   - Read values ONLY from `data["header"]`, `data["lines"]`, `data["totals"]`, and `data["extra"]` using `.get(...)`.',
+			"   - Use `openpyxl` only (no network, no subprocess, no reading files outside `out_path`).",
+			"   - Never hardcode dates, document numbers, amounts, RIBs, or tax IDs from the scan.",
+			"   - Apply clean Tunisian formatting: `#,##0.000` for TND amounts (3 decimals), `DD/MM/YYYY` for dates, proper column widths, borders, fills, print area, and fit-to-page setup.",
+			'   - For variable-length `data["lines"]`, insert rows dynamically and compute `totals` / `SUM(...)` formulas safely (never overwrite footer rows).',
+			"",
+			"## Exact Metadata Constants Reference",
+			"",
+			"```json",
+			meta_example,
+			"```",
+			"",
+			contract,
+		])
+
+	def build_default_prompt(self, mode: str = "HTML/CSS") -> str:
+		"""Code-backed AI generation prompt for this doctype (`HTML/CSS` or `Python`)."""
+		if (mode or "").strip().lower() in ("python", "xlsx"):
+			return self.build_xlsx_prompt()
+		return self.build_html_prompt()
 
 	def resolve_schema(self, mode: str, files: dict) -> tuple[dict, list, list]:
 		"""Steps 1-4: static scan (fast-fail), declared metadata, inferred
