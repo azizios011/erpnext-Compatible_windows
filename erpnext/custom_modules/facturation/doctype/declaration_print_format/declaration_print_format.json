@@ -26,7 +26,7 @@
    "fieldname": "category",
    "fieldtype": "Select",
    "label": "Category",
-   "options": "Mensuelle",
+   "options": "Mensuelle\nLedger",
    "default": "Mensuelle",
    "read_only": 1,
    "in_list_view": 1
@@ -124,7 +124,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-25 17:00:00.000000",
+ "modified": "2027-01-01 19:15:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Declaration Print Format",

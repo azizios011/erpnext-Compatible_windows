@@ -21,6 +21,7 @@ from erpnext.custom_modules.facturation.template_validators.registry import (
 from erpnext.custom_modules.facturation.template_validators import (  # noqa: F401,E402
 	facture_achat,
 	facture_vente,
+	ledger,
 	mensuelle,
 	releve_achat,
 	releve_bancaire,

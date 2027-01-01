@@ -1,0 +1,249 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2027-01-01 19:15:00.000000",
+ "doctype": "DocType",
+ "document_type": "Document",
+ "engine": "InnoDB",
+ "field_order": [
+  "mvt",
+  "journal",
+  "posting_date",
+  "ledger_type",
+  "column_break_main",
+  "reference_number",
+  "entreprise",
+  "exercice",
+  "status",
+  "section_file",
+  "attachment",
+  "file_name",
+  "description",
+  "section_ocr",
+  "ocr_status",
+  "ocr_confidence",
+  "column_break_ocr",
+  "ocr_raw_json",
+  "section_import",
+  "import_status",
+  "imported_batch",
+  "column_break_import",
+  "total_debit",
+  "total_credit",
+  "balance_diff",
+  "validation_summary"
+ ],
+ "fields": [
+  {
+   "fieldname": "mvt",
+   "fieldtype": "Data",
+   "label": "MVT",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "journal",
+   "fieldtype": "Data",
+   "label": "Journal",
+   "read_only": 1,
+   "default": "LG"
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Date pi\u00e8ce",
+   "reqd": 1,
+   "default": "Today",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ledger_type",
+   "fieldtype": "Select",
+   "label": "Type de Ledger",
+   "options": "Grand Livre\nBalance\nJournal",
+   "default": "Grand Livre",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference_number",
+   "fieldtype": "Data",
+   "label": "R\u00e9f\u00e9rence",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "entreprise",
+   "fieldtype": "Link",
+   "label": "Entreprise",
+   "options": "Entreprise",
+   "read_only": 1
+  },
+  {
+   "fieldname": "exercice",
+   "fieldtype": "Link",
+   "label": "Exercice",
+   "options": "Exercice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Statut",
+   "options": "Pending\nProcessed\nRejected",
+   "default": "Pending",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "section_file",
+   "fieldtype": "Section Break",
+   "label": "Document Ledger"
+  },
+  {
+   "fieldname": "attachment",
+   "fieldtype": "Attach",
+   "label": "Fichier (XLSX / PDF)"
+  },
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "label": "Nom fichier",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "section_ocr",
+   "fieldtype": "Section Break",
+   "label": "Extraction OCR / VLM"
+  },
+  {
+   "fieldname": "ocr_status",
+   "fieldtype": "Select",
+   "label": "Statut OCR",
+   "options": "Non traite\nEn cours\nTermine\nEchec",
+   "default": "Non traite",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ocr_confidence",
+   "fieldtype": "Float",
+   "label": "Confiance OCR"
+  },
+  {
+   "fieldname": "column_break_ocr",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ocr_raw_json",
+   "fieldtype": "Long Text",
+   "label": "OCR Raw JSON"
+  },
+  {
+   "fieldname": "section_import",
+   "fieldtype": "Section Break",
+   "label": "Import & Validation vs Ledger Actuel"
+  },
+  {
+   "fieldname": "import_status",
+   "fieldtype": "Select",
+   "label": "Statut Import",
+   "options": "Not Imported\nValidated\nMismatch\nImported\nError",
+   "default": "Not Imported",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "imported_batch",
+   "fieldtype": "Data",
+   "label": "Batch Import\u00e9",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_import",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_debit",
+   "fieldtype": "Currency",
+   "label": "Total D\u00e9bit",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_credit",
+   "fieldtype": "Currency",
+   "label": "Total Cr\u00e9dit",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "balance_diff",
+   "fieldtype": "Currency",
+   "label": "\u00c9cart D\u00e9bit/Cr\u00e9dit",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "validation_summary",
+   "fieldtype": "Long Text",
+   "label": "R\u00e9sum\u00e9 Validation",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2027-01-01 19:15:00.000000",
+ "modified_by": "Administrator",
+ "module": "Facturation",
+ "name": "Ledger",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

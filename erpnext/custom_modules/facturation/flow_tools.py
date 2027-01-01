@@ -493,3 +493,10 @@ save_mensuelle = _make_save_tool(
 	"save_mensuelle",
 	"Save extracted monthly declaration fields, lignes, and controles onto an existing Mensuelle document.",
 )
+
+
+save_ledger = _make_save_tool(
+	"Ledger",
+	"save_ledger",
+	"Save VLM-extracted Ledger header metadata (reference, ledger_type, totals) onto an existing Ledger document.",
+)

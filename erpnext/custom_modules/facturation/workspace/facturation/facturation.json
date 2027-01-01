@@ -81,9 +81,24 @@
    "link_type": "Page",
    "link_to": "mensuelle-view",
    "hidden": 0
+  },
+  {
+   "type": "Card Break",
+   "label": "Reports",
+   "icon": "book-open",
+   "hidden": 0,
+   "link_type": "DocType",
+   "link_to": ""
+  },
+  {
+   "type": "Link",
+   "label": "Ledger",
+   "link_type": "DocType",
+   "link_to": "Ledger",
+   "hidden": 0
   }
  ],
- "modified": "2027-01-01 18:20:00.000000",
+ "modified": "2027-01-01 19:15:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Facturation",

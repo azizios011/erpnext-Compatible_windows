@@ -60,6 +60,7 @@ JOURNAL_BY_DOCTYPE = {
 	"Remise de Cheque": "BQ",
 	"Versement Espece": "BQ",
 	"Mensuelle": "DC",
+	"Ledger": "LG",
 }
 
 # Entry doctype each Facturation document feeds in the Entries workspace
@@ -77,6 +78,7 @@ ENTRY_DOCTYPE_BY_DOCTYPE = {
 	"Remise de Cheque": "Treasury Transaction",
 	"Versement Espece": "Treasury Transaction",
 	"Mensuelle": "Declaration Transaction",
+	"Ledger": "Ecriture Comptable",
 }
 
 

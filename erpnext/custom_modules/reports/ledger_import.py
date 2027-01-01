@@ -80,7 +80,7 @@ def _column_map() -> tuple[dict[str, str], tuple[str, ...]]:
 	the Import Configuration docstring); the hard-coded defaults keep the
 	behavior identical otherwise."""
 	aliases, required = dict(HEADER_ALIASES), REQUIRED_HEADERS
-	config = get_import_config("Grand Livre", raise_when_missing=False)
+	config = get_import_config("Grand Livre", raise_when_missing=False) or get_import_config("Ledger", raise_when_missing=False)
 	if config and config.get("columns"):
 		from_config = alias_map(config)
 		if from_config:
@@ -565,3 +565,48 @@ def _flagged_import_rows(context: dict) -> list[str]:
 	)
 	linked = [name for name in flagged_linked_rows(context) if name not in flagged]
 	return flagged + linked
+
+@frappe.whitelist()
+def validate_against_existing_ledger(file_url: str) -> dict:
+	"""Validate an uploaded Ledger XLSX against the current Ecriture Comptable
+	rows for the active Entreprise/Exercice context."""
+	check_import_roles()
+	context = require_context()
+	analysis = _analyze(file_url, context, create_journals=0)
+	cur = frappe.db.sql(
+		"""SELECT COUNT(*) AS cnt,
+		          COALESCE(SUM(debit), 0) AS total_debit,
+		          COALESCE(SUM(credit), 0) AS total_credit
+		   FROM `tabEcriture Comptable`
+		   WHERE entreprise = %s AND exercice = %s""",
+		(context["entreprise"], context["exercice"]),
+		as_dict=True,
+	)[0]
+	up_rows = cint(analysis.get("row_count") or len(analysis.get("rows") or []))
+	up_debit = flt(analysis.get("total_debit") or 0, 3)
+	up_credit = flt(analysis.get("total_credit") or 0, 3)
+	cur_rows = cint(cur.get("cnt") or 0)
+	cur_debit = flt(cur.get("total_debit") or 0, 3)
+	cur_credit = flt(cur.get("total_credit") or 0, 3)
+	debit_diff = flt(up_debit - cur_debit, 3)
+	credit_diff = flt(up_credit - cur_credit, 3)
+	matches = (
+		abs(debit_diff) <= TOTAL_TOLERANCE
+		and abs(credit_diff) <= TOTAL_TOLERANCE
+		and up_rows == cur_rows
+		and not (analysis.get("errors") or [])
+	)
+	return {
+		"ok": not (analysis.get("errors") or []),
+		"matches_current": matches,
+		"uploaded_rows": up_rows,
+		"uploaded_debit": up_debit,
+		"uploaded_credit": up_credit,
+		"current_rows": cur_rows,
+		"current_debit": cur_debit,
+		"current_credit": cur_credit,
+		"debit_diff": debit_diff,
+		"credit_diff": credit_diff,
+		"errors": analysis.get("errors") or [],
+		"warnings": analysis.get("warnings") or [],
+	}

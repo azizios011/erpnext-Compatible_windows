@@ -832,16 +832,61 @@ def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str 
 		"Remise de Cheque": ("Treasury Print Format", "bank"),
 		"Versement Espece": ("Treasury Print Format", "bank"),
 		"Mensuelle": ("Declaration Print Format", "month"),
+		"Ledger": ("Declaration Print Format", "month"),
 	}
 	if doctype in pf_map and not (tab_schema or "").strip():
 		pf_dt, link_field = pf_map[doctype]
-		pf_filters: dict[str, Any] = {"category": doctype}
+		meta_pf = frappe.get_meta(pf_dt)
+		pf_fields = ["name", "template_title", "extraction_schema", "editor_mode", "html_code", "python_code"]
+		for opt in ("status", "validation_status", "is_default"):
+			if meta_pf.has_field(opt):
+				pf_fields.append(opt)
+		candidates = []
 		link_val = doc.get(link_field)
-		if link_val:
-			pf_filters[link_field] = link_val
-		pf_rows = frappe.get_all(pf_dt, filters=pf_filters, fields=["name", "template_title", "extraction_schema"], limit_page_length=1)
-		if pf_rows and (pf_rows[0].get("extraction_schema") or "").strip():
-			parts.append(f"**Matched Template Schema ({pf_rows[0].get('template_title') or pf_rows[0].name}):**\n```json\n{pf_rows[0].extraction_schema[:3000]}\n```")
+		if link_val and meta_pf.has_field(link_field):
+			candidates = frappe.get_all(
+				pf_dt,
+				filters={"category": doctype, link_field: link_val},
+				fields=pf_fields,
+				order_by="modified desc",
+				limit_page_length=3,
+			)
+		if not candidates:
+			candidates = frappe.get_all(
+				pf_dt,
+				filters={"category": doctype},
+				fields=pf_fields,
+				order_by="modified desc",
+				limit_page_length=5,
+			)
+		if candidates:
+			# Prefer Active + Passed validation + default templates
+			candidates.sort(
+				key=lambda r: (
+					1 if r.get("status") == "Active" else 0,
+					1 if str(r.get("validation_status") or "").startswith("Passed") else 0,
+					1 if r.get("is_default") else 0,
+				),
+				reverse=True,
+			)
+			best_pf = candidates[0]
+			pf_label = best_pf.get("template_title") or best_pf.name
+			if (best_pf.get("extraction_schema") or "").strip():
+				parts.append(
+					f"**Matched Print Format Schema ({pf_label} · {best_pf.get('editor_mode') or 'HTML/CSS'}):**\n```json\n{best_pf.extraction_schema[:3500]}\n```"
+				)
+			# Extract template-meta & Jinja placeholder field hints for higher OCR accuracy
+			import re as _re
+			code_blob = (best_pf.get("html_code") or "") if (best_pf.get("editor_mode") != "Python") else (best_pf.get("python_code") or "")
+			hints: list[str] = []
+			m_meta = _re.search(r'<script[^>]*id=["\']template-meta["\'][^>]*>(.*?)</script>', code_blob, _re.S | _re.I)
+			if m_meta:
+				hints.append("template-meta JSON:\n" + m_meta.group(1).strip()[:2000])
+			placeholders = sorted(set(_re.findall(r'\{\{\s*((?:header|line|totals|extra)\.[a-zA-Z0-9_]+)', code_blob)))
+			if placeholders:
+				hints.append("Expected fields from Print Format: " + ", ".join(placeholders[:60]))
+			if hints:
+				parts.append(f"**Print Format Detection Hints ({pf_label}):**\n" + "\n".join(hints))
 
 	# 3. Local PyMuPDF / RapidOCR extracted text so both VLM and text LLMs see document contents
 	if file_url:

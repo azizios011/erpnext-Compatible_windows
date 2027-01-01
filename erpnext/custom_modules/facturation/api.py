@@ -36,6 +36,7 @@ def get_upload_targets() -> dict:
 		"Receivable": ("Facture Vente", "RS Vente", "Releve Vente"),
 		"Treasury": ("Releve Bancaire", "Remise de Cheque", "Versement Espece"),
 		"Declaration": ("Mensuelle",),
+		"Reports": ("Ledger",),
 	}
 	out = []
 	for group, doctypes in groups.items():

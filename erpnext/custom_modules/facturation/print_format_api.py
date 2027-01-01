@@ -210,7 +210,7 @@ PRINT_FORMAT_SECTIONS: dict[str, dict] = {
 	},
 	"Declaration": {
 		"doctype": "Declaration Print Format",
-		"category_options": ("Mensuelle",),
+		"category_options": ("Mensuelle", "Ledger"),
 		"single_layout": True,
 		"owner_fields": ("month",),
 	},

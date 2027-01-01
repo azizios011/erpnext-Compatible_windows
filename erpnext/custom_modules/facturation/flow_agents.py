@@ -80,6 +80,7 @@ def get_agents() -> list[Agent]:
 			flow_tools.save_lettre_de_change,
 			flow_tools.save_versement_espece,
 			flow_tools.save_mensuelle,
+			flow_tools.save_ledger,
 		],
 		max_iterations=30,
 	)
