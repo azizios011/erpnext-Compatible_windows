@@ -26,6 +26,17 @@
    "link_count": 0
   },
   {
+   "type": "Link",
+   "label": "Print Formats",
+   "link_type": "Page",
+   "link_to": "print-formats-view",
+   "icon": "printer",
+   "hidden": 0,
+   "onboard": 0,
+   "is_query_report": 0,
+   "link_count": 0
+  },
+  {
    "type": "Card Break",
    "label": "Payable",
    "icon": "truck",
@@ -34,26 +45,12 @@
    "link_to": ""
   },
   {
-   "type": "Link",
-   "label": "Payable Print Format",
-   "link_type": "DocType",
-   "link_to": "Payable Print Format",
-   "hidden": 0
-  },
-  {
    "type": "Card Break",
    "label": "Receivable",
    "icon": "users",
    "hidden": 0,
    "link_type": "DocType",
    "link_to": ""
-  },
-  {
-   "type": "Link",
-   "label": "Receivable Print Format",
-   "link_type": "DocType",
-   "link_to": "Receivable Print Format",
-   "hidden": 0
   },
   {
    "type": "Card Break",
@@ -71,13 +68,6 @@
    "hidden": 0
   },
   {
-   "type": "Link",
-   "label": "Treasury Print Format",
-   "link_type": "DocType",
-   "link_to": "Treasury Print Format",
-   "hidden": 0
-  },
-  {
    "type": "Card Break",
    "label": "Declaration",
    "icon": "file-text",
@@ -91,16 +81,9 @@
    "link_type": "Page",
    "link_to": "mensuelle-view",
    "hidden": 0
-  },
-  {
-   "type": "Link",
-   "label": "Declaration Print Format",
-   "link_type": "DocType",
-   "link_to": "Declaration Print Format",
-   "hidden": 0
   }
  ],
- "modified": "2026-12-22 14:40:00.000000",
+ "modified": "2027-01-01 18:20:00.000000",
  "modified_by": "Administrator",
  "module": "Facturation",
  "name": "Facturation",
@@ -154,7 +137,7 @@
   },
   {
    "type": "Link",
-   "label": "Relevé Achat",
+   "label": "Relev\u00e9 Achat",
    "link_type": "DocType",
    "link_to": "Releve Achat",
    "child": 1,
@@ -203,7 +186,7 @@
   },
   {
    "type": "Link",
-   "label": "Relevé Vente",
+   "label": "Relev\u00e9 Vente",
    "link_type": "DocType",
    "link_to": "Releve Vente",
    "child": 1,
@@ -222,7 +205,7 @@
   },
   {
    "type": "Link",
-   "label": "Relevé Bancaire",
+   "label": "Relev\u00e9 Bancaire",
    "link_type": "DocType",
    "link_to": "Releve Bancaire",
    "child": 1,
@@ -232,7 +215,7 @@
   },
   {
    "type": "Link",
-   "label": "Remise de Chèque",
+   "label": "Remise de Ch\u00e8que",
    "link_type": "DocType",
    "link_to": "Remise de Cheque",
    "child": 1,

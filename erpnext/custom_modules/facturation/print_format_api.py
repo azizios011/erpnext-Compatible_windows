@@ -175,3 +175,221 @@ def _xlsx_to_pdf(xlsx_path: str, out_dir: str) -> str | None:
 		return None
 	pdf_path = os.path.splitext(xlsx_path)[0] + ".pdf"
 	return pdf_path if os.path.isfile(pdf_path) else None
+
+# ── Unified Facturation Print Format Studio API ──────────────────────────────
+
+PRINT_FORMAT_SECTIONS: dict[str, dict] = {
+	"Payable": {
+		"doctype": "Payable Print Format",
+		"category_options": ("Facture Achat", "RS Achat", "Releve Achat"),
+		"single_layout": False,
+		"owner_fields": ("supplier",),
+	},
+	"Receivable": {
+		"doctype": "Receivable Print Format",
+		"category_options": ("Facture Vente", "RS Vente", "Releve Vente"),
+		"single_layout": True,
+		"owner_fields": ("client",),
+	},
+	"Treasury": {
+		"doctype": "Treasury Print Format",
+		"category_options": ("Releve Bancaire", "Remise de Cheque", "Versement Espece"),
+		"single_layout": False,
+		"owner_fields": ("bank", "beneficiary"),
+	},
+	"Declaration": {
+		"doctype": "Declaration Print Format",
+		"category_options": ("Mensuelle",),
+		"single_layout": True,
+		"owner_fields": ("month",),
+	},
+}
+
+_SECTION_BY_DOCTYPE = {cfg["doctype"]: sec for sec, cfg in PRINT_FORMAT_SECTIONS.items()}
+
+
+def _owner_label(doc: dict, owner_fields: tuple[str, ...]) -> str:
+	if doc.get("is_default"):
+		return _("Default")
+	parts = [str(doc.get(f)) for f in owner_fields if doc.get(f)]
+	return " · ".join(parts)
+
+
+@frappe.whitelist()
+def get_print_format_metadata() -> dict:
+	"""Return section -> doctype metadata driving the unified Print Formats UI."""
+	sections = []
+	for section, cfg in PRINT_FORMAT_SECTIONS.items():
+		sections.append(
+			{
+				"section": section,
+				"doctype": cfg["doctype"],
+				"category_options": list(cfg["category_options"]),
+				"single_layout": bool(cfg["single_layout"]),
+				"owner_fields": list(cfg["owner_fields"]),
+			}
+		)
+	return {"sections": sections, "editor_modes": ["HTML/CSS", "Python"]}
+
+
+@frappe.whitelist()
+def list_print_formats(
+	section: str = "",
+	editor_mode: str = "",
+	status: str = "",
+	search: str = "",
+) -> dict:
+	"""List all Print Formats across Payable, Receivable, Treasury, Declaration."""
+	rows: list[dict] = []
+	q = (search or "").strip().lower()
+
+	for sec, cfg in PRINT_FORMAT_SECTIONS.items():
+		if section and sec != section:
+			continue
+		dt = cfg["doctype"]
+		if not frappe.db.exists("DocType", dt):
+			continue
+		if not frappe.has_permission(dt, "read"):
+			continue
+		meta = frappe.get_meta(dt)
+		fields = ["name", "category", "editor_mode", "modified"]
+		for opt_f in (
+			"template_title",
+			"layout_id",
+			"status",
+			"validation_status",
+			"is_default",
+			*cfg["owner_fields"],
+		):
+			if meta.has_field(opt_f):
+				fields.append(opt_f)
+
+		filters: dict = {}
+		if editor_mode:
+			filters["editor_mode"] = editor_mode
+		if status and meta.has_field("status"):
+			filters["status"] = status
+
+		docs = frappe.get_all(dt, filters=filters, fields=fields, order_by="modified desc")
+		for d in docs:
+			title = d.get("template_title") or d.get("name")
+			owner = _owner_label(d, cfg["owner_fields"])
+			if q:
+				haystack = f"{title} {d.get('name')} {sec} {d.get('category') or ''} {owner} {d.get('editor_mode') or ''}".lower()
+				if q not in haystack:
+					continue
+			rows.append(
+				{
+					"name": d.get("name"),
+					"doctype": dt,
+					"section": sec,
+					"category": d.get("category") or "",
+					"template_title": title,
+					"layout_id": d.get("layout_id") or "default",
+					"editor_mode": d.get("editor_mode") or "HTML/CSS",
+					"status": d.get("status") or "Draft",
+					"validation_status": d.get("validation_status") or "Not Validated",
+					"owner_label": owner,
+					"is_default": int(d.get("is_default") or 0),
+					"modified": str(d.get("modified") or ""),
+				}
+			)
+
+	rows.sort(key=lambda r: r.get("modified") or "", reverse=True)
+	return {"rows": rows, "total": len(rows)}
+
+
+@frappe.whitelist()
+def get_print_format(doctype: str, name: str) -> dict:
+	"""Fetch full editor record for a Print Format."""
+	if doctype not in PRINT_FORMAT_DOCTYPES:
+		frappe.throw(_("{0} is not a Facturation Print Format doctype.").format(_(doctype)))
+	if not frappe.has_permission(doctype, "read", name):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+	doc = frappe.get_doc(doctype, name)
+	sec = _SECTION_BY_DOCTYPE.get(doctype, "")
+	cfg = PRINT_FORMAT_SECTIONS.get(sec, {})
+	return {
+		"name": doc.name,
+		"doctype": doctype,
+		"section": sec,
+		"category": doc.get("category") or "",
+		"template_title": doc.get("template_title") or "",
+		"layout_id": doc.get("layout_id") or "default",
+		"editor_mode": doc.get("editor_mode") or "HTML/CSS",
+		"status": doc.get("status") or "Draft",
+		"is_default": int(doc.get("is_default") or 0),
+		"supplier": doc.get("supplier") or "",
+		"client": doc.get("client") or "",
+		"bank": doc.get("bank") or "",
+		"beneficiary": doc.get("beneficiary") or "",
+		"month": doc.get("month") or "",
+		"logo": doc.get("logo") or "",
+		"html_code": doc.get("html_code") or "",
+		"css_code": doc.get("css_code") or "",
+		"python_code": doc.get("python_code") or "",
+		"validation_status": doc.get("validation_status") or "Not Validated",
+		"validation_log": doc.get("validation_log") or "",
+		"extraction_schema": doc.get("extraction_schema") or "",
+		"validated_hash": doc.get("validated_hash") or "",
+		"validated_on": str(doc.get("validated_on") or ""),
+		"single_layout": bool(cfg.get("single_layout")),
+		"modified": str(doc.get("modified") or ""),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_print_format(payload: str | dict) -> dict:
+	"""Create or update a Print Format in the target section doctype."""
+	frappe.only_for("System Manager")
+	data = json.loads(payload) if isinstance(payload, str) else (payload or {})
+	dt = data.get("doctype") or ""
+	if dt not in PRINT_FORMAT_DOCTYPES:
+		sec = data.get("section") or ""
+		if sec in PRINT_FORMAT_SECTIONS:
+			dt = PRINT_FORMAT_SECTIONS[sec]["doctype"]
+		else:
+			frappe.throw(_("Invalid Print Format section or doctype."))
+
+	name = (data.get("name") or "").strip()
+	if name and frappe.db.exists(dt, name):
+		doc = frappe.get_doc(dt, name)
+	else:
+		doc = frappe.new_doc(dt)
+
+	editable_fields = (
+		"category",
+		"template_title",
+		"layout_id",
+		"editor_mode",
+		"status",
+		"is_default",
+		"supplier",
+		"client",
+		"bank",
+		"beneficiary",
+		"month",
+		"logo",
+		"html_code",
+		"css_code",
+		"python_code",
+	)
+	for field in editable_fields:
+		if field in data and doc.meta.has_field(field):
+			doc.set(field, data[field])
+
+	if doc.is_new():
+		doc.insert()
+	else:
+		doc.save()
+	return get_print_format(dt, doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_print_format(doctype: str, name: str) -> dict:
+	"""Delete a Facturation Print Format."""
+	frappe.only_for("System Manager")
+	if doctype not in PRINT_FORMAT_DOCTYPES:
+		frappe.throw(_("{0} is not a Facturation Print Format doctype.").format(_(doctype)))
+	frappe.delete_doc(doctype, name)
+	return {"ok": True, "deleted": name}
