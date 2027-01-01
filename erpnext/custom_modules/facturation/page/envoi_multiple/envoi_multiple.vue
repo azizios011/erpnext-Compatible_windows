@@ -277,6 +277,63 @@ function chunks(list, size) {
 	return batches;
 }
 
+async function open_ocr_helper() {
+	if (!window.erpnext?.facturation?.open_ai_ocr_panel) {
+		frappe.msgprint(__("Module OCR Helper indisponible. Rechargez la page."));
+		return;
+	}
+	if (!items.value.length) {
+		frappe.msgprint(__("Importez d'abord des documents."));
+		return;
+	}
+	const target_doctype = doctype.value;
+	window.erpnext.facturation.open_ai_ocr_panel({
+		mode: "ocr_only",
+		doctype: target_doctype,
+		getFiles: async () => {
+			const pending = items.value.filter((item) => !item.done && !item.error && !item.file_url);
+			for (const item of pending) {
+				item.status = "uploading";
+				await upload_one(item);
+			}
+			return items.value
+				.filter((item) => item.file_url && !item.done)
+				.map((item) => ({ uid: item.uid || item.name, file_url: item.file_url, file_name: item.name || item.file?.name || "" }));
+		},
+		onApplyAssignments: async (assignments) => {
+			const groups = {};
+			assignments.forEach((a) => {
+				const t = a.target_doctype || target_doctype;
+				if (!a.file_url) return;
+				groups[t] = groups[t] || [];
+				groups[t].push(a.file_url);
+			});
+			const target_month = parseInt(month.value, 10);
+			const target_year = parseInt(year.value, 10);
+			let ok_total = 0;
+			for (const [dt, urls] of Object.entries(groups)) {
+				for (const batch of chunks(urls, 50)) {
+					const result = await frappe.xcall(
+						"erpnext.custom_modules.facturation.api.send_documents",
+						{ doctype: dt, month: target_month, year: target_year, files: JSON.stringify(batch) }
+					);
+					(result?.results || []).forEach((row) => {
+						const item = items.value.find((q) => q.file_url === row.file_url);
+						if (item && row.ok) {
+							item.done = true;
+							item.status = "sent";
+							item.docname = row.name;
+							ok_total += 1;
+						}
+					});
+				}
+			}
+			summary.value = __("{0} document(s) organisé(s) et envoyé(s)", [ok_total]);
+			frappe.show_alert({ message: summary.value, indicator: "green" });
+		},
+	});
+}
+
 async function send() {
 	if (!can_send.value || sending.value) return;
 	const target_doctype = doctype.value;
@@ -644,6 +701,14 @@ onUnmounted(() => {
 							@click="cancel"
 						>
 							{{ __("Annuler") }}
+						</button>
+						<button
+							type="button"
+							class="em-btn em-btn-outline h-9 px-3.5 text-[12px]"
+							:disabled="!items.length || sending"
+							@click="open_ocr_helper"
+						>
+							{{ __("OCR Helper") }}
 						</button>
 						<button
 							type="button"

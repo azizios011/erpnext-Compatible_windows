@@ -412,6 +412,19 @@ erpnext.facturation.print_format_form = function (frm) {
 				"erpnext.custom_modules.facturation.print_format_api.preview_print_format"
 			);
 		});
+		frm.add_custom_button(__("AI Generate"), () => {
+			if (erpnext.facturation.open_ai_ocr_panel) {
+				erpnext.facturation.open_ai_ocr_panel({
+					mode: "generate",
+					doctype: frm.doctype,
+					templateContext: {
+						name: frm.is_new() ? "" : frm.doc.name,
+						category: frm.doc.category || "",
+						editor_mode: frm.doc.editor_mode || "HTML/CSS",
+					},
+				});
+			}
+		});
 	}
 	add_prompt_dropdown(frm);
 };
@@ -519,6 +532,27 @@ erpnext.facturation.list_settings = function (doctype) {
 						erpnext.facturation.filter_panel(listview);
 					});
 				});
+			});
+			safe(function () {
+				const openHelper = function () {
+					if (!erpnext.facturation.open_ai_ocr_panel) return;
+					let names = (listview.get_checked_items(true) || []).filter(Boolean);
+					if (!names.length) {
+						names = (listview.data || []).map((d) => d.name).filter(Boolean).slice(0, 50);
+					}
+					if (!names.length) {
+						frappe.msgprint(__("Aucun document à analyser."));
+						return;
+					}
+					erpnext.facturation.open_ai_ocr_panel({
+						mode: "extract",
+						doctype: doctype,
+						names: names,
+						onMoved: () => listview.refresh(),
+					});
+				};
+				listview.page.add_inner_button(__("AI & OCR Helper"), openHelper);
+				listview.page.add_actions_menu_item(__("AI & OCR Helper"), openHelper);
 			});
 			if (doctype === "Facture Achat" || doctype === "Facture Vente") {
 				const is_achat = doctype === "Facture Achat";
