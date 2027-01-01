@@ -248,6 +248,23 @@
 		if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 	}
 
+	function readActiveTabPromptAndSchema() {
+		let tabPrompt = "";
+		let tabSchema = "";
+		try {
+			document.querySelectorAll("pre").forEach((pre) => {
+				const txt = (pre.textContent || "").trim();
+				if (!txt) return;
+				if (!tabSchema && (txt.startsWith("{") || txt.startsWith("[")) && txt.length > 20) {
+					tabSchema = txt;
+				} else if (!tabPrompt && (txt.includes("VLM") || txt.includes("OCR") || txt.includes("extracteur") || txt.includes("JSON")) && txt.length > 40) {
+					tabPrompt = txt;
+				}
+			});
+		} catch {}
+		return { tabPrompt, tabSchema };
+	}
+
 	function closeExistingPanel() {
 		stopPolling();
 		const existing = document.getElementById(PANEL_ID);
@@ -598,6 +615,7 @@
 				const btn = body.querySelector("#ao-run");
 				btn.disabled = true;
 				try {
+					const tabData = readActiveTabPromptAndSchema();
 					const res = await frappe.xcall(API_BASE + "run_ai_helper", {
 						mode,
 						doctype,
@@ -606,6 +624,8 @@
 						names: JSON.stringify(state.selectedNames),
 						prompt: body.querySelector("#ao-prompt").value || "",
 						template_context: JSON.stringify(opts.templateContext || {}),
+						tab_prompt: tabData.tabPrompt,
+						tab_schema: tabData.tabSchema,
 					});
 					if (!res.ok) {
 						state.runInfo = { status: "Error", error: res.error, flow_url: res.flow_url };

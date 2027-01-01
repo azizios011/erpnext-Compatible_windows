@@ -792,6 +792,68 @@ def move_facturation_document(source_doctype: str, name: str, target_doctype: st
 	return {"ok": True, "source_doctype": source_doctype, "target_doctype": target_doctype, "name": new_doc.name, "mvt": new_doc.get("mvt") or new_doc.name}
 
 
+def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str = "", tab_schema: str = "") -> tuple[str, list[str]]:
+	"""Collect per-document prompt/schema (from tab, Print Format, Template Prompt, validator) + OCR text + File names."""
+	parts: list[str] = []
+	attachment_files: list[str] = []
+
+	if not frappe.db.exists(doctype, docname):
+		return f"Document `{docname}` not found.", []
+
+	doc = frappe.get_doc(doctype, docname)
+	file_url = doc.get("attachment") or doc.get("source_file") or ""
+	if file_url:
+		file_names = frappe.get_all(
+			"File",
+			filters={"file_url": file_url},
+			pluck="name",
+			limit_page_length=1,
+		)
+		if file_names:
+			attachment_files.extend(file_names)
+
+	parts.append(f"### Document: {doctype} `{docname}` (MVT: `{doc.get('mvt') or docname}`, File: `{doc.get('file_name') or file_url or 'none'}`)")
+
+	# 1. Exact prompt & JSON schema from the document's JSON & Prompt tab (when provided)
+	if (tab_prompt or "").strip():
+		parts.append("**Document Tab Prompt:**\n" + tab_prompt.strip()[:3500])
+	if (tab_schema or "").strip():
+		parts.append("**Document JSON Schema:**\n```json\n" + tab_schema.strip()[:4500] + "\n```")
+
+	# 2. Check supplier/client/bank/month-specific Print Format extraction_schema if any
+	pf_map = {
+		"Facture Achat": ("Payable Print Format", "supplier"),
+		"RS Achat": ("Payable Print Format", "supplier"),
+		"Releve Achat": ("Payable Print Format", "supplier"),
+		"Facture Vente": ("Receivable Print Format", "client"),
+		"RS Vente": ("Receivable Print Format", "client"),
+		"Releve Vente": ("Receivable Print Format", "client"),
+		"Releve Bancaire": ("Treasury Print Format", "bank"),
+		"Remise de Cheque": ("Treasury Print Format", "bank"),
+		"Versement Espece": ("Treasury Print Format", "bank"),
+		"Mensuelle": ("Declaration Print Format", "month"),
+	}
+	if doctype in pf_map and not (tab_schema or "").strip():
+		pf_dt, link_field = pf_map[doctype]
+		pf_filters: dict[str, Any] = {"category": doctype}
+		link_val = doc.get(link_field)
+		if link_val:
+			pf_filters[link_field] = link_val
+		pf_rows = frappe.get_all(pf_dt, filters=pf_filters, fields=["name", "template_title", "extraction_schema"], limit_page_length=1)
+		if pf_rows and (pf_rows[0].get("extraction_schema") or "").strip():
+			parts.append(f"**Matched Template Schema ({pf_rows[0].get('template_title') or pf_rows[0].name}):**\n```json\n{pf_rows[0].extraction_schema[:3000]}\n```")
+
+	# 3. Local PyMuPDF / RapidOCR extracted text so both VLM and text LLMs see document contents
+	if file_url:
+		disk_path = _resolve_file_path(file_url)
+		if disk_path:
+			ext = _extract_text_from_file(disk_path)
+			if (ext.get("text") or "").strip():
+				parts.append(f"**Local OCR Text ({ext.get('source')}, {ext.get('pages')} page(s)):**\n```text\n{ext['text'][:6000]}\n```")
+
+	return "\n\n".join(parts), attachment_files
+
+
 @frappe.whitelist(methods=["POST"])
 def run_ai_helper(
 	mode: str,
@@ -801,6 +863,8 @@ def run_ai_helper(
 	names: str | list[str] = "[]",
 	prompt: str = "",
 	template_context: str | dict[str, Any] = "{}",
+	tab_prompt: str = "",
+	tab_schema: str = "",
 ) -> dict[str, Any]:
 	"""Launch a real Frappe Flow session with the chosen Agent & Model."""
 	from frappe.flow.lib.session import new_session
@@ -808,22 +872,56 @@ def run_ai_helper(
 	name_list = json.loads(names) if isinstance(names, str) else list(names or [])
 	tpl_ctx = json.loads(template_context) if isinstance(template_context, str) else dict(template_context or {})
 
+	attachments: list[str] = []
+	ref_doctype: str | None = None
+	ref_name: str | None = None
+
 	if mode == "extract":
 		if doctype not in FACTURATION_DOCTYPES:
 			frappe.throw(_("Unsupported Facturation DocType: {0}").format(doctype))
 		selected_agent = agent or ("erpnext/facturation-vlm" if frappe.db.exists("Flow Agent", "erpnext/facturation-vlm") else None)
 		title = f"Facturation VLM · {doctype} ({len(name_list)})"
-		doc_lines = "\n".join(f"- {doctype}: `{n}`" for n in name_list)
+
+		# Always include the canonical DocType prompt/contract if no tab_prompt was supplied
+		canonical_prompt = ""
+		if not (tab_prompt or "").strip():
+			try:
+				from erpnext.custom_modules.facturation.flow_tools import get_facturation_prompt
+				from frappe.flow.lib.tool import ToolContext
+
+				pdata = get_facturation_prompt(doctype, ctx=ToolContext(session=None, user=frappe.session.user))
+				canonical_prompt = (pdata.get("prompt") or "").strip()[:3500]
+			except Exception:
+				canonical_prompt = ""
+
+		doc_sections: list[str] = []
+		for idx, n in enumerate(name_list):
+			sec, files = _per_doc_prompt_and_attachments(
+				doctype,
+				n,
+				tab_prompt=tab_prompt if idx == 0 else "",
+				tab_schema=tab_schema if idx == 0 else "",
+			)
+			doc_sections.append(sec)
+			for f in files:
+				if f not in attachments:
+					attachments.append(f)
+
+		if len(name_list) == 1:
+			ref_doctype = doctype
+			ref_name = name_list[0]
+
 		message = (
-			f"Process the following {doctype} document(s) using the Facturation VLM workflow:\n"
-			f"{doc_lines}\n\n"
-			f"1. Call `get_facturation_prompt` for `{doctype}`.\n"
-			f"2. Inspect each document with `get_facturation_document` and verify it really belongs to `{doctype}`.\n"
-			f"3. Extract all fields accurately (Tunisian HT/TVA/Fodec/Timbre/RS/TTC) and save with the matching `save_*` tool.\n"
-			f"4. Update OCR status via `mark_facturation_ocr_status`."
+			f"Process the following {doctype} document(s) using each document's prompt, JSON structure, attached file, and OCR text below:\n\n"
+			+ (f"**Canonical {doctype} Prompt & Contract:**\n{canonical_prompt}\n\n" if canonical_prompt else "")
+			+ "\n\n---\n\n".join(doc_sections)
+			+ "\n\nWorkflow:\n"
+			+ f"1. Verify each document matches `{doctype}`.\n"
+			+ f"2. Call `get_facturation_document` if needed, extract all fields matching the document's prompt/schema (Tunisian 3-decimal precision), and save with the matching `save_*` tool.\n"
+			+ "3. Update OCR status via `mark_facturation_ocr_status`."
 		)
 		if (prompt or "").strip():
-			message += f"\n\nExtra instructions: {prompt.strip()}"
+			message += f"\n\nExtra user instructions: {prompt.strip()}"
 	elif mode == "generate":
 		if doctype not in PRINT_FORMAT_DOCTYPES:
 			frappe.throw(_("Unsupported Print Format DocType: {0}").format(doctype))
@@ -854,7 +952,12 @@ def run_ai_helper(
 
 	try:
 		session = new_session(selected_agent, model=selected_model, title=title[:140])
-		run_doc = session.chat(message)
+		run_doc = session.chat(
+			message,
+			attachments=attachments or None,
+			reference_doctype=ref_doctype,
+			reference_name=ref_name,
+		)
 		return {
 			"ok": True,
 			"session_name": session.name,
