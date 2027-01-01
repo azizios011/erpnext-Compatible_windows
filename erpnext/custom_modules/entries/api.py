@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 
 from erpnext.custom_modules.entries.entry_base import JOURNAL_CODE_BY_DOCTYPE, PAGE_BY_ENTRY_DOCTYPE, PARTY_RULE_BY_DOCTYPE
-from erpnext.custom_modules.facturation.facturation_base import ENTRY_DOCTYPE_BY_DOCTYPE
+from erpnext.custom_modules.facturation.facturation_base import ENTRY_DOCTYPE_BY_DOCTYPE, get_entry_target
 from erpnext.custom_modules.organization.context import (
 	context_for_read,
 	get_accounting_context,

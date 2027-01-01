@@ -300,36 +300,28 @@ async function open_ocr_helper() {
 				.filter((item) => item.file_url && !item.done)
 				.map((item) => ({ uid: item.uid || item.name, file_url: item.file_url, file_name: item.name || item.file?.name || "" }));
 		},
-		onApplyAssignments: async (assignments) => {
-			const groups = {};
+		onApplyAssignments: (assignments) => {
+			let changed = 0;
+			const chosen_types = new Set();
 			assignments.forEach((a) => {
-				const t = a.target_doctype || target_doctype;
-				if (!a.file_url) return;
-				groups[t] = groups[t] || [];
-				groups[t].push(a.file_url);
-			});
-			const target_month = parseInt(month.value, 10);
-			const target_year = parseInt(year.value, 10);
-			let ok_total = 0;
-			for (const [dt, urls] of Object.entries(groups)) {
-				for (const batch of chunks(urls, 50)) {
-					const result = await frappe.xcall(
-						"erpnext.custom_modules.facturation.api.send_documents",
-						{ doctype: dt, month: target_month, year: target_year, files: JSON.stringify(batch) }
-					);
-					(result?.results || []).forEach((row) => {
-						const item = items.value.find((q) => q.file_url === row.file_url);
-						if (item && row.ok) {
-							item.done = true;
-							item.status = "sent";
-							item.docname = row.name;
-							ok_total += 1;
-						}
-					});
+				const item = items.value.find(
+					(q) => (a.file_url && q.file_url === a.file_url) || (a.file_name && q.name === a.file_name)
+				);
+				if (!item) return;
+				const next_dt = a.target_doctype || target_doctype;
+				chosen_types.add(next_dt);
+				if ((item.target_doctype || target_doctype) !== next_dt) {
+					changed += 1;
 				}
+				item.target_doctype = next_dt;
+			});
+			if (chosen_types.size === 1) {
+				doctype.value = [...chosen_types][0];
 			}
-			summary.value = __("{0} document(s) organisé(s) et envoyé(s)", [ok_total]);
-			frappe.show_alert({ message: summary.value, indicator: "green" });
+			summary.value = changed
+				? __("{0} type(s) corrigé(s) — cliquez sur Envoyer pour créer les documents.", [changed])
+				: __("Types vérifiés — cliquez sur Envoyer pour créer les documents.");
+			frappe.show_alert({ message: summary.value, indicator: changed ? "blue" : "green" });
 		},
 	});
 }
@@ -351,45 +343,55 @@ async function send() {
 	}
 
 	const ready = items.value.filter((item) => item.file_url && !item.done);
-	for (const batch of chunks(ready, 50)) {
-		try {
-			const result = await frappe.xcall(
-				"erpnext.custom_modules.facturation.api.send_documents",
-				{
-					doctype: target_doctype,
-					month: target_month,
-					year: target_year,
-					files: JSON.stringify(batch.map((item) => item.file_url)),
-				}
-			);
-			(result?.results || []).forEach((row) => {
-				const item = items.value.find((q) => q.file_url === row.file_url);
-				if (!item) return;
-				if (row.ok) {
-					item.done = true;
-					item.status = "sent";
-					item.docname = row.name;
-				} else {
-					item.error = row.error || __("Échec de création");
-					item.file_url = "";
+	const by_doctype = {};
+	ready.forEach((item) => {
+		const dt = item.target_doctype || target_doctype;
+		by_doctype[dt] = by_doctype[dt] || [];
+		by_doctype[dt].push(item);
+	});
+	const sent_doctypes = Object.keys(by_doctype);
+	for (const [dt, group_items] of Object.entries(by_doctype)) {
+		for (const batch of chunks(group_items, 50)) {
+			try {
+				const result = await frappe.xcall(
+					"erpnext.custom_modules.facturation.api.send_documents",
+					{
+						doctype: dt,
+						month: target_month,
+						year: target_year,
+						files: JSON.stringify(batch.map((item) => item.file_url)),
+					}
+				);
+				(result?.results || []).forEach((row) => {
+					const item = items.value.find((q) => q.file_url === row.file_url);
+					if (!item) return;
+					if (row.ok) {
+						item.done = true;
+						item.status = "sent";
+						item.docname = row.name;
+					} else {
+						item.error = row.error || __("Échec de création");
+						item.file_url = "";
+						item.status = "error";
+					}
+				});
+			} catch (error) {
+				batch.forEach((item) => {
+					item.error = error?.message || __("Échec de création");
 					item.status = "error";
-				}
-			});
-		} catch (error) {
-			batch.forEach((item) => {
-				item.error = error?.message || __("Échec de création");
-				item.status = "error";
-			});
+				});
+			}
 		}
 	}
+	const final_open_dt = sent_doctypes.length === 1 ? sent_doctypes[0] : target_doctype;
 
 	const ok_count = items.value.filter((item) => item.status === "sent").length;
 	summary.value = __("{0} document(s) envoyé(s)", [ok_count]);
 	const failures = items.value.filter((item) => item.error);
-	if (!failures.length && ok_count) {
-		setTimeout(() => open_list(target_doctype), 1000);
+	if (!failures.length && ok_count && sent_doctypes.length === 1) {
+		setTimeout(() => open_list(final_open_dt), 1000);
 	} else if (ok_count) {
-		open_list_doctype.value = target_doctype;
+		open_list_doctype.value = final_open_dt;
 	}
 	sending.value = false;
 }
@@ -776,7 +778,7 @@ onUnmounted(() => {
 								</td>
 								<td class="px-2 py-2">
 									<span class="em-pill-neutral rounded-md px-2 py-0.5 text-[11px] font-medium">
-										{{ doctype || "—" }}
+										{{ item.target_doctype || doctype || "—" }}
 									</span>
 								</td>
 								<td class="em-lbl px-2 py-2 font-mono">{{ period_label }}</td>

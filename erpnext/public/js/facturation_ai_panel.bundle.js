@@ -395,7 +395,7 @@
 					<button type="button" class="btn btn-xs btn-default" data-act="rescan">${__("Ré-analyser")}</button>
 					${mode === "ocr_only" && state.ocrResults.length && typeof opts.onApplyAssignments === "function" ? `
 						<button type="button" class="btn btn-xs btn-primary" data-act="apply-ocr">
-							${hasMismatch ? __("Organiser selon les types détectés") : __("Confirmer les types")}
+							${hasMismatch ? __("Corriger les types (sans envoyer)") : __("Confirmer les types")}
 						</button>
 					` : ""}
 					${mode === "extract" ? `
@@ -431,6 +431,8 @@
 						status: r.status,
 					}));
 					opts.onApplyAssignments(map);
+					stopPolling();
+					panel.remove();
 				};
 			}
 			body.querySelectorAll("[data-move]").forEach((btn) => {
