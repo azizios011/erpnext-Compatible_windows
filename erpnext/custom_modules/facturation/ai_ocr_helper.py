@@ -893,3 +893,34 @@ def get_helper_run_status(run_name: str) -> dict[str, Any]:
 		"session": row.session,
 		"flow_url": f"/flow/{row.session}" if row.session else "/flow",
 	}
+
+
+@frappe.whitelist()
+def list_recent_facturation_records(doctype: str, limit: int = 50) -> list[dict[str, Any]]:
+	"""Return recent Facturation records (scoped to active Entreprise/Exercice when set) for the panel picker."""
+	if doctype not in FACTURATION_DOCTYPES:
+		frappe.throw(_("Unsupported Facturation DocType: {0}").format(doctype))
+	frappe.has_permission(doctype, "read", throw=True)
+	meta = frappe.get_meta(doctype)
+	filters: dict[str, Any] = {}
+	try:
+		from erpnext.custom_modules.organization.context import get_context
+
+		ctx = get_context() or {}
+		if ctx.get("entreprise") and meta.has_field("entreprise"):
+			filters["entreprise"] = ctx["entreprise"]
+		if ctx.get("exercice") and meta.has_field("exercice"):
+			filters["exercice"] = ctx["exercice"]
+	except Exception:
+		pass
+	fields = ["name"]
+	for f in ("mvt", "file_name", "posting_date", "ocr_status", "entry_status", "attachment"):
+		if meta.has_field(f):
+			fields.append(f)
+	return frappe.get_all(
+		doctype,
+		filters=filters,
+		fields=fields,
+		order_by="creation desc",
+		limit_page_length=max(1, min(100, cint(limit) or 50)),
+	)

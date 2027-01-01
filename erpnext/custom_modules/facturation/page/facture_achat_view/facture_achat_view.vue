@@ -187,6 +187,19 @@ const creating_releve = ref(false);
 const all_selected = computed(
 	() => rows.value.length > 0 && rows.value.every((r) => selected_names.value.includes(r.name))
 );
+function open_ai_ocr_selected() {
+	if (!window.erpnext?.facturation?.open_ai_ocr_panel) return;
+	window.erpnext.facturation.open_ai_ocr_panel({
+		mode: "extract",
+		doctype: DOCTYPE,
+		names: [...selected_names.value],
+		onMoved: () => load_list(),
+	});
+}
+watch(selected_names, (vals) => {
+	window.__facturation_selected = { doctype: DOCTYPE, names: [...(vals || [])] };
+}, { deep: true });
+
 function toggle_all(e) {
 	selected_names.value = e.target.checked ? rows.value.map((r) => r.name) : [];
 }
@@ -1207,6 +1220,12 @@ function status_theme(st) {
 				:loading="creating_releve"
 				:label="__('Créer Relevé Achat ({0})', [selected_names.length])"
 				@click="create_releve_achat"
+			/>
+			<Button
+				v-if="selected_names.length"
+				variant="outline"
+				:label="__('AI & OCR ({0})', [selected_names.length])"
+				@click="open_ai_ocr_selected"
 			/>
 			</div>
 

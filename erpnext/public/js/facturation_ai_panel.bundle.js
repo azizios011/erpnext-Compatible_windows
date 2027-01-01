@@ -13,6 +13,20 @@
 	const PANEL_ID = "axeane-ai-ocr-panel";
 	const STYLE_ID = "axeane-ai-ocr-panel-style";
 
+	const ROUTE_TO_DOCTYPE = {
+		"facture-achat-view": "Facture Achat",
+		"facture-vente-view": "Facture Vente",
+		"rs-achat-view": "RS Achat",
+		"rs-vente-view": "RS Vente",
+		"releve-achat-view": "Releve Achat",
+		"releve-vente-view": "Releve Vente",
+		"releve-bancaire-view": "Releve Bancaire",
+		"remise-de-cheque-view": "Remise de Cheque",
+		"lettre-de-change-view": "Lettre de Change",
+		"versement-espece-view": "Versement Espece",
+		"mensuelle-view": "Mensuelle",
+	};
+
 	function esc(v) {
 		return String(v ?? "").replace(/[&<>"']/g, (c) => ({
 			"&": "&amp;",
@@ -32,7 +46,7 @@
 	position: fixed;
 	right: 20px;
 	bottom: 20px;
-	width: 520px;
+	width: 540px;
 	max-width: calc(100vw - 24px);
 	max-height: calc(100vh - 80px);
 	display: flex;
@@ -193,6 +207,10 @@
 	font-size: 12px;
 }
 #${PANEL_ID} .ao-empty { text-align: center; padding: 20px 10px; color: var(--text-muted, #9ca3af); }
+#${PANEL_ID} .ao-pick-row {
+	display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+	border: 1px solid var(--border-color, #2e2e2e); border-radius: 7px; cursor: pointer;
+}
 `;
 		document.head.appendChild(style);
 	}
@@ -230,20 +248,25 @@
 		if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 	}
 
+	function closeExistingPanel() {
+		stopPolling();
+		const existing = document.getElementById(PANEL_ID);
+		if (existing) existing.remove();
+	}
+
 	erpnext.facturation.open_ai_ocr_panel = function (opts) {
 		opts = opts || {};
 		const mode = opts.mode || "extract"; // "extract" | "ocr_only" | "generate"
 		const doctype = opts.doctype || "";
-		const names = Array.isArray(opts.names) ? opts.names : [];
+		let names = Array.isArray(opts.names) ? opts.names.filter(Boolean) : [];
 		injectStyles();
-		stopPolling();
-
-		const existing = document.getElementById(PANEL_ID);
-		if (existing) existing.remove();
+		closeExistingPanel();
 
 		const state = {
-			tab: mode === "generate" ? "ai" : "ocr",
+			tab: opts.initialTab || (mode === "generate" ? "ai" : "ocr"),
 			options: { providers: [], models: [], agents: [], default_model: "", facturation_doctypes: [] },
+			availableDocs: [],
+			selectedNames: [...names],
 			ocrResults: [],
 			ocrSummary: null,
 			runInfo: null,
@@ -266,7 +289,7 @@
 			<div class="ao-header">
 				<div class="ao-title">
 					<span>${esc(titleLabel)}</span>
-					${names.length && mode === "extract" ? `<span class="ao-badge info">${names.length}</span>` : ""}
+					<span class="ao-badge info" id="ao-head-count">${state.selectedNames.length || ""}</span>
 				</div>
 				<div class="ao-hbtns">
 					<button type="button" class="ao-icon-btn" data-act="min" title="${__("Réduire")}">–</button>
@@ -275,8 +298,8 @@
 			</div>
 			${mode === "extract" ? `
 				<div class="ao-tabs">
-					<button type="button" class="ao-tab active" data-tab="ocr">${__("OCR & Vérification")}</button>
-					<button type="button" class="ao-tab" data-tab="ai">${__("AI Helper (Flow)")}</button>
+					<button type="button" class="ao-tab ${state.tab === "ocr" ? "active" : ""}" data-tab="ocr">${__("OCR & Vérification")}</button>
+					<button type="button" class="ao-tab ${state.tab === "ai" ? "active" : ""}" data-tab="ai">${__("AI Helper (Flow)")}</button>
 				</div>
 			` : ""}
 			<div class="ao-body"></div>
@@ -285,9 +308,19 @@
 		makeDraggable(panel, panel.querySelector(".ao-header"));
 
 		const body = panel.querySelector(".ao-body");
+		const headCount = panel.querySelector("#ao-head-count");
+		function updateHeadCount() {
+			if (mode === "extract") {
+				headCount.textContent = `${state.selectedNames.length} ${__("doc(s)")}`;
+				headCount.style.display = "inline-flex";
+			} else {
+				headCount.style.display = "none";
+			}
+		}
+		updateHeadCount();
 
 		panel.querySelector('[data-act="min"]').onclick = () => panel.classList.toggle("ao-minimized");
-		panel.querySelector('[data-act="close"]').onclick = () => { stopPolling(); panel.remove(); };
+		panel.querySelector('[data-act="close"]').onclick = closeExistingPanel;
 		panel.querySelectorAll(".ao-tab").forEach((btn) => {
 			btn.onclick = () => {
 				state.tab = btn.dataset.tab;
@@ -316,7 +349,27 @@
 			}
 		}
 
+		async function ensureSelectedDocs() {
+			if (mode !== "extract" || state.selectedNames.length || !doctype) return;
+			try {
+				const docs = await frappe.xcall(API_BASE + "list_recent_facturation_records", { doctype, limit: 50 });
+				state.availableDocs = docs || [];
+				// Pre-select up to first 20 docs if user opened from a list with no checkboxes
+				state.selectedNames = state.availableDocs.map((d) => d.name).slice(0, 20);
+				updateHeadCount();
+			} catch (e) {
+				console.warn("list_recent_facturation_records failed", e);
+			}
+		}
+
 		async function runOcrScan() {
+			if (mode === "extract" && !state.selectedNames.length) {
+				await ensureSelectedDocs();
+			}
+			if (mode === "extract" && !state.selectedNames.length) {
+				body.innerHTML = `<div class="ao-empty">${__("Aucun document trouvé pour {0}.", [doctype])}</div>`;
+				return;
+			}
 			body.innerHTML = `<div class="ao-empty">${__("Analyse OCR / structure en cours…")}</div>`;
 			try {
 				let res;
@@ -334,7 +387,7 @@
 				} else {
 					res = await frappe.xcall(API_BASE + "classify_facturation_records", {
 						doctype,
-						names: JSON.stringify(names),
+						names: JSON.stringify(state.selectedNames),
 					});
 				}
 				state.ocrResults = res?.results || [];
@@ -431,8 +484,7 @@
 						status: r.status,
 					}));
 					opts.onApplyAssignments(map);
-					stopPolling();
-					panel.remove();
+					closeExistingPanel();
 				};
 			}
 			body.querySelectorAll("[data-move]").forEach((btn) => {
@@ -497,7 +549,7 @@
 
 			const ctxLine = mode === "generate" && opts.templateContext
 				? `<div class="ao-row-meta"><span class="ao-badge info">${esc(opts.templateContext.category || doctype)}</span><span class="ao-badge">${esc(opts.templateContext.editor_mode || "HTML/CSS")}</span></div>`
-				: `<div class="ao-row-meta"><span class="ao-badge info">${names.length} ${__("document(s) sélectionné(s)")}</span></div>`;
+				: `<div class="ao-row-meta"><span class="ao-badge info">${state.selectedNames.length} ${__("document(s) sélectionné(s)")}</span>${state.selectedNames.slice(0, 3).map((n) => `<span class="ao-badge">${esc(n)}</span>`).join("")}${state.selectedNames.length > 3 ? `<span class="ao-badge">+${state.selectedNames.length - 3}</span>` : ""}</div>`;
 
 			body.innerHTML = `
 				${ctxLine}
@@ -525,8 +577,8 @@
 				${runHtml}
 				<div class="ao-actions">
 					<a class="btn btn-xs btn-default" href="/flow/dashboard/models" target="_blank" rel="noopener">${__("Gérer les modèles Flow")}</a>
-					<button type="button" class="btn btn-xs btn-primary" id="ao-run">
-						${mode === "generate" ? __("Générer avec Flow AI") : __("Lancer l'extraction AI")}
+					<button type="button" class="btn btn-xs btn-primary" id="ao-run" ${mode === "extract" && !state.selectedNames.length ? "disabled" : ""}>
+						${mode === "generate" ? __("Générer avec Flow AI") : __("Lancer l'extraction AI ({0})", [state.selectedNames.length])}
 					</button>
 				</div>
 			`;
@@ -551,7 +603,7 @@
 						doctype,
 						agent: state.selectedAgent,
 						model: state.selectedModel,
-						names: JSON.stringify(names),
+						names: JSON.stringify(state.selectedNames),
 						prompt: body.querySelector("#ao-prompt").value || "",
 						template_context: JSON.stringify(opts.templateContext || {}),
 					});
@@ -599,4 +651,78 @@
 			}
 		})();
 	};
+
+	// ── Global Desk hook for ALL 11 Facturation Vue studio pages (*-view) ─────
+	function resolveFacturationPageContext() {
+		const r = (window.frappe?.get_route && frappe.get_route()) || [];
+		const slug = r[0];
+		const doctype = ROUTE_TO_DOCTYPE[slug];
+		if (!doctype) return null;
+
+		let docnames = [];
+		if (r[1] === "creation") {
+			return { slug, doctype, isForm: true, isNew: true, names: [] };
+		}
+		if ((r[1] === "modify" || r[1] === "inspect") && r[2]) {
+			docnames = [r[2]];
+			return { slug, doctype, isForm: true, isNew: false, names: docnames };
+		}
+		if (r[1]) {
+			docnames = [r[1]];
+			return { slug, doctype, isForm: true, isNew: false, names: docnames };
+		}
+		// List mode: pick checked items published by facture_achat_view / facture_vente_view if matching
+		const sel = window.__facturation_selected;
+		if (sel && sel.doctype === doctype && Array.isArray(sel.names) && sel.names.length) {
+			docnames = [...sel.names];
+		}
+		return { slug, doctype, isForm: false, isNew: false, names: docnames };
+	}
+
+	function ensureFacturationPageButton() {
+		const ctx = resolveFacturationPageContext();
+		if (!ctx || ctx.isNew) return;
+		const p = window.cur_page?.page;
+		if (!p || !p.inner_toolbar) return;
+		if (p.inner_toolbar.find('[data-facturation-ai-btn="1"]').length) return;
+
+		const btn = p.add_inner_button(__("AI & OCR Helper"), () => {
+			const fresh = resolveFacturationPageContext();
+			if (!fresh) return;
+			erpnext.facturation.open_ai_ocr_panel({
+				mode: "extract",
+				doctype: fresh.doctype,
+				names: fresh.names,
+			});
+		});
+		if (btn && btn.attr) btn.attr("data-facturation-ai-btn", "1");
+	}
+
+	function attachDeskObservers() {
+		if (!window.frappe || !window.$) return;
+		if (window.frappe.router && frappe.router.on) {
+			frappe.router.on("change", () => {
+				closeExistingPanel();
+				setTimeout(ensureFacturationPageButton, 120);
+				setTimeout(ensureFacturationPageButton, 450);
+			});
+		}
+		$(document).on("page-change.facturation-ai-panel", () => {
+			closeExistingPanel();
+			setTimeout(ensureFacturationPageButton, 120);
+			setTimeout(ensureFacturationPageButton, 450);
+		});
+		// Watch inner_toolbar resets (Vue islands call clear_inner_toolbar() on route/mode switches)
+		const observer = new MutationObserver(() => {
+			if (resolveFacturationPageContext()) ensureFacturationPageButton();
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
+		setTimeout(ensureFacturationPageButton, 200);
+	}
+
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", attachDeskObservers);
+	} else {
+		attachDeskObservers();
+	}
 })();
