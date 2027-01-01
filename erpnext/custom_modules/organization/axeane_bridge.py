@@ -1674,16 +1674,140 @@ def _sync_dm_config(
 	return stats
 
 
+FACTURATION_FILE_FOLDER = "Home/Facturation"
+
+
+def _ensure_facturation_folder() -> str:
+	"""Ensure Home/Facturation exists in Frappe File manager and return its path."""
+	if frappe.db.exists("File", {"name": FACTURATION_FILE_FOLDER, "is_folder": 1}):
+		return FACTURATION_FILE_FOLDER
+	if frappe.db.exists("File", {"file_name": "Facturation", "folder": "Home", "is_folder": 1}):
+		return FACTURATION_FILE_FOLDER
+	try:
+		folder_doc = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "Facturation",
+				"folder": "Home",
+				"is_folder": 1,
+				"is_private": 1,
+			}
+		)
+		folder_doc.insert(ignore_permissions=True)
+		return FACTURATION_FILE_FOLDER
+	except Exception:
+		return "Home/Attachments"
+
+
+def _find_existing_piece(
+	dt: str,
+	entreprise: str,
+	exercice: str,
+	ref_num: str,
+	posting_date: str,
+	file_name: str = "",
+) -> tuple[str | None, str]:
+	"""Return (existing_docname, existing_attachment_url) for a Facturation piece."""
+	filters: dict[str, Any] = {"entreprise": entreprise, "exercice": exercice}
+	if ref_num:
+		filters["reference_number"] = ref_num
+		if posting_date:
+			filters["posting_date"] = posting_date
+		row = frappe.db.get_value(dt, filters, ["name", "attachment"], as_dict=True)
+		if row:
+			return row.get("name"), cstr(row.get("attachment") or "")
+	if file_name:
+		filters2: dict[str, Any] = {"entreprise": entreprise, "exercice": exercice, "file_name": file_name}
+		if posting_date:
+			filters2["posting_date"] = posting_date
+		row2 = frappe.db.get_value(dt, filters2, ["name", "attachment"], as_dict=True)
+		if row2:
+			return row2.get("name"), cstr(row2.get("attachment") or "")
+	return None, ""
+
+
+def piece_has_attachment(
+	entreprise: str,
+	exercice: str,
+	piece_raw: dict[str, Any],
+) -> tuple[bool, str | None, str | None]:
+	"""Fast check used before downloading PDFs from Axeane to skip already-attached docs."""
+	raw = piece_raw.get("raw") or piece_raw
+	type_piece = cstr(piece_raw.get("type_piece") or raw.get("typePiece") or "").upper()
+	dt = FACTURATION_DOCTYPE_BY_TYPE_PIECE.get(type_piece)
+	if not dt:
+		return False, None, None
+	ref_num = cstr(piece_raw.get("identifiant") or raw.get("identifiant") or "").strip()[:140]
+	posting_date = _to_iso_date(piece_raw.get("date_piece") or raw.get("datePiece"))
+	file_name = cstr(piece_raw.get("original_file_name") or raw.get("originalFileName") or "").strip()
+	existing_name, existing_att = _find_existing_piece(dt, entreprise, exercice, ref_num, posting_date, file_name)
+	return bool(existing_name and existing_att), dt, existing_name
+
+
+def _attach_pdf_to_facturation_doc(
+	dt: str,
+	docname: str,
+	fname: str,
+	pdf_bytes: bytes,
+	warnings: list[str],
+) -> bool:
+	"""Save PDF bytes in Home/Facturation and attach to the Facturation doc's attachment field."""
+	if not pdf_bytes:
+		return False
+	clean_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", cstr(fname or "").strip()).strip(" .")
+	if not clean_name:
+		clean_name = f"{docname}.pdf"
+	if not clean_name.lower().endswith(".pdf"):
+		clean_name += ".pdf"
+	clean_name = clean_name[:140]
+	try:
+		folder = _ensure_facturation_folder()
+		file_doc = save_file(clean_name, pdf_bytes, dt, docname, folder=folder, is_private=1)
+		frappe.db.set_value(
+			"File",
+			file_doc.name,
+			{
+				"attached_to_doctype": dt,
+				"attached_to_name": docname,
+				"attached_to_field": "attachment",
+			},
+			update_modified=False,
+		)
+		update_vals: dict[str, Any] = {"attachment": file_doc.file_url}
+		meta = frappe.get_meta(dt)
+		if meta.has_field("file_name"):
+			try:
+				from erpnext.custom_modules.facturation.facturation_base import attachment_file_name
+				update_vals["file_name"] = attachment_file_name(file_doc.file_url) or clean_name
+			except Exception:
+				update_vals["file_name"] = cstr(file_doc.file_url).split("?")[0].rsplit("/", 1)[-1] or clean_name
+		frappe.db.set_value(dt, docname, update_vals, update_modified=False)
+		return True
+	except Exception as exc:
+		warnings.append(f"PDF attach failed for {dt} {docname}: {exc}")
+		return False
+
+
 def _sync_pieces(
 	entreprise: str,
 	exercice: str,
 	pieces_raw: list[dict[str, Any]],
 	dry_run: bool,
 	warnings: list[str],
+	piece_stats: dict[str, int] | None = None,
 ) -> tuple[dict[str, tuple[str, str]], int]:
-	"""Create Facturation documents from Axeane PieceComptable objects."""
+	"""Create Facturation documents from Axeane PieceComptable objects and store
+	PDF attachments in Home/Facturation (matching facturation/api.py conventions).
+
+	Supports both raw `pdf_bytes` (streaming mode) and legacy `pdf_base64`.
+	Uses ignore_mandatory=True so documents & PDFs are saved in the Facturation
+	workspace even when optional/unresolved Link fields (supplier/customer/bank_account)
+	need to be reviewed later.
+	"""
 	piece_by_id: dict[str, tuple[str, str]] = {}
 	created = 0
+	pdfs_saved = 0
+	pdfs_attached_existing = 0
 
 	for p in pieces_raw or []:
 		raw = p.get("raw") or p
@@ -1697,20 +1821,27 @@ def _sync_pieces(
 		axeane_pid = cstr(p.get("piece_comptable_id") or raw.get("pieceComptableId") or "")
 		file_name = cstr(p.get("original_file_name") or raw.get("originalFileName") or "").strip()
 
-		filters: dict[str, Any] = {"entreprise": entreprise, "exercice": exercice}
-		if ref_num:
-			filters["reference_number"] = ref_num
-		if posting_date:
-			filters["posting_date"] = posting_date
-		existing_name = frappe.db.get_value(dt, filters, "name") if ref_num else None
+		pdf_bytes: bytes | None = p.get("pdf_bytes")
+		if not pdf_bytes and p.get("pdf_base64"):
+			try:
+				pdf_bytes = base64.b64decode(p["pdf_base64"])
+			except Exception:
+				pdf_bytes = None
 
+		existing_name, existing_att = _find_existing_piece(dt, entreprise, exercice, ref_num, posting_date, file_name)
 		if existing_name:
+			if pdf_bytes and not existing_att and not dry_run:
+				if _attach_pdf_to_facturation_doc(dt, existing_name, file_name or f"{existing_name}.pdf", pdf_bytes, warnings):
+					pdfs_saved += 1
+					pdfs_attached_existing += 1
 			if axeane_pid:
 				piece_by_id[axeane_pid] = (dt, existing_name)
 			continue
 
 		if dry_run:
 			created += 1
+			if pdf_bytes:
+				pdfs_saved += 1
 			continue
 
 		statut_raw = cstr(p.get("statut") or raw.get("statut") or "").upper()
@@ -1730,13 +1861,9 @@ def _sync_pieces(
 			"file_name": file_name,
 		}
 		meta = frappe.get_meta(dt)
-		reqd_links = [
-			df
-			for df in meta.fields
-			if df.reqd and df.fieldtype == "Link" and not payload.get(df.fieldname)
-		]
-		missing_reqd: list[str] = []
-		for df in reqd_links:
+		for df in meta.fields:
+			if df.fieldtype != "Link" or payload.get(df.fieldname):
+				continue
 			resolved = None
 			if df.fieldname == "bank_account" and df.options == "Banque":
 				for cand in (raw.get("banque"), raw.get("bankName"), raw.get("compteBancaire"), raw.get("bankAccount")):
@@ -1756,39 +1883,28 @@ def _sync_pieces(
 						break
 			if resolved:
 				payload[df.fieldname] = resolved
-			else:
-				missing_reqd.append(df.fieldname)
-		if missing_reqd:
-			warnings.append(
-				f"Pièce ignorée ({dt} {ref_num or axeane_pid}) : champ(s) obligatoire(s) introuvable(s) ({', '.join(missing_reqd)})."
-			)
-			continue
 
 		sp = f"ab_piece_{re.sub(r'[^a-zA-Z0-9_]', '_', axeane_pid or str(created))}"
 		try:
 			frappe.db.savepoint(sp)
 			doc = frappe.get_doc(payload)
-			doc.insert(ignore_permissions=True)
+			doc.insert(ignore_permissions=True, ignore_mandatory=True)
 		except Exception as exc:
 			frappe.db.rollback(save_point=sp)
 			warnings.append(f"Pièce ignorée ({dt} {ref_num or axeane_pid}) : {exc}")
 			continue
 
-		pdf_b64 = p.get("pdf_base64")
-		if pdf_b64:
-			try:
-				pdf_bytes = base64.b64decode(pdf_b64)
-				fname = file_name or f"{doc.name}.pdf"
-				if not fname.lower().endswith(".pdf"):
-					fname += ".pdf"
-				file_doc = save_file(fname, pdf_bytes, dt, doc.name, is_private=1)
-				frappe.db.set_value(dt, doc.name, "attachment", file_doc.file_url, update_modified=False)
-			except Exception as exc:
-				warnings.append(f"PDF attach failed for {dt} {doc.name}: {exc}")
+		if pdf_bytes:
+			if _attach_pdf_to_facturation_doc(dt, doc.name, file_name or f"{doc.name}.pdf", pdf_bytes, warnings):
+				pdfs_saved += 1
 
 		if axeane_pid:
 			piece_by_id[axeane_pid] = (dt, doc.name)
 		created += 1
+
+	if piece_stats is not None:
+		piece_stats["pdfs_saved"] = piece_stats.get("pdfs_saved", 0) + pdfs_saved
+		piece_stats["pdfs_attached_existing"] = piece_stats.get("pdfs_attached_existing", 0) + pdfs_attached_existing
 
 	return piece_by_id, created
 
@@ -2035,6 +2151,7 @@ def sync_axeane_bundle(
 	treso_created = 0
 	dm_stats = {"familles": 0, "rubriques": 0}
 	pieces_created = 0
+	piece_stats: dict[str, int] = {"pdfs_saved": 0, "pdfs_attached_existing": 0}
 	dm_declarations_created = 0
 	tfp_applied = None
 	ledger_results: list[dict[str, Any]] = []
@@ -2102,6 +2219,7 @@ def sync_axeane_bundle(
 				ex_bundle.get("pieces") or [],
 				dry,
 				warnings,
+				piece_stats=piece_stats,
 			)
 			pieces_created += p_count
 
@@ -2174,6 +2292,7 @@ def sync_axeane_bundle(
 		"dm_familles_created": dm_stats["familles"],
 		"dm_rubriques_created": dm_stats["rubriques"],
 		"pieces_created": pieces_created,
+		"pdfs_saved": piece_stats.get("pdfs_saved", 0),
 		"ledger": ledger_results,
 		"warnings": warnings,
 	}

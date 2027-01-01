@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from "vue"
 import { Badge, Button, FormControl } from "frappe-ui";
 
 const frappe = window.frappe;
-const __ = window.__;
+const __ = window.__ || ((s) => s);
 
 defineProps({
 	route: { type: Array, default: () => [] },
@@ -19,6 +19,9 @@ onErrorCaptured((error, _inst, info) => {
 	render_error.value = `${error?.message || String(error)} (${info})`;
 	return false;
 });
+
+// ── UI State ────────────────────────────────────────────────────────────────
+const active_tab = ref("live"); // "live" | "companies" | "results"
 
 // ── Auth & discovery state ──────────────────────────────────────────────────
 const jwt_token = ref("");
@@ -49,17 +52,27 @@ const options = ref({
 });
 
 const SCOPE_ITEMS = [
-	{ key: "import_master_data", label: "1. Master Data (Entreprise & légal)" },
-	{ key: "import_exercices", label: "2. Exercices Comptables" },
-	{ key: "import_chart_of_accounts", label: "3. Plan Comptable" },
-	{ key: "create_clients_suppliers", label: "4. Clients (411xxx) & Fournisseurs (401xxx)" },
-	{ key: "import_journals", label: "5. Journaux Comptables" },
-	{ key: "import_tax_models", label: "5b. Modèles de Taxe (taux_taxe)" },
-	{ key: "import_banques", label: "5c. Banques (532xxx + journaux BQ)" },
-	{ key: "import_journal_models", label: "5d. Modèles d'écriture (Journal Model)" },
-	{ key: "import_dm_declarations", label: "5e. Déclarations Mensuelles (DM)" },
-	{ key: "import_transactions", label: "6. Transactions (Grand Livre)" },
+	{ key: "import_master_data", label: "Master Data (Entreprise)" },
+	{ key: "import_exercices", label: "Exercices Comptables" },
+	{ key: "import_chart_of_accounts", label: "Plan Comptable" },
+	{ key: "create_clients_suppliers", label: "Clients (411) & Fournisseurs (401)" },
+	{ key: "import_journals", label: "Journaux Comptables" },
+	{ key: "import_tax_models", label: "Modèles de Taxe" },
+	{ key: "import_banques", label: "Banques (532)" },
+	{ key: "import_journal_models", label: "Modèles d'écriture" },
+	{ key: "import_dm_declarations", label: "Déclarations Mensuelles (DM)" },
+	{ key: "import_transactions", label: "Transactions (Grand Livre)" },
 	{ key: "replace_existing_ledger", label: "Remplacer l'import précédent" },
+];
+
+const PIPELINE_STEPS = [
+	{ key: "auth", label: "Auth" },
+	{ key: "companies", label: "Entreprises" },
+	{ key: "referential", label: "Référentiel" },
+	{ key: "ledger", label: "Grand Livre" },
+	{ key: "pieces", label: "PDF Facturation" },
+	{ key: "dm", label: "DM" },
+	{ key: "done", label: "Terminé" },
 ];
 
 // ── Job & results state ─────────────────────────────────────────────────────
@@ -68,7 +81,7 @@ const job_state = ref(null);
 const import_result = ref(null);
 let poll_timer = null;
 
-// ── Derived metrics ─────────────────────────────────────────────────────────
+// ── Derived state ───────────────────────────────────────────────────────────
 const companies = computed(() => token_info.value?.companies || []);
 const total_exercices = computed(() =>
 	companies.value.reduce((acc, c) => acc + (c.exercices?.length || 0), 0)
@@ -80,6 +93,33 @@ const token_badge = computed(() => {
 	return token_info.value.valid
 		? { theme: "green", label: __("Valide") }
 		: { theme: "red", label: __("Expiré") };
+});
+
+const current_phase_index = computed(() => {
+	const p = job_state.value?.phase || (job_state.value?.status === "done" ? "done" : "");
+	const idx = PIPELINE_STEPS.findIndex((s) => s.key === p);
+	return idx;
+});
+
+const live_stats = computed(() => {
+	const s = job_state.value?.live_stats || {};
+	return {
+		companies_done: s.companies_done || 0,
+		companies_total: s.companies_total || companies.value.length || 0,
+		exercices_done: s.exercices_done || 0,
+		accounts_inserted: s.accounts_inserted || 0,
+		tiers_total: (s.clients_created || 0) + (s.fournisseurs_created || 0),
+		gl_rows_inserted: s.gl_rows_inserted || 0,
+		pieces_created: s.pieces_created || 0,
+		pdfs_saved: s.pdfs_saved || 0,
+		pdfs_skipped: s.pdfs_skipped || 0,
+		dm_declarations_created: s.dm_declarations_created || 0,
+	};
+});
+
+const live_feed = computed(() => {
+	const items = job_state.value?.feed || [];
+	return [...items].reverse();
 });
 
 const result_summary = computed(() => {
@@ -100,27 +140,27 @@ const result_summary = computed(() => {
 	let total_gl_rows = 0;
 	for (const item of ledger_sources) {
 		total_gl_rows += item.rows_inserted || 0;
-		const created = item.materialized?.created || {};
-		mat_ac += created["Payable Transaction"] || 0;
-		mat_vt += created["Receivable Transaction"] || 0;
-		mat_bq += created["Treasury Transaction"] || 0;
+		const created = item.materialization?.created || {};
+		mat_vt += created.receivable || 0;
+		mat_ac += created.payable || 0;
+		mat_bq += created.treasury || 0;
 	}
 
 	return {
 		is_dry,
 		is_agg,
+		has_failures,
 		totals,
 		company_results,
-		has_failures,
+		companies_ok: res.companies_ok ?? (res.ok ? 1 : 0),
+		companies_failed: res.companies_failed || 0,
+		companies_count: res.companies_count || (is_agg ? company_results.length : 1),
+		total_gl_rows,
 		mat_vt,
 		mat_ac,
 		mat_bq,
-		total_gl_rows,
-		title_suffix: is_agg
-			? `${res.companies_count || company_results.length} entreprise(s) · ${res.companies_ok || 0} OK · ${res.companies_failed || 0} échec(s)`
-			: `Entreprise ${res.entreprise || ""}`,
-		badge_theme: has_failures ? "red" : is_dry ? "amber" : "green",
-		badge_label: has_failures ? __("PARTIEL") : is_dry ? __("SIMULATION") : __("SUCCÈS"),
+		status_theme: has_failures ? "amber" : is_dry ? "blue" : "green",
+		status_label: has_failures ? __("PARTIEL") : is_dry ? __("SIMULATION") : __("SUCCÈS"),
 		warnings: res.warnings || [],
 	};
 });
@@ -174,6 +214,24 @@ function gl_count(company_row) {
 	return (company_row.ledger || []).reduce((acc, it) => acc + (it.rows_inserted || 0), 0);
 }
 
+function feed_dot_class(level) {
+	if (level === "success") return "bg-surface-green-5";
+	if (level === "warning") return "bg-surface-amber-5";
+	if (level === "error") return "bg-surface-red-5";
+	return "bg-surface-blue-5";
+}
+
+function step_state(idx) {
+	const cur = current_phase_index.value;
+	if (!job_state.value) return "idle";
+	if (job_state.value.status === "done") return "done";
+	if (job_state.value.status === "error" && idx === cur) return "error";
+	if (cur < 0) return idx === 0 ? "active" : "idle";
+	if (idx < cur) return "done";
+	if (idx === cur) return "active";
+	return "idle";
+}
+
 // ── API calls ───────────────────────────────────────────────────────────────
 function load_onboarding() {
 	frappe
@@ -198,6 +256,9 @@ function inspect_token() {
 			}
 			token_info.value = res;
 			init_company_selection(res.companies || []);
+			if (!importing.value && (res.companies || []).length) {
+				active_tab.value = "companies";
+			}
 		})
 		.finally(() => {
 			inspecting.value = false;
@@ -216,6 +277,7 @@ function start_polling(job_id) {
 					stop_polling();
 					importing.value = false;
 					import_result.value = state.result;
+					active_tab.value = "results";
 				} else if (state.status === "error" || state.status === "unknown") {
 					stop_polling();
 					importing.value = false;
@@ -224,7 +286,7 @@ function start_polling(job_id) {
 			.catch(() => {});
 	};
 	poll();
-	poll_timer = setInterval(poll, 1500);
+	poll_timer = setInterval(poll, 1200);
 }
 
 function run_import() {
@@ -237,7 +299,7 @@ function run_import() {
 		if (!selected_company_id.value) {
 			frappe.msgprint({
 				title: __("Sélection requise"),
-				message: __("Veuillez sélectionner une entreprise à importer, ou cocher « Importer toutes les entreprises du JWT »."),
+				message: __("Sélectionnez une entreprise ou activez « Importer TOUT »."),
 				indicator: "orange",
 			});
 			return;
@@ -247,7 +309,7 @@ function run_import() {
 		if (!ex_ids.length && options.value.import_transactions) {
 			frappe.msgprint({
 				title: __("Exercice requis"),
-				message: __("Veuillez cocher au moins un exercice pour importer les transactions."),
+				message: __("Cochez au moins un exercice pour importer les transactions."),
 				indicator: "orange",
 			});
 			return;
@@ -279,7 +341,15 @@ function run_import() {
 	stop_polling();
 	import_result.value = null;
 	importing.value = true;
-	job_state.value = { status: "queued", pct: 2, message: __("Démarrage de la tâche d'importation...") };
+	active_tab.value = "live";
+	job_state.value = {
+		status: "queued",
+		phase: "auth",
+		pct: 2,
+		message: __("Démarrage du flux Axeane → ERPNext (lecture seule)..."),
+		live_stats: {},
+		feed: [],
+	};
 
 	frappe
 		.xcall(`${API}.run_bridge_import`, {
@@ -300,21 +370,23 @@ function run_import() {
 			} else {
 				importing.value = false;
 				import_result.value = msg;
+				active_tab.value = "results";
 			}
 		})
 		.catch((err) => {
 			importing.value = false;
 			job_state.value = {
 				status: "error",
+				phase: "auth",
 				pct: 100,
-				message: __("Erreur lors du lancement de l'importation."),
+				message: __("Erreur lors du lancement de la synchronisation."),
 				error: err?.message || "",
 			};
 		});
 }
 
 onMounted(() => {
-	emit("title", __("Pont Axeane Kompta → ERPNext"));
+	emit("title", __("Axeane Bridge · Live Sync"));
 	load_onboarding();
 	inspect_token();
 });
@@ -323,333 +395,283 @@ onBeforeUnmount(stop_polling);
 </script>
 
 <template>
-	<div class="h-full overflow-y-auto bg-surface-gray-1/50 p-6">
+	<div class="h-full overflow-y-auto bg-surface-gray-1/60 p-5 md:p-6">
 		<div v-if="render_error" class="rounded-lg border border-surface-red-3 bg-surface-red-1 p-4 text-sm text-ink-red-7">
 			{{ render_error }}
 		</div>
 
-		<div v-else class="mx-auto max-w-6xl space-y-5">
-			<!-- Header -->
-			<div class="flex flex-wrap items-center justify-between gap-3">
-				<div>
-					<h1 class="text-xl font-semibold text-ink-gray-9">
-						{{ __("Pont Axeane Kompta → ERPNext") }}
-					</h1>
+		<div v-else class="mx-auto max-w-7xl space-y-4">
+			<!-- Compact Command Header -->
+			<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-surface-gray-2 bg-surface-white px-5 py-4 shadow-xs">
+				<div class="space-y-1">
+					<div class="flex flex-wrap items-center gap-2">
+						<h1 class="text-lg font-semibold text-ink-gray-9">
+							{{ __("Pont Axeane Kompta → ERPNext") }}
+						</h1>
+						<Badge theme="green" size="sm" :label="__('Lecture seule Axeane')" />
+						<Badge :theme="token_badge.theme" size="sm" :label="token_badge.label" />
+						<Badge v-if="options.dry_run" theme="amber" size="sm" :label="__('Simulation')" />
+					</div>
 					<p class="text-xs text-ink-gray-5">
-						{{ __("Lecture seule depuis Axeane : entreprises, exercices, plan comptable, tiers, taxes, banques, DM et Grand Livre.") }}
+						{{ __("Synchronisation progressive en continu : sauvegarde immédiate dans ERPNext et dépôt des PDF dans Facturation (Home/Facturation).") }}
 					</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
 					<Button
 						variant="outline"
-						icon-left="search"
+						icon-left="refresh-cw"
 						:loading="inspecting"
-						:label="__('1. Analyser le JWT')"
+						:label="__('Analyser JWT')"
 						@click="inspect_token"
 					/>
 					<Button
 						variant="solid"
-						icon-left="download"
+						icon-left="play"
 						:loading="importing"
 						:disabled="importing"
-						:label="import_all ? __('2. Importer TOUT') : __('2. Importer la sélection')"
+						:label="import_all ? __('Lancer Sync Complète') : __('Lancer Sync Ciblée')"
 						@click="run_import"
 					/>
 				</div>
 			</div>
 
-			<!-- KPI cards -->
-			<div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-				<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
-					<div class="text-xs font-medium text-ink-gray-5">{{ __("Statut du jeton") }}</div>
-					<div class="mt-1.5 flex items-center gap-2">
-						<Badge :theme="token_badge.theme" :label="token_badge.label" />
-						<span v-if="token_info?.valid" class="truncate text-xs text-ink-gray-6">{{ token_info.expires_in }}</span>
-					</div>
-				</div>
-				<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
-					<div class="text-xs font-medium text-ink-gray-5">{{ __("Entreprises JWT") }}</div>
-					<div class="mt-1 text-2xl font-semibold text-ink-gray-9">{{ companies.length }}</div>
-				</div>
-				<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
-					<div class="text-xs font-medium text-ink-gray-5">{{ __("Exercices détectés") }}</div>
-					<div class="mt-1 text-2xl font-semibold text-ink-blue-7">{{ total_exercices }}</div>
-				</div>
-				<div class="rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
-					<div class="text-xs font-medium text-ink-gray-5">{{ __("Mode d'import") }}</div>
-					<div class="mt-1.5 flex items-center gap-2">
-						<Badge :theme="import_all ? 'blue' : 'gray'" :label="import_all ? __('Complet') : __('Ciblé')" />
-						<Badge v-if="options.dry_run" theme="amber" :label="__('Dry Run')" />
+			<!-- Horizontal Pipeline Stepper -->
+			<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-4 py-3 shadow-xs">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div
+						v-for="(step, idx) in PIPELINE_STEPS"
+						:key="step.key"
+						class="flex flex-1 items-center gap-2"
+					>
+						<div class="flex items-center gap-2">
+							<span
+								class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold transition"
+								:class="
+									step_state(idx) === 'done'
+										? 'bg-surface-green-2 text-ink-green-7 border border-surface-green-4'
+										: step_state(idx) === 'active'
+											? 'bg-surface-blue-2 text-ink-blue-7 border border-surface-blue-4'
+											: step_state(idx) === 'error'
+												? 'bg-surface-red-2 text-ink-red-7 border border-surface-red-4'
+												: 'bg-surface-gray-1 text-ink-gray-5 border border-surface-gray-2'
+								"
+							>
+								{{ idx + 1 }}
+							</span>
+							<span
+								class="whitespace-nowrap text-xs font-medium"
+								:class="
+									step_state(idx) === 'active'
+										? 'text-ink-blue-7'
+										: step_state(idx) === 'done'
+											? 'text-ink-green-7'
+											: 'text-ink-gray-6'
+								"
+							>
+								{{ __(step.label) }}
+							</span>
+						</div>
+						<div
+							v-if="idx < PIPELINE_STEPS.length - 1"
+							class="mx-1 hidden h-0.5 flex-1 rounded-full sm:block"
+							:class="step_state(idx) === 'done' ? 'bg-surface-green-4' : 'bg-surface-gray-2'"
+						/>
 					</div>
 				</div>
 			</div>
 
-			<!-- Main 2-column workspace -->
-			<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
-				<!-- Left column -->
-				<div class="space-y-5 lg:col-span-2">
-					<!-- Progress card -->
-					<div
-						v-if="job_state && (importing || job_state.status === 'error' || job_state.status === 'unknown')"
-						class="rounded-lg border bg-surface-white p-5 shadow-xs"
-						:class="job_state.status === 'error' || job_state.status === 'unknown' ? 'border-surface-red-3' : 'border-surface-blue-3'"
-					>
-						<div class="mb-2 flex items-center justify-between gap-2">
-							<div
-								class="text-sm font-semibold"
-								:class="job_state.status === 'error' || job_state.status === 'unknown' ? 'text-ink-red-7' : 'text-ink-blue-7'"
-							>
-								{{
-									job_state.status === "error" || job_state.status === "unknown"
-										? __("Échec de l'importation")
-										: __("Importation en cours (arrière-plan)...")
-								}}
-							</div>
-							<span class="font-mono text-xs font-semibold text-ink-gray-7">{{ job_state.pct || 0 }}%</span>
-						</div>
-						<div class="mb-2 h-2 overflow-hidden rounded-full bg-surface-gray-2">
-							<div
-								class="h-full rounded-full transition-all duration-300"
-								:class="[
-									job_state.status === 'error' || job_state.status === 'unknown' ? 'bg-red-500' : 'bg-blue-600',
-									importing && job_state.status !== 'error' && job_state.status !== 'unknown' ? 'animate-pulse' : '',
-								]"
-								:style="{
-									width: `${Math.max(0, Math.min(100, Number(job_state.pct || 0)))}%`,
-									minWidth: Number(job_state.pct || 0) > 0 ? '8px' : '0px',
-									backgroundColor: job_state.status === 'error' || job_state.status === 'unknown' ? '#dc2626' : '#2563eb',
-								}"
-							/>
-						</div>
-						<div class="text-xs text-ink-gray-6">{{ job_state.message }}</div>
-						<pre
-							v-if="job_state.error"
-							class="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-surface-red-3 bg-surface-red-1 p-3 font-mono text-[11px] text-ink-red-7"
-						>{{ job_state.error }}</pre>
+			<!-- Real-Time Streaming Counter Strip -->
+			<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("Entreprises") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-gray-9">
+						{{ live_stats.companies_done }}
+						<span class="text-xs font-normal text-ink-gray-5">/ {{ live_stats.companies_total || companies.length }}</span>
+					</div>
+				</div>
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("Comptes / Tiers") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-gray-9">
+						{{ live_stats.accounts_inserted }}
+						<span class="text-xs font-normal text-ink-gray-5">· {{ live_stats.tiers_total }}</span>
+					</div>
+				</div>
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("Lignes GL") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-blue-7">
+						{{ live_stats.gl_rows_inserted }}
+					</div>
+				</div>
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("Pièces Fact.") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-gray-9">
+						{{ live_stats.pieces_created }}
+					</div>
+				</div>
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("PDF Facturation") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-green-7">
+						{{ live_stats.pdfs_saved }}
+						<span v-if="live_stats.pdfs_skipped" class="text-[11px] font-normal text-ink-gray-5">+{{ live_stats.pdfs_skipped }} déjà</span>
+					</div>
+				</div>
+				<div class="rounded-lg border border-surface-gray-2 bg-surface-white px-3.5 py-3 shadow-xs">
+					<div class="text-[11px] font-medium uppercase tracking-wide text-ink-gray-5">{{ __("DM calculées") }}</div>
+					<div class="mt-1 text-xl font-semibold tabular-nums text-ink-gray-9">
+						{{ live_stats.dm_declarations_created }}
+					</div>
+				</div>
+			</div>
+
+			<!-- Main Two-Column Console -->
+			<div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+				<!-- Left Workspace: Tabbed Live Console -->
+				<div class="space-y-4 lg:col-span-8">
+					<!-- Segmented Tab Switcher -->
+					<div class="inline-flex rounded-lg border border-surface-gray-2 bg-surface-white p-1 shadow-xs">
+						<button
+							type="button"
+							class="rounded-md px-3.5 py-1.5 text-xs font-medium transition"
+							:class="active_tab === 'live' ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-6 hover:bg-surface-gray-1'"
+							@click="active_tab = 'live'"
+						>
+							{{ __("Flux en direct") }}
+							<span v-if="importing" class="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-surface-green-4" />
+						</button>
+						<button
+							type="button"
+							class="rounded-md px-3.5 py-1.5 text-xs font-medium transition"
+							:class="active_tab === 'companies' ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-6 hover:bg-surface-gray-1'"
+							@click="active_tab = 'companies'"
+						>
+							{{ __("Entreprises") }} ({{ companies.length }})
+						</button>
+						<button
+							type="button"
+							class="rounded-md px-3.5 py-1.5 text-xs font-medium transition"
+							:class="active_tab === 'results' ? 'bg-surface-gray-9 text-white' : 'text-ink-gray-6 hover:bg-surface-gray-1'"
+							@click="active_tab = 'results'"
+						>
+							{{ __("Résultats") }}
+						</button>
 					</div>
 
-					<!-- Results report card -->
-					<div
-						v-if="result_summary"
-						class="space-y-4 rounded-lg border bg-surface-white p-5 shadow-xs"
-						:class="result_summary.has_failures ? 'border-surface-red-3' : result_summary.is_dry ? 'border-surface-amber-3' : 'border-surface-green-3'"
-					>
-						<div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-gray-2 pb-3">
-							<h2 class="text-base font-semibold text-ink-gray-9">
-								{{ result_summary.is_dry ? __("Rapport de Simulation (Dry Run)") : __("Importation Terminée") }}
-								— <span class="font-normal text-ink-gray-6">{{ result_summary.title_suffix }}</span>
-							</h2>
-							<Badge :theme="result_summary.badge_theme" :label="result_summary.badge_label" />
-						</div>
-
-						<div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Plan Comptable") }}</div>
-								<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">
-									{{ result_summary.totals.accounts_inserted || 0 }}
-									<span class="text-xs font-normal text-ink-gray-5">{{ __("comptes") }}</span>
+					<!-- TAB: LIVE STREAM -->
+					<div v-if="active_tab === 'live'" class="space-y-4 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<div>
+								<div class="text-sm font-semibold text-ink-gray-9">
+									{{ job_state?.current_company || __("Prêt à synchroniser") }}
+									<span v-if="job_state?.current_exercice" class="ml-1 font-normal text-ink-gray-5">
+										· {{ __("Exercice") }} {{ job_state.current_exercice }}
+									</span>
+								</div>
+								<div class="mt-0.5 text-xs text-ink-gray-6">
+									{{ job_state?.message || __("Les données sont sauvegardées dans ERPNext étape par étape dès leur lecture depuis Axeane.") }}
 								</div>
 							</div>
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Clients (411xxx)") }}</div>
-								<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">
-									{{ result_summary.totals.clients_created || 0 }}
-									<span class="text-xs font-normal text-ink-gray-5">{{ __("créés") }}</span>
-								</div>
-							</div>
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Fournisseurs (401xxx)") }}</div>
-								<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">
-									{{ result_summary.totals.fournisseurs_created || 0 }}
-									<span class="text-xs font-normal text-ink-gray-5">{{ __("créés") }}</span>
-								</div>
-							</div>
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Modèles de Taxe") }}</div>
-								<a
-									class="mt-0.5 block text-lg font-semibold text-ink-gray-9 hover:text-ink-blue-6"
-									href="/app/modele-taxe-view"
-									@click.prevent="frappe.set_route('modele-taxe-view')"
-								>
-									{{ result_summary.totals.tax_models_created || 0 }}
-									<span class="text-xs font-normal text-ink-gray-5">· {{ result_summary.totals.tax_models_updated || 0 }} màj</span>
-								</a>
-							</div>
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Banques & Modèles") }}</div>
-								<a
-									class="mt-0.5 block text-lg font-semibold text-ink-gray-9 hover:text-ink-blue-6"
-									href="/app/banque-view"
-									@click.prevent="frappe.set_route('banque-view')"
-								>
-									{{ result_summary.totals.banques_created || 0 }} BQ
-									<span class="text-xs font-normal text-ink-gray-5">· {{ result_summary.totals.journal_models_created || 0 }} Mod</span>
-								</a>
-							</div>
-							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-								<div class="text-[11px] font-medium uppercase text-ink-gray-5">{{ __("Journaux & Exercices") }}</div>
-								<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">
-									{{ result_summary.totals.journals_created || 0 }} Jrn
-									<span class="text-xs font-normal text-ink-gray-5">· {{ result_summary.totals.exercices || 0 }} Ex</span>
-								</div>
-							</div>
+							<span class="font-mono text-sm font-semibold tabular-nums text-ink-blue-7">
+								{{ job_state?.pct || 0 }}%
+							</span>
 						</div>
 
-						<div class="text-[11px] text-ink-gray-5">
-							API Axeane :
-							<code class="rounded bg-surface-gray-2 px-1 py-0.5">taux_taxe ({{ result_summary.totals.tax_rates_api_count || 0 }})</code> ·
-							<code class="rounded bg-surface-gray-2 px-1 py-0.5">tier_novia ({{ result_summary.totals.tiers_novia_count || 0 }})</code> ·
-							<code class="rounded bg-surface-gray-2 px-1 py-0.5">listTierComptable ({{ result_summary.totals.tiers_comptable_count || 0 }})</code> ·
-							DM ({{ result_summary.totals.dm_calculs_count || 0 }} → {{ result_summary.totals.dm_declarations_created || 0 }}) ·
-							Brouillons ({{ result_summary.totals.drafts_count || 0 }})
-						</div>
-
-						<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/60 p-3">
-							<div class="mb-2 text-xs font-semibold text-ink-gray-8">
-								{{ __("Transactions affectées ({0} lignes GL)", [result_summary.total_gl_rows]) }}
-							</div>
-							<div class="flex flex-wrap gap-2">
-								<Button variant="outline" size="sm" :label="`Payable : ${result_summary.mat_ac}`" @click="frappe.set_route('payable')" />
-								<Button variant="outline" size="sm" :label="`Receivable : ${result_summary.mat_vt}`" @click="frappe.set_route('receivable')" />
-								<Button variant="outline" size="sm" :label="`Treasury : ${result_summary.mat_bq}`" @click="frappe.set_route('treasury-transaction')" />
-							</div>
-						</div>
-
-						<div v-if="result_summary.is_agg && result_summary.company_results.length" class="overflow-x-auto rounded-md border border-surface-gray-2">
-							<table class="w-full text-left text-xs">
-								<thead>
-									<tr class="border-b border-surface-gray-2 bg-surface-gray-1/70 text-[11px] uppercase text-ink-gray-5">
-										<th class="px-3 py-2 font-medium">{{ __("Entreprise ID") }}</th>
-										<th class="px-3 py-2 font-medium">{{ __("Statut") }}</th>
-										<th class="px-3 py-2 text-right font-medium">{{ __("Comptes") }}</th>
-										<th class="px-3 py-2 text-right font-medium">{{ __("Pièces") }}</th>
-										<th class="px-3 py-2 text-right font-medium">{{ __("Lignes GL") }}</th>
-									</tr>
-								</thead>
-								<tbody>
-									<tr
-										v-for="c in result_summary.company_results"
-										:key="c.entreprise_id"
-										class="border-b border-surface-gray-2/70 last:border-b-0"
-									>
-										<td class="px-3 py-2 font-mono font-semibold text-ink-gray-9">{{ c.entreprise_id }}</td>
-										<td class="px-3 py-2">
-											<Badge v-if="c.ok" size="sm" theme="green" label="OK" />
-											<span v-else class="text-ink-red-7">{{ c.error || __("Échec") }}</span>
-										</td>
-										<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ c.accounts_inserted || 0 }}</td>
-										<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ c.pieces_created || 0 }}</td>
-										<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ gl_count(c) }}</td>
-									</tr>
-								</tbody>
-							</table>
+						<div class="h-2.5 w-full overflow-hidden rounded-full bg-surface-gray-2">
+							<div
+								class="h-full rounded-full transition-all duration-300"
+								:class="job_state?.status === 'error' ? 'bg-surface-red-5' : job_state?.status === 'done' ? 'bg-surface-green-5' : 'bg-surface-blue-5'"
+								:style="{ width: `${Math.max(0, Math.min(100, job_state?.pct || 0))}%` }"
+							/>
 						</div>
 
 						<div
-							v-if="result_summary.warnings.length"
-							class="rounded-md border border-surface-amber-3 bg-surface-amber-1 p-3 text-xs text-ink-amber-7"
+							v-if="job_state?.status === 'error' && job_state?.error"
+							class="rounded-md border border-surface-red-3 bg-surface-red-1 p-3 text-xs text-ink-red-7 whitespace-pre-wrap"
 						>
-							<div class="mb-1 font-semibold">{{ __("Avertissements") }} ({{ result_summary.warnings.length }})</div>
-							<ul class="list-disc space-y-0.5 pl-4">
-								<li v-for="(w, i) in result_summary.warnings" :key="i">{{ w }}</li>
+							{{ job_state.error }}
+						</div>
+
+						<!-- Live Activity Feed -->
+						<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/50">
+							<div class="flex items-center justify-between border-b border-surface-gray-2 px-3.5 py-2">
+								<span class="text-[11px] font-semibold uppercase tracking-wide text-ink-gray-6">
+									{{ __("Journal d'exécution en temps réel") }}
+								</span>
+								<span class="text-[11px] text-ink-gray-5">{{ live_feed.length }} {{ __("événement(s)") }}</span>
+							</div>
+							<div v-if="!live_feed.length" class="p-6 text-center text-xs text-ink-gray-5">
+								{{ __("Cliquez sur « Lancer Sync Complète » pour suivre chaque sauvegarde en direct.") }}
+							</div>
+							<ul v-else class="max-h-80 divide-y divide-surface-gray-2/70 overflow-y-auto text-xs">
+								<li
+									v-for="(ev, idx) in live_feed"
+									:key="idx"
+									class="flex items-start gap-2.5 px-3.5 py-2"
+								>
+									<span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="feed_dot_class(ev.level)" />
+									<span class="shrink-0 font-mono text-[11px] text-ink-gray-5">{{ ev.ts }}</span>
+									<span class="flex-1 text-ink-gray-8">{{ ev.msg }}</span>
+								</li>
 							</ul>
 						</div>
 					</div>
 
-					<!-- JWT Authentication card -->
-					<div class="space-y-4 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
+					<!-- TAB: COMPANIES & EXERCICES -->
+					<div v-else-if="active_tab === 'companies'" class="space-y-4 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
 						<div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-gray-2 pb-3">
-							<h2 class="text-base font-semibold text-ink-gray-9">{{ __("Jeton d'authentification Axeane (JWT)") }}</h2>
-							<Badge :theme="token_badge.theme" :label="token_badge.label" />
-						</div>
-
-						<div class="space-y-3">
-							<FormControl
-								v-model="base_url"
-								type="text"
-								:label="__('URL de l\'API Axeane')"
-								placeholder="https://axeaneapi.ch/service"
-							/>
-							<FormControl
-								v-model="jwt_token"
-								type="textarea"
-								:rows="3"
-								:label="__('Token JWT Axeane')"
-								:placeholder="__('Auto-détecté depuis le bridge local ou collez votre JWT ici...')"
-							/>
-						</div>
-
-						<div
-							v-if="token_info"
-							class="rounded-md border px-3.5 py-2.5 text-xs"
-							:class="
-								token_info.has_token && token_info.valid
-									? 'border-surface-green-3 bg-surface-green-1 text-ink-green-7'
-									: 'border-surface-red-3 bg-surface-red-1 text-ink-red-7'
-							"
-						>
-							<template v-if="token_info.has_token">
-								<div class="font-semibold">{{ __("Jeton Axeane") }} : {{ token_info.expires_in }}</div>
-								<div class="mt-0.5 text-ink-gray-6">
-									{{ __("Utilisateur") }} : <strong>{{ token_info.user || __("Inconnu") }}</strong>
-									(Acteur ID : {{ token_info.acteur_id || "N/A" }}) · {{ __("Rôles") }} : {{ token_info.roles?.length || 0 }}
-								</div>
-							</template>
-							<div v-else>
-								{{ token_info.message || __("Aucun jeton JWT détecté. Collez votre token.") }}
+							<div>
+								<h2 class="text-sm font-semibold text-ink-gray-9">
+									{{ __("Entreprises & Exercices découverts") }}
+									<span class="ml-1 font-normal text-ink-gray-5">({{ companies.length }} · {{ total_exercices }} ex.)</span>
+								</h2>
 							</div>
-						</div>
-					</div>
-
-					<!-- Discovered companies & exercices card -->
-					<div class="space-y-4 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-gray-2 pb-3">
-							<h2 class="text-base font-semibold text-ink-gray-9">
-								{{ __("Entreprises & Exercices détectés") }}
-								<span class="ml-1 text-sm font-normal text-ink-gray-5">({{ companies.length }})</span>
-							</h2>
 							<label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-gray-8">
 								<input v-model="import_all" type="checkbox" />
-								{{ __("Importer TOUT (toutes entreprises & exercices)") }}
+								{{ __("Tout importer") }}
 							</label>
 						</div>
 
 						<div
 							v-if="!companies.length"
-							class="rounded-md border border-dashed border-surface-gray-3 bg-surface-gray-1/50 p-6 text-center text-xs text-ink-gray-5"
+							class="rounded-md border border-dashed border-surface-gray-3 bg-surface-gray-1/40 p-6 text-center text-xs text-ink-gray-5"
 						>
-							{{ __("Aucune entreprise découverte avec ce token. Vérifiez la validité du JWT puis cliquez « Analyser le JWT ».") }}
+							{{ __("Aucune entreprise détectée. Vérifiez le jeton JWT puis cliquez « Analyser JWT ».") }}
 						</div>
 
-						<div v-else class="space-y-2.5">
+						<div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
 							<div
 								v-for="c in companies"
 								:key="c.entreprise_id"
-								class="rounded-md border border-surface-gray-2 bg-surface-gray-1/40 p-3.5 transition hover:border-surface-gray-3"
-								:class="!import_all && selected_company_id === c.entreprise_id ? 'border-surface-blue-4 bg-surface-blue-1/20' : ''"
+								class="rounded-lg border p-3.5 transition"
+								:class="
+									!import_all && selected_company_id === c.entreprise_id
+										? 'border-surface-blue-4 bg-surface-blue-1/20'
+										: 'border-surface-gray-2 bg-surface-gray-1/30 hover:border-surface-gray-3'
+								"
 							>
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<label class="flex cursor-pointer items-center gap-2">
+								<div class="flex items-start justify-between gap-2">
+									<label class="flex cursor-pointer items-start gap-2">
 										<input
 											v-if="!import_all"
 											v-model="selected_company_id"
 											type="radio"
 											name="selected_axeane_company"
 											:value="c.entreprise_id"
+											class="mt-1"
 										/>
-										<span class="font-mono text-xs font-semibold text-ink-gray-6">[{{ c.code }}]</span>
-										<span class="text-sm font-semibold text-ink-gray-9">{{ c.raison_sociale || c.code }}</span>
+										<div>
+											<div class="text-sm font-semibold text-ink-gray-9">{{ c.raison_sociale || c.code }}</div>
+											<div class="font-mono text-[11px] text-ink-gray-5">
+												[{{ c.code }}] · ID {{ c.entreprise_id }}
+												<template v-if="c.mat_fiscal"> · {{ c.mat_fiscal }}</template>
+											</div>
+										</div>
 									</label>
-									<span class="font-mono text-[11px] text-ink-gray-5">
-										ID: {{ c.entreprise_id }}<template v-if="c.mat_fiscal"> · MF: {{ c.mat_fiscal }}</template>
-									</span>
 								</div>
-
-								<div class="mt-2.5 flex flex-wrap items-center gap-2">
+								<div class="mt-3 flex flex-wrap items-center gap-1.5">
 									<label
 										v-for="ex in c.exercices || []"
 										:key="ex.exercice_id"
-										class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs"
+										class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium"
 										:class="
 											!ex.closed
 												? 'border-surface-blue-3 bg-surface-blue-1 text-ink-blue-7'
@@ -662,106 +684,200 @@ onBeforeUnmount(stop_polling);
 											:checked="is_ex_checked(c.entreprise_id, ex.exercice_id)"
 											@change="toggle_ex(c.entreprise_id, ex.exercice_id)"
 										/>
-										<span class="font-semibold">{{ ex.annee || ex.libelle }}</span>
-										<span class="text-[10px] opacity-80">({{ !ex.closed ? __("Ouvert") : __("Clôturé") }})</span>
+										<span>{{ ex.annee || ex.libelle }}</span>
 									</label>
-									<span v-if="!c.exercices?.length" class="text-xs text-ink-gray-5">{{ __("Aucun exercice configuré") }}</span>
-									<Button
+									<button
 										v-if="!import_all && (c.exercices || []).length > 1"
-										variant="subtle"
-										size="sm"
-										:label="__('Tout cocher / décocher')"
+										type="button"
+										class="ml-auto text-[11px] text-ink-blue-7 hover:underline"
 										@click="toggle_all_ex(c)"
-									/>
+									>
+										{{ __("Tous") }}
+									</button>
 								</div>
 							</div>
 						</div>
 					</div>
+
+					<!-- TAB: RESULTS -->
+					<div v-else class="space-y-4 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
+						<div v-if="!result_summary" class="p-6 text-center text-xs text-ink-gray-5">
+							{{ __("Aucun résultat terminé pour cette session.") }}
+						</div>
+						<template v-else>
+							<div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-gray-2 pb-3">
+								<h2 class="text-sm font-semibold text-ink-gray-9">
+									{{ __("Rapport de synchronisation") }}
+									<span v-if="result_summary.is_agg" class="ml-1 font-normal text-ink-gray-5">
+										({{ result_summary.companies_ok }}/{{ result_summary.companies_count }} OK)
+									</span>
+								</h2>
+								<Badge :theme="result_summary.status_theme" :label="result_summary.status_label" />
+							</div>
+
+							<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+								<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/50 p-3">
+									<div class="text-[11px] uppercase text-ink-gray-5">{{ __("Comptes / Tiers") }}</div>
+									<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">
+										{{ result_summary.totals.accounts_inserted || 0 }}
+										<span class="text-xs font-normal text-ink-gray-5">
+											· {{ (result_summary.totals.clients_created || 0) + (result_summary.totals.fournisseurs_created || 0) }}
+										</span>
+									</div>
+								</div>
+								<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/50 p-3">
+									<div class="text-[11px] uppercase text-ink-gray-5">{{ __("Lignes GL") }}</div>
+									<div class="mt-0.5 text-lg font-semibold text-ink-blue-7">{{ result_summary.total_gl_rows }}</div>
+								</div>
+								<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/50 p-3">
+									<div class="text-[11px] uppercase text-ink-gray-5">{{ __("Pièces Fact.") }}</div>
+									<div class="mt-0.5 text-lg font-semibold text-ink-gray-9">{{ result_summary.totals.pieces_created || 0 }}</div>
+								</div>
+								<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/50 p-3">
+									<div class="text-[11px] uppercase text-ink-gray-5">{{ __("PDF Facturation") }}</div>
+									<div class="mt-0.5 text-lg font-semibold text-ink-green-7">{{ result_summary.totals.pdfs_saved || 0 }}</div>
+								</div>
+							</div>
+
+							<div class="rounded-md border border-surface-gray-2 bg-surface-gray-1/40 p-3">
+								<div class="mb-2 text-xs font-semibold text-ink-gray-8">{{ __("Accès rapide aux workspaces") }}</div>
+								<div class="flex flex-wrap gap-2">
+									<Button variant="outline" size="sm" :label="`Payable : ${result_summary.mat_ac}`" @click="frappe.set_route('payable')" />
+									<Button variant="outline" size="sm" :label="`Receivable : ${result_summary.mat_vt}`" @click="frappe.set_route('receivable')" />
+									<Button variant="outline" size="sm" :label="`Treasury : ${result_summary.mat_bq}`" @click="frappe.set_route('treasury-transaction')" />
+									<Button variant="outline" size="sm" :label="__('Factures Achat')" @click="frappe.set_route('facture-achat-view')" />
+									<Button variant="outline" size="sm" :label="__('Factures Vente')" @click="frappe.set_route('facture-vente-view')" />
+								</div>
+							</div>
+
+							<div v-if="result_summary.is_agg && result_summary.company_results.length" class="overflow-x-auto rounded-md border border-surface-gray-2">
+								<table class="w-full text-left text-xs">
+									<thead>
+										<tr class="border-b border-surface-gray-2 bg-surface-gray-1/70 text-[11px] uppercase text-ink-gray-5">
+											<th class="px-3 py-2 font-medium">{{ __("Entreprise") }}</th>
+											<th class="px-3 py-2 font-medium">{{ __("Statut") }}</th>
+											<th class="px-3 py-2 text-right font-medium">{{ __("Comptes") }}</th>
+											<th class="px-3 py-2 text-right font-medium">{{ __("GL") }}</th>
+											<th class="px-3 py-2 text-right font-medium">{{ __("Pièces") }}</th>
+											<th class="px-3 py-2 text-right font-medium">{{ __("PDF") }}</th>
+										</tr>
+									</thead>
+									<tbody>
+										<tr
+											v-for="c in result_summary.company_results"
+											:key="c.entreprise_id"
+											class="border-b border-surface-gray-2/70 last:border-b-0"
+										>
+											<td class="px-3 py-2 font-medium text-ink-gray-9">{{ c.entreprise || c.entreprise_id }}</td>
+											<td class="px-3 py-2">
+												<Badge v-if="c.ok" size="sm" theme="green" label="OK" />
+												<span v-else class="text-ink-red-7">{{ c.error || __("Échec") }}</span>
+											</td>
+											<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ c.accounts_inserted || 0 }}</td>
+											<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ gl_count(c) }}</td>
+											<td class="px-3 py-2 text-right font-mono text-ink-gray-7">{{ c.pieces_created || 0 }}</td>
+											<td class="px-3 py-2 text-right font-mono text-ink-green-7">{{ c.pdfs_saved || 0 }}</td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+
+							<details
+								v-if="result_summary.warnings.length"
+								class="rounded-md border border-surface-amber-3 bg-surface-amber-1 p-3 text-xs text-ink-amber-7"
+							>
+								<summary class="cursor-pointer font-semibold">
+									{{ __("Avertissements") }} ({{ result_summary.warnings.length }})
+								</summary>
+								<ul class="mt-2 list-disc space-y-0.5 pl-4">
+									<li v-for="(w, i) in result_summary.warnings" :key="i">{{ w }}</li>
+								</ul>
+							</details>
+						</template>
+					</div>
 				</div>
 
-				<!-- Right column -->
-				<div class="space-y-5">
-					<!-- Scope options card -->
-					<div class="space-y-3 rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<h3 class="border-b border-surface-gray-2 pb-2 text-sm font-semibold text-ink-gray-9">
-							{{ __("Périmètre d'importation") }}
-						</h3>
-						<p v-if="import_all" class="text-[11px] text-ink-gray-5">
-							{{ __("En mode « Importer TOUT », les options 1 à 6 sont forcées actives. Seuls les PDF et le Dry Run restent réglables.") }}
-						</p>
-						<div class="space-y-2">
-							<label
-								v-for="item in SCOPE_ITEMS"
-								:key="item.key"
-								class="flex cursor-pointer items-center gap-2 text-xs text-ink-gray-8"
-								:class="import_all ? 'opacity-50' : ''"
-							>
-								<input
-									v-model="options[item.key]"
-									type="checkbox"
-									:true-value="1"
-									:false-value="0"
-									:disabled="import_all"
-								/>
-								<span>{{ __(item.label) }}</span>
-							</label>
+				<!-- Right Configuration Rail -->
+				<div class="space-y-4 lg:col-span-4">
+					<!-- Auth Card -->
+					<div class="space-y-3 rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
+						<div class="flex items-center justify-between border-b border-surface-gray-2 pb-2">
+							<h3 class="text-xs font-semibold uppercase tracking-wide text-ink-gray-7">{{ __("Connexion JWT") }}</h3>
+							<span v-if="token_info?.valid" class="text-[11px] text-ink-green-7">{{ token_info.expires_in }}</span>
 						</div>
+						<FormControl v-model="base_url" type="text" :label="__('API Axeane')" placeholder="https://axeaneapi.ch/service" />
+						<FormControl
+							v-model="jwt_token"
+							type="textarea"
+							:rows="2"
+							:label="__('Token JWT')"
+							:placeholder="__('Auto-détecté depuis le bridge local...')"
+						/>
+						<div v-if="token_info?.user" class="truncate text-[11px] text-ink-gray-5">
+							{{ __("Compte") }} : <strong class="text-ink-gray-7">{{ token_info.user }}</strong>
+						</div>
+					</div>
 
-						<div class="space-y-2 border-t border-surface-gray-2 pt-3">
+					<!-- Scope & PDF Options -->
+					<div class="space-y-3 rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
+						<h3 class="border-b border-surface-gray-2 pb-2 text-xs font-semibold uppercase tracking-wide text-ink-gray-7">
+							{{ __("Périmètre & PDF Facturation") }}
+						</h3>
+						<div class="space-y-1.5">
 							<label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-gray-9">
 								<input v-model="options.include_pdfs" type="checkbox" :true-value="1" :false-value="0" />
-								<span>{{ __("Télécharger les pièces justificatives (PDF)") }}</span>
+								<span>{{ __("Enregistrer les PDF dans Facturation") }}</span>
 							</label>
 							<p class="pl-5 text-[11px] text-ink-gray-5">
-								{{ __("Décocher pour importer beaucoup plus rapidement les écritures comptables.") }}
+								{{ __("Stockés dans Home/Facturation (les PDF déjà présents ne sont pas retéléchargés).") }}
 							</p>
 							<label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-gray-9">
 								<input v-model="options.dry_run" type="checkbox" :true-value="1" :false-value="0" />
 								<span>{{ __("Mode Simulation (Dry Run)") }}</span>
 							</label>
 						</div>
+
+						<details class="border-t border-surface-gray-2 pt-2.5" :open="!import_all">
+							<summary class="cursor-pointer text-xs font-medium text-ink-gray-7">
+								{{ __("Filtres détaillés") }}
+								<span v-if="import_all" class="text-[11px] text-ink-gray-5">({{ __("tout actif") }})</span>
+							</summary>
+							<div class="mt-2 space-y-1.5">
+								<label
+									v-for="item in SCOPE_ITEMS"
+									:key="item.key"
+									class="flex cursor-pointer items-center gap-2 text-xs text-ink-gray-8"
+									:class="import_all ? 'opacity-50' : ''"
+								>
+									<input
+										v-model="options[item.key]"
+										type="checkbox"
+										:true-value="1"
+										:false-value="0"
+										:disabled="import_all"
+									/>
+									<span>{{ __(item.label) }}</span>
+								</label>
+							</div>
+						</details>
 					</div>
 
-					<!-- Extension onboarding card -->
-					<details open class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<summary class="cursor-pointer text-sm font-semibold text-ink-gray-9">
+					<!-- Security Guarantee Card -->
+					<div class="space-y-2 rounded-lg border border-surface-green-3 bg-surface-green-1/60 p-4 text-xs text-ink-green-7">
+						<div class="font-semibold">{{ __("Protection Lecture Seule Axeane") }}</div>
+						<p class="leading-relaxed text-ink-gray-7">
+							{{ __("Une liste blanche stricte bloque toute requête d'écriture, validation, clôture ou suppression vers Axeane avant l'envoi réseau. Seule la base ERPNext est écrite.") }}
+						</p>
+					</div>
+
+					<!-- Extension Onboarding -->
+					<details class="rounded-lg border border-surface-gray-2 bg-surface-white p-4 shadow-xs">
+						<summary class="cursor-pointer text-xs font-semibold uppercase tracking-wide text-ink-gray-7">
 							{{ __("Extension navigateur Kompta") }}
 						</summary>
-						<div class="mt-3 space-y-2 border-t border-surface-gray-2 pt-3 text-xs text-ink-gray-7">
-							<ol v-if="onboarding?.steps?.length" class="list-decimal space-y-1 pl-4 leading-relaxed">
-								<li v-for="(s, idx) in onboarding.steps" :key="idx">{{ s }}</li>
-							</ol>
-							<p v-else class="text-ink-gray-5">{{ __("Chargement des instructions...") }}</p>
-							<div v-if="onboarding" class="space-y-1 pt-2 text-[11px] text-ink-gray-5">
-								<div class="break-all">
-									{{ __("Dossier") }} : <code class="rounded bg-surface-gray-2 px-1 py-0.5 text-ink-gray-8">{{ onboarding.extension_dir_windows || onboarding.extension_dir_wsl }}</code>
-								</div>
-								<div>
-									Chrome : <code class="rounded bg-surface-gray-2 px-1 py-0.5 text-ink-gray-8">{{ onboarding.chrome_extensions_url }}</code>
-								</div>
-								<div>
-									Edge : <code class="rounded bg-surface-gray-2 px-1 py-0.5 text-ink-gray-8">{{ onboarding.edge_extensions_url }}</code>
-								</div>
-								<div>
-									Bridge : <code class="rounded bg-surface-gray-2 px-1 py-0.5 text-ink-gray-8">{{ onboarding.bridge_url }}</code>
-								</div>
-							</div>
-						</div>
-					</details>
-
-					<!-- Routing rules card -->
-					<details class="rounded-lg border border-surface-gray-2 bg-surface-white p-5 shadow-xs">
-						<summary class="cursor-pointer text-sm font-semibold text-ink-gray-9">
-							{{ __("Règles d'affectation automatique") }}
-						</summary>
-						<ul class="mt-3 list-disc space-y-1.5 border-t border-surface-gray-2 pl-4 pt-3 text-xs leading-relaxed text-ink-gray-7">
-							<li><strong>401*</strong> → <code>Payable Transaction</code> (Journal AC)</li>
-							<li><strong>411*</strong> → <code>Receivable Transaction</code> (Journal VT)</li>
-							<li><strong>5* / OD</strong> → <code>Treasury Transaction</code> (Journaux BQ / OD)</li>
-							<li><strong>Tiers Axeane</strong> → Crée/enrichit <code>Client</code> &amp; <code>Fournisseur</code> (<code>tier_novia</code> &amp; <code>listTierComptable</code>)</li>
-							<li><strong>Taxes nommées</strong> → Crée/màj <code>Modele Taxe</code> (TVA, RS, Timbre, FODEC, TCL)</li>
-							<li><strong>532xxx &amp; modèles</strong> → Crée <code>Banque</code> (BQ) et <code>Journal Model</code></li>
-						</ul>
+						<ol v-if="onboarding?.steps?.length" class="mt-2.5 list-decimal space-y-1 pl-4 text-xs leading-relaxed text-ink-gray-7">
+							<li v-for="(s, idx) in onboarding.steps" :key="idx">{{ s }}</li>
+						</ol>
 					</details>
 				</div>
 			</div>
