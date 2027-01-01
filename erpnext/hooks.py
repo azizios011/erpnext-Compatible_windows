@@ -794,4 +794,14 @@ flow_tools = [
 	"erpnext.custom_modules.facturation.flow_tools.save_lettre_de_change",
 	"erpnext.custom_modules.facturation.flow_tools.save_versement_espece",
 	"erpnext.custom_modules.facturation.flow_tools.save_mensuelle",
+	"erpnext.custom_modules.facturation.flow_print_tools.list_print_formats",
+	"erpnext.custom_modules.facturation.flow_print_tools.get_print_format",
+	"erpnext.custom_modules.facturation.flow_print_tools.get_template_validator_guide",
+	"erpnext.custom_modules.facturation.flow_print_tools.validate_print_format_template",
+	"erpnext.custom_modules.facturation.flow_print_tools.save_print_format_template",
+	"erpnext.custom_modules.facturation.flow_print_tools.list_facturation_documents",
+	"erpnext.custom_modules.facturation.flow_print_tools.get_facturation_document",
+]
+flow_agents = [
+	"erpnext.custom_modules.facturation.flow_agents.get_agents",
 ]
