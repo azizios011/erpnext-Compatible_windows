@@ -865,6 +865,7 @@ def run_ai_helper(
 	template_context: str | dict[str, Any] = "{}",
 	tab_prompt: str = "",
 	tab_schema: str = "",
+	auto_approve: int = 1,
 ) -> dict[str, Any]:
 	"""Launch a real Frappe Flow session with the chosen Agent & Model."""
 	from frappe.flow.lib.session import new_session
@@ -951,7 +952,13 @@ def run_ai_helper(
 		}
 
 	try:
-		session = new_session(selected_agent, model=selected_model, title=title[:140])
+		approval = "Auto-approve" if cint(auto_approve) else "Auto"
+		session = new_session(
+			selected_agent,
+			model=selected_model,
+			title=title[:140],
+			approval_mode=approval,
+		)
 		run_doc = session.chat(
 			message,
 			attachments=attachments or None,
@@ -977,25 +984,57 @@ def run_ai_helper(
 
 @frappe.whitelist()
 def get_helper_run_status(run_name: str) -> dict[str, Any]:
-	"""Poll live status & output preview of a Flow Run launched from the floating panel."""
+	"""Poll live status, pending approvals, & output preview of a Flow Run launched from the floating panel."""
 	if not run_name or not frappe.db.exists("Flow Run", run_name):
 		return {"status": "Unknown", "output": "", "error": _("Run not found.")}
 	frappe.has_permission("Flow Run", "read", run_name, throw=True)
 	row = frappe.db.get_value(
 		"Flow Run",
 		run_name,
-		["name", "status", "output", "error", "iterations", "session"],
+		["name", "status", "output", "error", "iterations", "session", "questions", "approval_seq"],
 		as_dict=True,
 	)
+	questions = []
+	if row.questions:
+		try:
+			parsed_q = json.loads(row.questions)
+			if isinstance(parsed_q, list):
+				questions = parsed_q
+		except Exception:
+			pass
 	return {
 		"name": row.name,
+		"run_name": row.name,
 		"status": row.status,
-		"output": (row.output or "")[:2000],
+		"output": (row.output or "")[:2500],
 		"error": (row.error or "")[:500],
 		"iterations": cint(row.iterations),
 		"session": row.session,
+		"questions": questions,
+		"approval_seq": row.approval_seq,
 		"flow_url": f"/flow/{row.session}" if row.session else "/flow",
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def resolve_helper_approval(run_name: str, decision: str = "Approve") -> dict[str, Any]:
+	"""Approve or deny pending tool calls on a paused Flow Run directly from the floating panel."""
+	from frappe.flow.api.api import resume
+
+	dec = "Approve" if str(decision).strip().lower().startswith("app") else "Deny"
+	row = frappe.db.get_value(
+		"Flow Run",
+		run_name,
+		["session", "questions", "approval_seq"],
+		as_dict=True,
+	)
+	if not row or not row.session:
+		frappe.throw(_("Flow Run {0} not found.").format(run_name))
+	questions = json.loads(row.questions or "[]")
+	answers = {q["id"]: dec for q in questions if isinstance(q, dict) and q.get("id")}
+	if not answers:
+		frappe.throw(_("No pending tool calls to resolve."))
+	return resume(row.session, answers, approval_seq=row.approval_seq)
 
 
 @frappe.whitelist()

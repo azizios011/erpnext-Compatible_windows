@@ -290,6 +290,7 @@
 			selectedProvider: "",
 			selectedAgent: "",
 			selectedModel: "",
+			autoApprove: mode === "extract",
 		};
 
 		const panel = document.createElement("div");
@@ -553,6 +554,19 @@
 					"Signale toute incohérence de calcul ou matricule fiscal manquant.",
 				];
 
+			const pendingQ = (state.runInfo && state.runInfo.status === "Paused" && Array.isArray(state.runInfo.questions) && state.runInfo.questions.length)
+				? state.runInfo.questions
+				: [];
+			const qHtml = pendingQ.length ? `
+				<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-color,#333);">
+					<div style="font-weight:600;color:#f59e0b;margin-bottom:4px;">${__("Confirmation requise")} (${pendingQ.length})</div>
+					${pendingQ.map((q) => `<div style="font-family:monospace;font-size:11px;margin-bottom:4px;"><b>${esc(q.name)}</b>: ${esc(JSON.stringify(q.args || {}).slice(0, 180))}…</div>`).join("")}
+					<div style="display:flex;gap:6px;margin-top:6px;">
+						<button type="button" class="btn btn-xs btn-primary" data-decide="Approve">${__("Approuver & Continuer")}</button>
+						<button type="button" class="btn btn-xs btn-default" data-decide="Deny">${__("Refuser")}</button>
+					</div>
+				</div>
+			` : "";
 			const runHtml = state.runInfo ? `
 				<div class="ao-status-box">
 					<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
@@ -561,6 +575,7 @@
 					</div>
 					${state.runInfo.error ? `<div style="color:#ef4444">${esc(state.runInfo.error)}</div>` : ""}
 					${state.runInfo.output ? `<div style="white-space:pre-wrap;max-height:130px;overflow-y:auto;font-size:11.5px;margin-top:4px;">${esc(state.runInfo.output)}</div>` : ""}
+					${qHtml}
 				</div>
 			` : "";
 
@@ -591,6 +606,10 @@
 				<div class="ao-chips">
 					${presets.map((p) => `<button type="button" class="ao-chip" data-preset="${esc(p)}">${esc(p.slice(0, 42))}${p.length > 42 ? "…" : ""}</button>`).join("")}
 				</div>
+				<label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-muted);cursor:pointer;">
+					<input type="checkbox" id="ao-auto-approve" ${state.autoApprove ? "checked" : ""} />
+					<span>${__("Auto-approuver les écritures / sauvegardes d'outils")}</span>
+				</label>
 				${runHtml}
 				<div class="ao-actions">
 					<a class="btn btn-xs btn-default" href="/flow/dashboard/models" target="_blank" rel="noopener">${__("Gérer les modèles Flow")}</a>
@@ -608,6 +627,25 @@
 			};
 			body.querySelector("#ao-agent").onchange = (e) => { state.selectedAgent = e.target.value; };
 			body.querySelector("#ao-model").onchange = (e) => { state.selectedModel = e.target.value; };
+			body.querySelector("#ao-auto-approve").onchange = (e) => { state.autoApprove = e.target.checked; };
+			body.querySelectorAll("[data-decide]").forEach((b) => {
+				b.onclick = async () => {
+					b.disabled = true;
+					try {
+						await frappe.xcall(API_BASE + "resolve_helper_approval", {
+							run_name: state.runInfo.run_name || state.runInfo.name,
+							decision: b.dataset.decide,
+						});
+						state.runInfo.status = "Running";
+						state.runInfo.questions = [];
+						renderAiTab();
+						startPolling(state.runInfo.run_name || state.runInfo.name);
+					} catch (err) {
+						b.disabled = false;
+						frappe.msgprint(err?.message || String(err));
+					}
+				};
+			});
 			body.querySelectorAll("[data-preset]").forEach((c) => {
 				c.onclick = () => { body.querySelector("#ao-prompt").value = c.dataset.preset; };
 			});
@@ -626,6 +664,7 @@
 						template_context: JSON.stringify(opts.templateContext || {}),
 						tab_prompt: tabData.tabPrompt,
 						tab_schema: tabData.tabSchema,
+						auto_approve: state.autoApprove ? 1 : 0,
 					});
 					if (!res.ok) {
 						state.runInfo = { status: "Error", error: res.error, flow_url: res.flow_url };
