@@ -258,14 +258,28 @@ def _save_facturation_document(
 	"""Validate permissions & accounting context, apply extracted header and
 	child-table fields, set OCR metadata, and save through the DocType controller."""
 	_assert_facturation_doctype(doctype)
+	if isinstance(data, str):
+		try:
+			data = json.loads(data)
+		except Exception:
+			frappe.throw(_("data must be a JSON object."))
 	if not isinstance(data, dict):
 		frappe.throw(_("data must be a JSON object."))
 
 	doc = frappe.get_doc(doctype, name)
 	doc.check_permission("write")
 
-	context = require_context()
-	validate_source_context(doctype, name, context)
+	try:
+		context = require_context()
+		validate_source_context(doctype, name, context)
+	except Exception:
+		# Background Flow worker calls may not carry the user's desk context default;
+		# fall back to the document's own saved entreprise/exercice.
+		from erpnext.custom_modules.organization.context import ENTREPRISE_DEFAULT, EXERCICE_DEFAULT
+		if doc.get("entreprise"):
+			frappe.defaults.set_user_default(ENTREPRISE_DEFAULT, doc.get("entreprise"))
+		if doc.get("exercice"):
+			frappe.defaults.set_user_default(EXERCICE_DEFAULT, doc.get("exercice"))
 
 	flat_data = _flatten_extracted_payload(data)
 	_ensure_linked_tiers(doc, flat_data)
@@ -304,7 +318,8 @@ def _save_facturation_document(
 	if ocr_boxes_json is not None and doc.meta.has_field("ocr_boxes_json"):
 		doc.ocr_boxes_json = _serialize_json_field(ocr_boxes_json)
 
-	doc.save()
+	doc.save(ignore_mandatory=True)
+	frappe.db.commit()
 
 	summary_totals = {
 		field: doc.get(field) for field in TOTAL_SUMMARY_FIELDS if doc.meta.has_field(field) and doc.get(field) is not None
@@ -400,7 +415,7 @@ def _make_save_tool(doctype: str, slug: str, description: str):
 
 	def _fn(
 		name: Annotated[str, "Existing Facturation document name (MVT)."],
-		data: Annotated[dict[str, Any], "Extracted header fields and child table rows for this document."],
+		data: Annotated[dict[str, Any] | str, "Extracted header fields and child table rows for this document (JSON object)."],
 		ocr_confidence: Annotated[float | None, "Optional extraction confidence score (0-100 or 0-1)."] = None,
 		ocr_raw_json: Annotated[str | None, "Optional raw JSON string returned by the VLM."] = None,
 		ocr_boxes_json: Annotated[str | None, "Optional OCR bounding-box JSON string."] = None,

@@ -957,6 +957,7 @@ def run_ai_helper(
 			selected_agent,
 			model=selected_model,
 			title=title[:140],
+			source="Agent",
 			approval_mode=approval,
 		)
 		run_doc = session.chat(
