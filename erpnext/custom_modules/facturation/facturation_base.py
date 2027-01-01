@@ -2,13 +2,13 @@
 # For license information, please see license.txt
 
 import os
+import secrets
 from urllib.parse import urlparse
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.model.naming import make_autoname
-from frappe.utils import nowdate
+from frappe.utils import getdate, nowdate
 
 from erpnext.custom_modules.organization.context import (
 	require_context,
@@ -24,6 +24,26 @@ def attachment_file_name(url: str) -> str:
 	if not url:
 		return ""
 	return os.path.basename(urlparse(url).path)
+
+
+def generate_mvt_name(
+	journal_code: str,
+	year: int | str | None = None,
+	length: int = 5,
+	doctype: str | None = None,
+) -> str:
+	"""Generate a unique `{JOURNAL}-{YEAR}-{DIGITS}` name where the trailing
+	number uses random digits 1-9 (no zeroes), e.g. `AC-2027-48291`."""
+	yr = str(year or getdate(nowdate()).year)
+	digits_pool = "123456789"
+	for _ in range(50):
+		suffix = "".join(secrets.choice(digits_pool) for _ in range(length))
+		candidate = f"{journal_code}-{yr}-{suffix}"
+		if not doctype or not frappe.db.exists(doctype, candidate):
+			return candidate
+	# Fallback with extra digits if the 5-digit space is nearly full
+	suffix = "".join(secrets.choice(digits_pool) for _ in range(length + 2))
+	return f"{journal_code}-{yr}-{suffix}"
 
 
 # One journal code per Facturation doctype; doctypes sharing a code share the
@@ -85,7 +105,7 @@ class FacturationDocument(Document):
 	def autoname(self):
 		if not self.journal_code:
 			frappe.throw(_("No journal code configured for {0}").format(self.doctype))
-		self.name = make_autoname(f"{self.journal_code}-.YYYY.-.#####")
+		self.name = generate_mvt_name(self.journal_code, doctype=self.doctype)
 		self.mvt = self.name
 
 	def before_insert(self):
