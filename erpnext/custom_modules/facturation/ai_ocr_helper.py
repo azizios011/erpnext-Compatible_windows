@@ -11,6 +11,8 @@ Supports three panel modes using one shared module:
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 import re
@@ -26,6 +28,12 @@ from erpnext.custom_modules.facturation.facturation_base import JOURNAL_BY_DOCTY
 from erpnext.custom_modules.facturation.print_format_api import PRINT_FORMAT_DOCTYPES
 
 FACTURATION_DOCTYPES = tuple(JOURNAL_BY_DOCTYPE.keys())
+
+# A PDF goes to Flow as images of its pages, which a vision model reads itself; the text
+# extracted from it is only secondary context in the prompt.
+PDF_PAGE_MAX_SIDE = 2000  # px, longest side of a rendered page
+PDF_PAGE_MAX = 10  # pages per PDF, which is also Flow's cap on attachments per message
+IMAGE_FILE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"}
 
 # Weighted Tunisian accounting keyword/structure signatures per Facturation DocType.
 # Positive weights reward matching signals; negative weights penalize strong signals from other types.
@@ -321,6 +329,34 @@ def _run_rapidocr_bytes(img_bytes: bytes) -> str:
 	except Exception:
 		pass
 	return ""
+
+
+def render_pdf_pages_to_png(
+	pdf_bytes: bytes, *, max_side: int = PDF_PAGE_MAX_SIDE, max_pages: int = PDF_PAGE_MAX
+) -> list[bytes]:
+	"""Render the first `max_pages` pages of a PDF to PNG bytes, none with a side over
+	`max_side` px. Pages are drawn to that size rather than larger and scaled down."""
+	import pypdfium2 as pdfium
+
+	pages: list[bytes] = []
+	with pdfium.PdfDocument(pdf_bytes) as pdf:
+		for index in range(min(len(pdf), max_pages)):
+			page = pdf[index]
+			try:
+				width, height = page.get_size()
+				bitmap = page.render(scale=max_side / max(width, height, 1))
+				try:
+					image = bitmap.to_pil()
+				finally:
+					bitmap.close()
+			finally:
+				page.close()
+			if max(image.size) > max_side:  # rounding up of fractional point sizes
+				image.thumbnail((max_side, max_side))
+			buffer = io.BytesIO()
+			image.save(buffer, format="PNG", optimize=True)
+			pages.append(buffer.getvalue())
+	return pages
 
 
 def _extract_text_from_file(file_path: str) -> dict[str, Any]:
@@ -792,8 +828,96 @@ def move_facturation_document(source_doctype: str, name: str, target_doctype: st
 	return {"ok": True, "source_doctype": source_doctype, "target_doctype": target_doctype, "name": new_doc.name, "mvt": new_doc.get("mvt") or new_doc.name}
 
 
-def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str = "", tab_schema: str = "") -> tuple[str, list[str]]:
-	"""Collect per-document prompt/schema (from tab, Print Format, Template Prompt, validator) + OCR text + File names."""
+def _model_sees_images(model: str | None) -> bool:
+	"""Flow's own rule: only a model known to be text-only gets no images, and for such a
+	model a PDF keeps going as the file it is."""
+	try:
+		from flow_harness.model.catalog import model_supports_images
+
+		model_id = frappe.db.get_value("Flow Model", model, "model_id") if model else None
+		return not model_id or model_supports_images(model_id) is not False
+	except Exception:
+		return True
+
+
+def _page_file_name(pdf_name: str, tag: str, page: int) -> str:
+	stem = re.sub(r"[^A-Za-z0-9_-]+", "_", os.path.splitext(os.path.basename(pdf_name or ""))[0]).strip("_")[:60]
+	return f"{stem or 'document'}-{tag}_page_{page:02d}.png"
+
+
+def _owned_file(doctype: str, name: str, fieldname: str, file_name: str, content: bytes) -> str:
+	"""A private File the session user owns, attached to the document: the one already there
+	under that name, else a new one. Flow only takes files their uploader sent."""
+	existing = frappe.db.get_value(
+		"File",
+		{"attached_to_doctype": doctype, "attached_to_name": name, "file_name": file_name, "owner": frappe.session.user},
+		"name",
+	)
+	if existing:
+		return existing
+	file_doc = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": file_name,
+			"is_private": 1,
+			"content": content,
+			"attached_to_doctype": doctype,
+			"attached_to_name": name,
+			"attached_to_field": fieldname,
+		}
+	)
+	file_doc.insert()
+	return file_doc.name
+
+
+def _flow_attachment_files(file_doc, doctype: str, name: str, fieldname: str, *, vision: bool) -> tuple[list[str], str]:
+	"""The Files to send to Flow for a document's attachment, and a line for the prompt.
+
+	Flow only accepts files the caller uploaded: an image someone else owns is copied into
+	one the session user owns. A PDF goes as images of its pages when the model can see
+	them; its extracted text stays in the prompt as secondary context. The caller must be
+	allowed to read the document and the file; attaching follows File's own permission checks.
+	"""
+	frappe.has_permission(doctype, "read", name, throw=True)
+	frappe.has_permission("File", "read", doc=file_doc, throw=True)
+	ext = os.path.splitext(file_doc.file_name or file_doc.file_url or "")[1].lower().lstrip(".")
+
+	if ext == "pdf" and vision:
+		content = file_doc.get_content()
+		tag = hashlib.sha1(content).hexdigest()[:8]  # follows the PDF's bytes: another one renders anew
+		pages = render_pdf_pages_to_png(content)
+		if not pages:
+			return [], ""
+		files = [
+			_owned_file(doctype, name, fieldname, _page_file_name(file_doc.file_name, tag, index), png)
+			for index, png in enumerate(pages, start=1)
+		]
+		note = _("Pages 1-{0} of {1} are attached as images: read them. The text below is only OCR context and may be wrong.").format(
+			len(pages), file_doc.file_name
+		)
+		return files, note
+
+	if ext in IMAGE_FILE_EXTENSIONS and file_doc.owner != frappe.session.user:
+		return [_owned_file(doctype, name, fieldname, file_doc.file_name, file_doc.get_content())], ""
+
+	return [file_doc.name], ""
+
+
+def _document_file(doctype: str, docname: str, file_url: str):
+	"""The File behind a document's attachment: the one attached to that document, else any
+	other with that URL."""
+	name = frappe.db.get_value(
+		"File", {"file_url": file_url, "attached_to_doctype": doctype, "attached_to_name": docname}, "name"
+	)
+	name = name or frappe.db.get_value("File", {"file_url": file_url}, "name")
+	return frappe.get_doc("File", name) if name else None
+
+
+def _per_doc_prompt_and_attachments(
+	doctype: str, docname: str, tab_prompt: str = "", tab_schema: str = "", *, vision: bool = True
+) -> tuple[str, list[str]]:
+	"""Collect one document's prompt (from tab, Print Format, Template Prompt, validator) + OCR
+	text, and the Files to send with it."""
 	parts: list[str] = []
 	attachment_files: list[str] = []
 
@@ -802,15 +926,12 @@ def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str 
 
 	doc = frappe.get_doc(doctype, docname)
 	file_url = doc.get("attachment") or doc.get("source_file") or ""
-	if file_url:
-		file_names = frappe.get_all(
-			"File",
-			filters={"file_url": file_url},
-			pluck="name",
-			limit_page_length=1,
-		)
-		if file_names:
-			attachment_files.extend(file_names)
+	file_doc = _document_file(doctype, docname, file_url) if file_url else None
+	if file_doc:
+		fieldname = "attachment" if doc.get("attachment") else "source_file"
+		attachment_files, note = _flow_attachment_files(file_doc, doctype, docname, fieldname, vision=vision)
+		if note:
+			parts.append(f"**Attached page images:** {note}")
 
 	parts.append(f"### Document: {doctype} `{docname}` (MVT: `{doc.get('mvt') or docname}`, File: `{doc.get('file_name') or file_url or 'none'}`)")
 
@@ -899,6 +1020,86 @@ def _per_doc_prompt_and_attachments(doctype: str, docname: str, tab_prompt: str 
 	return "\n\n".join(parts), attachment_files
 
 
+def _canonical_prompt(doctype: str) -> str:
+	"""The DocType's prompt & contract, for a session that got no prompt of its own."""
+	try:
+		from erpnext.custom_modules.facturation.flow_tools import get_facturation_prompt
+		from frappe.flow.lib.tool import ToolContext
+
+		pdata = get_facturation_prompt(doctype, ctx=ToolContext(session=None, user=frappe.session.user))
+		return (pdata.get("prompt") or "").strip()[:3500]
+	except Exception:
+		return ""
+
+
+def _failure_summary(failed: list[dict[str, Any]]) -> str:
+	return "; ".join(f"{f['name']}: {f['error']}" for f in failed[:3])[:300]
+
+
+def _run_extraction(
+	doctype: str,
+	names: list[str],
+	agent: str | None,
+	model: str,
+	*,
+	approval: str,
+	extra_prompt: str,
+	tab_prompt: str,
+	tab_schema: str,
+) -> dict[str, Any]:
+	"""One Flow session per document: a session that carried several documents' pages and
+	OCR text mixed them up. The response keeps the fields of a single session, those of
+	the first run, beside `runs` (one per document) and `failed`."""
+	from frappe.flow.lib.session import new_session
+
+	vision = _model_sees_images(model)
+	canonical: str | None = None  # looked up once, for every document without a prompt of its own
+	runs: list[dict[str, Any]] = []
+	failed: list[dict[str, Any]] = []
+	for index, name in enumerate(names):
+		doc_prompt, doc_schema = (tab_prompt, tab_schema) if index == 0 else ("", "")
+		try:
+			section, attachments = _per_doc_prompt_and_attachments(
+				doctype, name, tab_prompt=doc_prompt, tab_schema=doc_schema, vision=vision
+			)
+			if doc_prompt.strip():
+				prompt_prefix = ""
+			else:
+				canonical = _canonical_prompt(doctype) if canonical is None else canonical
+				prompt_prefix = f"**Canonical {doctype} Prompt & Contract:**\n{canonical}\n\n" if canonical else ""
+			message = (
+				f"Process the following {doctype} document using its prompt, JSON structure, attached file, and OCR text below:\n\n"
+				+ prompt_prefix
+				+ section
+				+ "\n\nWorkflow:\n"
+				+ f"1. Verify the document matches `{doctype}`.\n"
+				+ f"2. Call `get_facturation_document` if needed, extract all fields matching the document's prompt/schema (Tunisian 3-decimal precision), and save with the matching `save_*` tool.\n"
+				+ "3. Update OCR status via `mark_facturation_ocr_status`."
+			)
+			if (extra_prompt or "").strip():
+				message += f"\n\nExtra user instructions: {extra_prompt.strip()}"
+			session = new_session(agent, model=model, title=f"Facturation VLM · {doctype} · {name}"[:140], source="Agent", approval_mode=approval)
+			run_doc = session.chat(message, attachments=attachments or None, reference_doctype=doctype, reference_name=name)
+			runs.append(
+				{
+					"doctype": doctype,
+					"name": name,
+					"session_name": session.name,
+					"run_name": run_doc.name,
+					"status": run_doc.status,
+					"agent": session.agent,
+					"model": session.model or model,
+					"flow_url": f"/flow/{session.name}",
+				}
+			)
+		except Exception as exc:
+			failed.append({"doctype": doctype, "name": name, "error": str(exc)[:300]})
+
+	if not runs:
+		return {"ok": False, "error": _failure_summary(failed) or _("No Flow session was started."), "flow_url": "/flow", "runs": [], "failed": failed}
+	return {"ok": True, **runs[0], "error": _failure_summary(failed), "runs": runs, "failed": failed}
+
+
 @frappe.whitelist(methods=["POST"])
 def run_ai_helper(
 	mode: str,
@@ -910,64 +1111,21 @@ def run_ai_helper(
 	template_context: str | dict[str, Any] = "{}",
 	tab_prompt: str = "",
 	tab_schema: str = "",
-	auto_approve: int = 1,
+	auto_approve: int = 0,
 ) -> dict[str, Any]:
-	"""Launch a real Frappe Flow session with the chosen Agent & Model."""
+	"""Launch a real Frappe Flow session with the chosen Agent & Model: one per document
+	when extracting, so that no session mixes the pages and OCR text of several."""
 	from frappe.flow.lib.session import new_session
 
 	name_list = json.loads(names) if isinstance(names, str) else list(names or [])
 	tpl_ctx = json.loads(template_context) if isinstance(template_context, str) else dict(template_context or {})
-
-	attachments: list[str] = []
-	ref_doctype: str | None = None
-	ref_name: str | None = None
+	approval = "Auto-approve" if cint(auto_approve) else "Auto"
 
 	if mode == "extract":
 		if doctype not in FACTURATION_DOCTYPES:
 			frappe.throw(_("Unsupported Facturation DocType: {0}").format(doctype))
 		selected_agent = agent or ("erpnext/facturation-vlm" if frappe.db.exists("Flow Agent", "erpnext/facturation-vlm") else None)
-		title = f"Facturation VLM · {doctype} ({len(name_list)})"
-
-		# Always include the canonical DocType prompt/contract if no tab_prompt was supplied
-		canonical_prompt = ""
-		if not (tab_prompt or "").strip():
-			try:
-				from erpnext.custom_modules.facturation.flow_tools import get_facturation_prompt
-				from frappe.flow.lib.tool import ToolContext
-
-				pdata = get_facturation_prompt(doctype, ctx=ToolContext(session=None, user=frappe.session.user))
-				canonical_prompt = (pdata.get("prompt") or "").strip()[:3500]
-			except Exception:
-				canonical_prompt = ""
-
-		doc_sections: list[str] = []
-		for idx, n in enumerate(name_list):
-			sec, files = _per_doc_prompt_and_attachments(
-				doctype,
-				n,
-				tab_prompt=tab_prompt if idx == 0 else "",
-				tab_schema=tab_schema if idx == 0 else "",
-			)
-			doc_sections.append(sec)
-			for f in files:
-				if f not in attachments:
-					attachments.append(f)
-
-		if len(name_list) == 1:
-			ref_doctype = doctype
-			ref_name = name_list[0]
-
-		message = (
-			f"Process the following {doctype} document(s) using each document's prompt, JSON structure, attached file, and OCR text below:\n\n"
-			+ (f"**Canonical {doctype} Prompt & Contract:**\n{canonical_prompt}\n\n" if canonical_prompt else "")
-			+ "\n\n---\n\n".join(doc_sections)
-			+ "\n\nWorkflow:\n"
-			+ f"1. Verify each document matches `{doctype}`.\n"
-			+ f"2. Call `get_facturation_document` if needed, extract all fields matching the document's prompt/schema (Tunisian 3-decimal precision), and save with the matching `save_*` tool.\n"
-			+ "3. Update OCR status via `mark_facturation_ocr_status`."
-		)
-		if (prompt or "").strip():
-			message += f"\n\nExtra user instructions: {prompt.strip()}"
+		title = message = ""
 	elif mode == "generate":
 		if doctype not in PRINT_FORMAT_DOCTYPES:
 			frappe.throw(_("Unsupported Print Format DocType: {0}").format(doctype))
@@ -996,8 +1154,19 @@ def run_ai_helper(
 			"flow_url": "/flow/dashboard/models",
 		}
 
+	if mode == "extract":
+		return _run_extraction(
+			doctype,
+			name_list,
+			selected_agent,
+			selected_model,
+			approval=approval,
+			extra_prompt=prompt,
+			tab_prompt=tab_prompt,
+			tab_schema=tab_schema,
+		)
+
 	try:
-		approval = "Auto-approve" if cint(auto_approve) else "Auto"
 		session = new_session(
 			selected_agent,
 			model=selected_model,
@@ -1005,12 +1174,7 @@ def run_ai_helper(
 			source="Agent",
 			approval_mode=approval,
 		)
-		run_doc = session.chat(
-			message,
-			attachments=attachments or None,
-			reference_doctype=ref_doctype,
-			reference_name=ref_name,
-		)
+		run_doc = session.chat(message)
 		return {
 			"ok": True,
 			"session_name": session.name,

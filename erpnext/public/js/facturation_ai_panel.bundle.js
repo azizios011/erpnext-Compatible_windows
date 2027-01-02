@@ -290,7 +290,7 @@
 			selectedProvider: "",
 			selectedAgent: "",
 			selectedModel: "",
-			autoApprove: mode === "extract",
+			autoApprove: false,
 		};
 
 		const panel = document.createElement("div");
@@ -567,12 +567,20 @@
 					</div>
 				</div>
 			` : "";
+			const runs = state.runInfo && Array.isArray(state.runInfo.runs) ? state.runInfo.runs : [];
+			const sessionsHtml = runs.length > 1
+				? `<div style="font-size:11px;margin-top:2px;">${__("Sessions")} ${esc(state.runInfo.progress || "")} · ${runs
+					.map((r) => `<a href="${esc(r.flow_url || "")}" target="_blank" rel="noopener">${esc(r.doc || r.run_name)}</a> (${esc(r.status || "Running")})`)
+					.join(" · ")}</div>`
+				: "";
 			const runHtml = state.runInfo ? `
 				<div class="ao-status-box">
 					<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
 						<span><b>${esc(state.runInfo.status || "Starting")}</b> · ${esc(state.runInfo.run_name || "")}</span>
 						${state.runInfo.flow_url ? `<a href="${esc(state.runInfo.flow_url)}" target="_blank" rel="noopener">${__("Ouvrir dans Flow ↗")}</a>` : ""}
 					</div>
+					${state.failedText ? `<div style="color:#f59e0b">${esc(state.failedText)}</div>` : ""}
+					${sessionsHtml}
 					${state.runInfo.error ? `<div style="color:#ef4444">${esc(state.runInfo.error)}</div>` : ""}
 					${state.runInfo.output ? `<div style="white-space:pre-wrap;max-height:130px;overflow-y:auto;font-size:11.5px;margin-top:4px;">${esc(state.runInfo.output)}</div>` : ""}
 					${qHtml}
@@ -639,7 +647,7 @@
 						state.runInfo.status = "Running";
 						state.runInfo.questions = [];
 						renderAiTab();
-						startPolling(state.runInfo.run_name || state.runInfo.name);
+						startPolling(state.runStates ? Object.keys(state.runStates) : (state.runInfo.run_name || state.runInfo.name));
 					} catch (err) {
 						b.disabled = false;
 						frappe.msgprint(err?.message || String(err));
@@ -668,43 +676,70 @@
 					});
 					if (!res.ok) {
 						state.runInfo = { status: "Error", error: res.error, flow_url: res.flow_url };
+						state.failedText = "";
+						state.runMeta = [];
 						renderAiTab();
 						return;
 					}
-					state.runInfo = res;
+					state.runInfo = { ...res, error: "" };
+					// Extraction runs one Flow session per document: some of them failing is a warning.
+					state.failedText = res.error || "";
+					state.runMeta = Array.isArray(res.runs) ? res.runs : [];
 					renderAiTab();
-					startPolling(res.run_name);
+					startPolling(state.runMeta.length ? state.runMeta.map((r) => r.run_name) : res.run_name);
 				} catch (e) {
 					state.runInfo = { status: "Error", error: e?.message || String(e) };
+					state.failedText = "";
+					state.runMeta = [];
 					renderAiTab();
 				}
 			};
 		}
 
-		function startPolling(runName) {
+		function startPolling(runNames) {
 			stopPolling();
-			if (!runName) return;
+			// Extraction runs one Flow session per document: every run is polled, the first drives the summary.
+			const names = (Array.isArray(runNames) ? runNames : [runNames]).filter(Boolean);
+			if (!names.length) return;
+			const meta = Object.fromEntries((state.runMeta || []).map((r) => [r.run_name, r]));
+			const states = {};
+			names.forEach((n) => { states[n] = { run_name: n, status: "Running" }; });
+			state.runStates = states;
+			const isDone = (s) => ["Completed", "Failed", "Denied"].includes(s.status);
 			pollTimer = setInterval(async () => {
+				let pending = 0;
 				try {
-					const st = await frappe.xcall(API_BASE + "get_helper_run_status", { run_name: runName });
-					state.runInfo = { ...(state.runInfo || {}), ...st };
-					if (state.tab === "ai") renderAiTab();
-					if (["Completed", "Failed", "Denied"].includes(st.status)) {
-						stopPolling();
-						if (st.status === "Completed") {
-							try {
-								if (window.cur_frm && cur_frm.doctype === doctype) {
-									cur_frm.reload_doc();
-								}
-								if (window.cur_list && cur_list.doctype === doctype) {
-									cur_list.refresh();
-								}
-								window.$(document).trigger("facturation-run-completed", { doctype, names: state.selectedNames });
-							} catch {}
-						}
+					for (const n of names) {
+						if (isDone(states[n])) continue;
+						const st = await frappe.xcall(API_BASE + "get_helper_run_status", { run_name: n });
+						states[n] = { ...states[n], ...st };
+						if (!isDone(states[n])) pending += 1;
 					}
 				} catch {
 					stopPolling();
+					return;
+				}
+				const done = names.filter((n) => isDone(states[n])).length;
+				state.runInfo = {
+					...(state.runInfo || {}),
+					...states[names[0]],
+					runs: names.map((n) => ({ ...states[n], doc: (meta[n] || {}).name, flow_url: (meta[n] || {}).flow_url || states[n].flow_url })),
+					progress: names.length > 1 ? `${done}/${names.length}` : "",
+				};
+				if (state.tab === "ai") renderAiTab();
+				if (!pending) {
+					stopPolling();
+					if (names.some((n) => states[n].status === "Completed")) {
+						try {
+							if (window.cur_frm && cur_frm.doctype === doctype) {
+								cur_frm.reload_doc();
+							}
+							if (window.cur_list && cur_list.doctype === doctype) {
+								cur_list.refresh();
+							}
+							window.$(document).trigger("facturation-run-completed", { doctype, names: state.selectedNames });
+						} catch {}
+					}
 				}
 			}, 2500);
 		}
